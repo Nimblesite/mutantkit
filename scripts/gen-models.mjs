@@ -163,6 +163,8 @@ const generateAll = async () => {
   const built = model.buildModel(parsed.value);
   if (!built.ok) throw new Error(parser.formatDiagnostics(built.error));
   const tdModel = built.value;
+  const version = /^# Model version: (\d+)$/m.exec(source)?.[1];
+  if (!version) throw new Error(`${MODEL_PATH} has no "# Model version: N" line [PROTOCOL-VERSION]`);
 
   const rustOut = generateRustModule(tdModel);
   if (!rustOut.ok) throw new Error(parser.formatDiagnostics(rustOut.error));
@@ -170,8 +172,8 @@ const generateAll = async () => {
   if (!ospreyTypesOut.ok) throw new Error(parser.formatDiagnostics(ospreyTypesOut.error));
 
   const decls = tdModel.decls;
-  const rustCode = `${HEADER}\n#![allow(clippy::all, clippy::pedantic, clippy::nursery, dead_code)]\n\n${rustOut.value.trimEnd()}\n`;
-  const ospreyTypes = `${HEADER}\n${ospreyTypesOut.value.trimEnd()}\n`;
+  const rustCode = `${HEADER}\n#![allow(clippy::all, clippy::pedantic, clippy::nursery, dead_code)]\n\n/// The model version every peer states in its \`Describe\` reply [PROTOCOL-VERSION].\npub const MODEL_VERSION: i64 = ${version};\n\n${rustOut.value.trimEnd()}\n`;
+  const ospreyTypes = `${HEADER}\n// The model version every peer states in its Describe reply [PROTOCOL-VERSION].\nmodelVersion () = ${version}\n\n${ospreyTypesOut.value.trimEnd()}\n`;
   const renderCodec = (recordFn, unionFn) =>
     `${HEADER}\n\n${decls.map((d) => (d.kind === "record" ? recordFn(d) : unionFn(d))).join("\n\n")}\n`;
   const ospreyEncode = renderCodec(emitRecordEncoder, emitUnionEncoder);

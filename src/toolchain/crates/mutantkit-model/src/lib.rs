@@ -12,6 +12,6 @@ pub mod protocol;
 pub use generated::*;
 pub use mutant_id::{MutantIdInput, collapse_whitespace, mutant_id};
 pub use protocol::{
-    MODEL_VERSION, ProtocolError, check_model_version, decode_json_line, decode_tdbin,
+    ProtocolError, check_model_version, decode_json_line, decode_tdbin,
     encode_json_line, encode_tdbin, validate_generator_reply, validate_runner_reply,
 };
