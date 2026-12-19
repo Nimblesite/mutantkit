@@ -155,7 +155,17 @@ testRunFolderRules () =
 // A value of the wrong kind or out of its range: a fraction for a whole number, no baseline deadline at all, a
 // deadline past a day, a threshold that is not a percentage.
 badValues () =
-    [["--jobs", "0"], ["--jobs", "-2"], ["--jobs", "1.5"], ["--jobs", "many"], ["--jobs", "1025"], ["--deadline-factor", "-5"], ["--deadline-factor", "1.5"], ["--deadline-factor", "100001"], ["--deadline-slack", "soon"], ["--deadline-slack", "86400001"], ["--baseline-deadline", "0"], ["--baseline-deadline", "86400001"], ["--generator-deadline", "0"], ["--generator-deadline", "86400001"], ["--threshold", "most"], ["--threshold", "-10"], ["--threshold", "999"]]
+    [["--jobs", "0"], ["--jobs", "-2"], ["--jobs", "1.5"], ["--jobs", "many"], ["--jobs", "1025"], ["--deadline-factor", "-5"], ["--deadline-factor", "1.5"], ["--deadline-factor", "100001"], ["--deadline-slack", "soon"], ["--deadline-slack", "86400001"], ["--baseline-deadline", "0"], ["--baseline-deadline", "86400001"], ["--generator-deadline", "0"], ["--generator-deadline", "86400001"], ["--threshold", "most"], ["--threshold", "-10"], ["--threshold", "999"], ["--max-compile-error", "-1"], ["--max-compile-error", "101"], ["--max-compile-error", "1.5"], ["--max-compile-error", "lots"]]
+
+// `mutantkit run --max-compile-error` and `mutantkit report --max-compile-error` agree on honesty and exit code [SCORE-HONEST].
+checkRunMaxCompileError project =
+    broken = calcEdit("b", 14, 19, "limit", "BROKEN")
+    half = runWith(project, "mce50", [broken, killer ()], [], listConcat (listConcat (fast ()) ["--jobs", "1", "--max-compile-error", "50"]) (testOnly ()))
+    expect half.code 0
+    expect (outcomeText half) (outcomeText (cliMain ["report", "${wsBase ()}/mce50", "--max-compile-error", "50"]))
+    strict = runWith(project, "mce24", [broken, killer (), calcEdit("k2", 10, 11, "+", "*"), calcEdit("k3", 10, 11, "+", "/")], [], listConcat (listConcat (fast ()) ["--jobs", "1", "--max-compile-error", "24"]) (testOnly ()))
+    failsWith(strict, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%), so the score would be biased [SCORE-HONEST]")
+    expect (outcomeText strict) (outcomeText (cliMain ["report", "${wsBase ()}/mce24", "--max-compile-error", "24"]))
 
 // Options come before the commands, each with a value of its kind; anything else is the usage. Without `--exec` the
 // helper is MUTANTKIT_EXEC's [RUNNER-COMMAND-EXEC].
@@ -176,6 +186,7 @@ testRunArguments () =
     expect (textOf (logPath ())) (joinWith([seen(calcText (), dataText ()), seen("total = a - b\nlimit = 10\n# keep\n", dataText ())], ""))
     flat = runWith(project, "flat", [calcEdit("w", 0, 5, "total", "SLOW")], [], ["--exec", helperForTests (), "--deadline-factor", "0", "--deadline-slack", "0", "--build", "sh", "build.sh", "--test", "true"])
     expect [flat.code == 2, has(flat.text, "1 compile error"), has(flat.text, "RUN FAILED: 1 of 1 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]"), has(textOf "${wsBase ()}/flat/${elementsFileName ()}", "past its deadline of 1 ms")] [true, true, true, true]
+    checkRunMaxCompileError project
     cleanBase ()
 
 // The path from the engine's folder to `absolute`, climbing to the root first.

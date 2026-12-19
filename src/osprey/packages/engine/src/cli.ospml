@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--exec <helper>] [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--exec <helper>] [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -66,7 +66,7 @@ withNote(outcome, note) =
 // A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
 afterRun(a, result) =
     match result
-        Success done => withNote(reportOutcome(a.out, a.threshold, defaultMaxCompileErrorPercent ()), done.note)
+        Success done => withNote(reportOutcome(a.out, a.threshold, a.maxCompileError), done.note)
         Error why =>
             match readFile "${a.out}/${eventsFileName ()}"
                 Success _ => runFailed why
@@ -92,7 +92,7 @@ reportOptionFits(flag, value) =
 
 finishReport(folder, options, tail) =
     match tail
-        [] => reportOutcome(folder, thresholdOf options, intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ()))
+        [] => reportOutcome(folder, thresholdOf options, maxCompileErrorOf options)
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 reportArgsOutcome(folder, rest) =
