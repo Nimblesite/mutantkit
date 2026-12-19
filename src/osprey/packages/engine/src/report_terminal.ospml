@@ -23,16 +23,51 @@ isC1(text, i) =
 
 c1Escape next = "\\u00${hexByte next}"
 
-escapeFrom(text, i, acc) =
-    match i >= byteLength text
+type EscapedStep =
+    piece : string
+    next : int
+
+// One escaped token starting at byte `i`: C1 controls become `\u00HH`, ASCII controls/DEL/`\` become `\xHH`/`\\`,
+// and valid multi-byte UTF-8 characters stay intact as one unit so truncation never splits them [SAFETY-INPUT].
+escapedStep(text, i, n) =
+    match isC1(text, i)
+        true => EscapedStep(piece = c1Escape (byteAt text (wrapAdd i 1) ?: 0), next = wrapAdd i 2)
+        false =>
+            b = byteAt text i ?: 0
+            match b < 128
+                true => EscapedStep(piece = escapeByte(text, i), next = wrapAdd i 1)
+                false =>
+                    end = min (wrapAdd i (utf8Width b)) n
+                    EscapedStep(piece = substring(text, i, end) ?: "", next = end)
+
+escapeFrom(text, i, n, acc) =
+    match i >= n
         true => acc
         false =>
-            match isC1(text, i)
-                true => escapeFrom(text, wrapAdd i 2, "${acc}${c1Escape (byteAt text (wrapAdd i 1) ?: 0)}")
-                false => escapeFrom(text, wrapAdd i 1, "${acc}${escapeByte(text, i)}")
+            step = escapedStep(text, i, n)
+            escapeFrom(text, step.next, n, "${acc}${step.piece}")
 
 // Control bytes, C1 controls and `\` become visible escapes; everything else, UTF-8 included, is kept.
-escapeTerminal text = escapeFrom(text, 0, "")
+escapeTerminal text = escapeFrom(text, 0, byteLength text, "")
+
+// Maximum escaped bytes shown for the first line of a mutant's original or replacement [REPORT-TERMINAL].
+maxSnippetBytes () = 60
+
+snippetFrom(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            b = byteAt text i ?: 0
+            match b == 10 || b == 13
+                true => "${acc}..."
+                false =>
+                    step = escapedStep(text, i, n)
+                    match wrapAdd (byteLength acc) (byteLength step.piece) > maxSnippetBytes ()
+                        true => "${acc}..."
+                        false => snippetFrom(text, step.next, n, "${acc}${step.piece}")
+
+// First line of `text`, terminal-escaped and bounded with `...` if multi-line or too long [REPORT-TERMINAL].
+terminalSnippet text = snippetFrom(text, 0, byteLength text, "")
 
 isDefaultOp(ops, id) =
     foldList ops false (\(found, o) => found || (o.id == id && o.inDefaultSet))
@@ -77,9 +112,9 @@ joinWith(items, sep) =
         [] => ""
         [head, ...tail] => foldList tail head (\(acc, s) => "${acc}${sep}${s}")
 
-// Where a mutant is and what it changes, escaped: `file:line:column operator: `a` -> `b``.
+// Where a mutant is and what it changes on one bounded line: `file:line:column operator: `a` -> `b`` [REPORT-TERMINAL].
 editText m =
-    "${escapeTerminal m.file}:${m.span.startLine}:${m.span.startColumn} ${escapeTerminal m.operatorId}: `${escapeTerminal m.original}` -> `${escapeTerminal m.replacement}`"
+    "${escapeTerminal m.file}:${m.span.startLine}:${m.span.startColumn} ${escapeTerminal m.operatorId}: `${terminalSnippet m.original}` -> `${terminalSnippet m.replacement}`"
 
 survivorLine r =
     m = r.mutant

@@ -75,7 +75,7 @@ testRunJudgesEveryMutant () =
     skip = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
     out = runJobs(project, "main", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], testOnly ())
     lines = split(out.text, "\n") ?: []
-    expect (firstOf(lines, 4)) ["Survivors (3):", "  SURVIVED calc.src:1:27 core/arithmetic.add-sub: `keep` -> `kept`", "  SURVIVED data é.src:1:0 core/arithmetic.add-sub: `` -> `x`", "  SURVIVED calc.src:1:31 core/arithmetic.add-sub: `\\x0a` -> ``"]
+    expect (firstOf(lines, 4)) ["Survivors (3):", "  SURVIVED calc.src:1:27 core/arithmetic.add-sub: `keep` -> `kept`", "  SURVIVED data é.src:1:0 core/arithmetic.add-sub: `` -> `x`", "  SURVIVED calc.src:1:31 core/arithmetic.add-sub: `...` -> ``"]
     expect (listGet lines 4 ?: "") "MutantKit: 9 mutants in 2 files: 2 killed, 1 timeout, 3 survived, 0 no coverage, 2 compile error, 0 runtime error, 1 ignored"
     expect (listGet lines 5 ?: "") "Mutation score 50.0% (covered 50.0%)"
     expect out.code 0

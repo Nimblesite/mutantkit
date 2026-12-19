@@ -534,4 +534,42 @@ def isRawSafeByte (b : Nat) : Bool := b != 92 && b ≥ 32 && b < 127
 theorem unsafe_byte_never_raw (b : Nat) (h : b < 32 ∨ b = 92 ∨ b ≥ 127) : isRawSafeByte b = false := by
   rcases h with h | h | h <;> simp [isRawSafeByte] <;> omega
 
+/-! ## Bounded single-line terminal snippets [REPORT-TERMINAL] [SAFETY-INPUT] -/
+
+/-- One token in `snippetFrom` (`report_terminal.ospml`): either a line break (`\n`/`\r`) or an escaped token of
+`width` bytes. -/
+inductive SnippetTok where
+  | newline
+  | text (width : Nat)
+  deriving DecidableEq, Repr
+
+/-- Output byte length and truncation flag of `snippetFrom` starting from accumulated length `acc`. -/
+def snippetRun (limit : Nat) : List SnippetTok → Nat → Nat × Bool
+  | [], acc => (acc, false)
+  | .newline :: _, acc => (acc + 3, true)
+  | .text w :: rest, acc =>
+    if acc + w > limit then (acc + 3, true) else snippetRun limit rest (acc + w)
+
+private theorem snippetRun_le (limit : Nat) (toks : List SnippetTok) (acc : Nat) (hacc : acc ≤ limit) :
+    (snippetRun limit toks acc).1 ≤ limit + 3 := by
+  induction toks generalizing acc with
+  | nil => simp [snippetRun]; omega
+  | cons t ts ih =>
+    cases t with
+    | newline => simp [snippetRun]; omega
+    | text w =>
+      unfold snippetRun
+      split
+      · simp; omega
+      · exact ih (acc + w) (by omega)
+
+/-- Every terminal snippet fits within `limit + 3` bytes (the limit plus `"..."`), regardless of input length. -/
+theorem snippet_always_bounded (limit : Nat) (toks : List SnippetTok) :
+    (snippetRun limit toks 0).1 ≤ limit + 3 :=
+  snippetRun_le limit toks 0 (Nat.zero_le limit)
+
+/-- Any multi-line input stops at the first line break and marks truncation with `"..."` [REPORT-TERMINAL]. -/
+theorem snippet_newline_truncates (limit : Nat) (rest : List SnippetTok) (acc : Nat) :
+    snippetRun limit (.newline :: rest) acc = (acc + 3, true) := rfl
+
 end MutantKit

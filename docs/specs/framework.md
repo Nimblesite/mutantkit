@@ -365,6 +365,10 @@ The canonical report: the [mutation-testing-elements schema](https://github.com/
 
 Every human-facing report leads with the survivors: file, line, the change as a diff, the tests that ran and passed, and which nearby mutants those tests did kill (in the same file, at most three, nearest line first). Survivors are ordered by how actionable they are: covered before uncovered, default operators before others ([Kaufman2022]).
 
+### Terminal report [REPORT-TERMINAL]
+
+The terminal reporter prints survivors first ([REPORT-SURVIVOR]), then the counts with the selected file count ([SCOPE-FILES]) and score ([SCORE-DEFINITION]), then any honesty or incomplete-run warnings ([SCORE-HONEST]). Every untrusted string is escaped ([SAFETY-INPUT]). Each mutant's edit (`original` and `replacement`) prints on one bounded line: only the first line (stopping before `\n` or `\r`, never printing `\x0a` or `\x0d`), capped at 60 escaped bytes without splitting a UTF-8 character or escape sequence, and suffixed with `...` when truncated or spanning multiple lines. The canonical `elements-json` report keeps the full replacement unchanged ([REPORT-ELEMENTS]).
+
 ### A survivor is a task [REPORT-AGENT]
 
 The `markdown` and `events` reporters give each survivor as a self-contained task: the file and span, the change as a diff, the tests that ran and passed, the nearest test file, and the one command that re-runs only that mutant (`mutantkit run --mutant <id>`). A person or a coding agent can write the missing test and confirm the kill without a full run. This is the loop that works in production ([Harman2025], [Dakhel2024]): tests written to kill named mutants are accepted by engineers and catch faults that coverage-driven tests miss.

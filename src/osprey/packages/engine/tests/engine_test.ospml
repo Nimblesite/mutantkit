@@ -4,6 +4,7 @@ test "report: elements-json holds every finished mutant under its file with stat
 test "report: an empty run is a valid empty report, every skip reason is spelled out, a run with no root shows no source" testEmptyAndSkipped
 test "report: survivors covered and default first, C0 and C1 controls escaped, then counts and score" testTerminalReport
 test "report: a survivor lists up to three mutants its passing tests killed in the same file, nearest line first" testNearbyKills
+test "report: terminal survivors and list print one bounded single line with ellipsis for multi-line and long mutants" testTerminalBoundedSingleLine
 test "report: the score counts detected over valid mutants; the exit code follows threshold and honesty" testScoreAndExit
 test "report: the run folder rebuilds every report; an unfinished run says so and exits 2" testRunFolderReport
 test "list: every mutant and skip of a reply, files found under the root but never in version control; bad input exits 2" testCliList

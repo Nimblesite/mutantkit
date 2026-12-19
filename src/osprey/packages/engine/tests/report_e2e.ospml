@@ -111,6 +111,32 @@ testNearbyKills () =
     expect (firstOf(tieLines, 4)) ["Survivors (1):", "  SURVIVED src/a.a:5:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1)", nearbyLine(4, "/"), nearbyLine(6, "*")]
     cleanBase ()
 
+snippetResult(id, orig, repl, status) =
+    MutantFinished(_0 = resultFor(editAt(id, "src/a.a", spanAt(0, 1), orig, repl), status))
+
+// Multi-line and long mutants render on one bounded line: first line of original and replacement, escaped safely,
+// truncated with `...` without splitting UTF-8 characters or escape sequences [REPORT-TERMINAL] [SAFETY-INPUT].
+testTerminalBoundedSingleLine () =
+    exact60 = "012345678901234567890123456789012345678901234567890123456789"
+    over61 = "${exact60}X"
+    long200 = "${exact60}${exact60}${exact60}01234567890123456789"
+    utf8Long = joinWith(repeat(20, "🧬"), "")
+    ctrlLong = joinWith(repeat(20, "\t"), "")
+    esc = shellBytes "\\033"
+    mMulti = snippetResult("m1", "saveOrder(\n  order,\n  validate: true,\n);", "", survivedBy ["t1"])
+    mCrlf = snippetResult("m2", "first\r\nsecond", "alt1\ralt2", survivedBy [])
+    mLong = snippetResult("m3", long200, over61, survivedBy [])
+    mExact = snippetResult("m4", exact60, "ok", survivedBy [])
+    mUtf8 = snippetResult("m5", utf8Long, ctrlLong, survivedBy [])
+    mHostile = snippetResult("m6", "ok${esc}[31m\nnext", "b\nc", survivedBy [])
+    mKill = snippetResult("k1", "nearCall(\n  arg,\n);", "", killedBy ["t1"])
+    out = reportOf("bounded", finishStream [mMulti, mCrlf, mLong, mExact, mUtf8, mHostile, mKill], [])
+    expect out.code 0
+    lines = split(out.text, "\n") ?: []
+    expect (firstOf(lines, 8)) ["Survivors (6):", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `saveOrder(...` -> `` (passed: t1)", "    killed nearby by the same tests: src/a.a:1:0 core/arithmetic.add-sub: `nearCall(...` -> ``", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `first...` -> `alt1...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${exact60}...` -> `${exact60}...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${exact60}` -> `ok`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${joinWith(repeat(15, "🧬"), "")}...` -> `${joinWith(repeat(15, "\\x09"), "")}...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `ok\\x1b[31m...` -> `b...`"]
+    expect [has(out.text, "\\x0a"), has(out.text, "\\x0d"), has(out.text, "validate"), has(out.text, esc)] [false, false, false, false]
+    cleanBase ()
+
 statusResult status = finished("m", "f.a", status)
 
 // One report: the statuses, the threshold argument, the exit code and the score line it must give.
