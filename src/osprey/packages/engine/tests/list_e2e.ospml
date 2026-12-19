@@ -30,6 +30,31 @@ testCliList () =
     forEachList [[], ["list"], ["list", project, reply, "alpha"], ["run", project, reply, "alpha", ".src"], ["LIST", project, reply, "alpha", ".src"], ["report"], ["report", "a", "b"]] (\a => expect (outcomeText (cliMain a)) usage)
     cleanBase ()
 
+linkText path = "source file `${path}` is a link, so it could be a file outside the project root or a second name for one inside [SAFETY-INPUT]"
+
+// A source file that is a link, to a file outside the root, to another file inside it, to a folder or to nothing,
+// is refused by `list` and by `run` before it is read; a link that is not a source file is not [SAFETY-INPUT].
+testLinkedSources () =
+    project = freshProject ()
+    base = wsBase ()
+    reply = replyFile("links.json", generatedJson([plusAt("m1", "a.src", 8)], []))
+    succeeds (writeFile("${base}/secret.src", "key = a + b\n"))
+    succeeds (runArgv("ln", ["-s", "${base}/secret.src", "${project}/notes.txt"], base))
+    expect ((listSrc(project, reply)).code) 0
+    targets = [["${base}/secret.src", "sub/out.src"], ["${project}/a.src", "again.src"], ["${project}/sub", "folder.src"], ["${base}/nothing", "dangling.src"]]
+    forEachList targets (\t => linkRefused(project, reply, listGet t 0 ?: "", listGet t 1 ?: ""))
+    expect ((listSrc(project, reply)).text) "m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 4 files, 1 to run"
+    expect ((listSrc("${base}/gone", reply)).code) 2
+    cleanBase ()
+
+// With `name` in the project as a link to `target`, `list` and `run` refuse it; then the link goes.
+linkRefused(project, reply, target, name) =
+    succeeds (runArgv("ln", ["-s", target, "${project}/${name}"], project))
+    expect (outcomeText (listSrc(project, reply))) "2|mutantkit list: ${linkText name}"
+    expect (outcomeText (cliMain ["run", project, reply, "${wsBase ()}/linked", "alpha", ".src", "--test", "true"])) "2|mutantkit run: ${linkText name}"
+    expect (isError (listDir "${wsBase ()}/linked")) true
+    succeeds (removeTree "${project}/${name}")
+
 badEdit(id, path) = editAt(id, path, spanAt(0, 1), "a", "b")
 
 // What `list` says about a reply naming `path`, from the end of its output.

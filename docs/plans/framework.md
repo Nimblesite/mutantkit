@@ -17,7 +17,8 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (9205dfc)
-- [ ] The same check on every configuration path, and on symlinks that resolve outside the root, by an end-to-end test per input ([SAFETY-INPUT]). Today a symlinked file is read wherever it points: discovery and the workspace copy need an entry kind that does not follow links ([osprey#493](https://github.com/Nimblesite/osprey/issues/493))
+- [x] A source file that is a link, to a file outside the root or a second name for one inside, is refused before it is read, by an end-to-end test per kind of link ([SAFETY-INPUT]): discover.ospml (SHA_HERE)
+- [ ] The workspace copy recreates a link as a link and never reads through one, once an entry kind that does not follow links ships ([osprey#493](https://github.com/Nimblesite/osprey/issues/493), [SAFETY-INPUT]); the same path check on every configuration path, with [CONFIG-FILE]
 - [x] Workspace copy, splice, restore ([EXEC-WORKSPACE]): byte-exact copy that skips version control and the run folder, the mutant written only into the copy and the original put back: workspace.ospml (211ef7b)
 - [x] A test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP]): round trip Step 10 (4071ea3)
 - [x] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME], [RUNNER-COMMAND-EXEC]): runner_command.ospml (b26f1fb)

@@ -7,6 +7,7 @@ test "report: a survivor lists up to three mutants its passing tests killed in t
 test "report: the score counts detected over valid mutants; the exit code follows threshold and honesty" testScoreAndExit
 test "report: the run folder rebuilds every report; an unfinished run says so and exits 2" testRunFolderReport
 test "list: every mutant and skip of a reply, files found under the root but never in version control; bad input exits 2" testCliList
+test "list: a source file that is a link is refused by list and run before it is read; other links are not" testLinkedSources
 test "list: a path that is empty, absolute, non-canonical or climbs out of the root is refused; a canonical one is not" testPathRefusals
 test "list: a reply that is not mutants, from another model version or malformed is refused whole with the reason" testReplyRefusals
 test "run: every mutant spliced byte for byte into the copy only, judged by its build and tests, the project untouched" testRunJudgesEveryMutant

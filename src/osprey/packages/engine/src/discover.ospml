@@ -49,11 +49,26 @@ hashEach(root, language, paths) =
             use rest <- andThen (hashEach(root, language, tail))
             Success(value = listConcat [file] rest)
 
+linkedRefusal(links, real, path) =
+    match isSkipped(links, "${real}/${path}")
+        true => Some(value = "source file `${path}` is a link, so it could be a file outside the project root or a second name for one inside [SAFETY-INPUT]")
+        false => None
+
+// Osprey cannot tell a link from what it points to yet (osprey#493), so the system's `find` lists the project's
+// links, and a source file that is one is refused before it is read [SAFETY-INPUT] [DEPEND-OSPREY].
+unlinked(root, paths) =
+    use real <- andThen (canonical root)
+    use links <- andThen (toolOutput("find", [real, "-type", "l"]))
+    match firstRefusalOf(paths, \p => linkedRefusal(split(links, "\n") ?: [], real, p))
+        Some why => Error(message = why)
+        _ => Success(value = paths)
+
 // Every file under `root` whose name ends in one of `suffixes`, in path order, with the SHA-256 of its bytes.
 // Version-control folders and the names in `skip` are never entered.
 discoverFiles(root, suffixes, language, skip) =
-    use paths <- andThen (walk(root, "", suffixes, listConcat (neverCopied ()) skip))
-    hashEach(root, language, listSort paths)
+    use found <- andThen (walk(root, "", suffixes, listConcat (neverCopied ()) skip))
+    use paths <- andThen (unlinked(root, listSort found))
+    hashEach(root, language, paths)
 
 protocolText err =
     match err
