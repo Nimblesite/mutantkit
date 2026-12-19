@@ -442,4 +442,62 @@ theorem drifted_source_never_clean (discovered : List (String × String)) (actua
     have heq : actual path = some hash := beq_iff_eq.mp hall
     exact absurd heq hdiff
 
+/-! ## File scope and non-empty selection [SCOPE-FILES] [SAFETY-INPUT] -/
+
+/-- `plainMatches` in `scope.ospml` over `/`-separated path segments: exact match or strict directory prefix. -/
+def segPrefix : List String → List String → Bool
+  | [], _ => true
+  | p :: ps, s :: ss => p == s && segPrefix ps ss
+  | _ :: _, [] => false
+
+/-- `inScope` in `scope.ospml`: empty sources allow every path; non-empty sources require a match;
+any matching exclude always drops the path. -/
+def inScope (matchesPat : String → String → Bool) (sources excludes : List String) (path : String) : Bool :=
+  let srcOk := match sources with
+    | [] => true
+    | _ => sources.any (fun p => matchesPat p path)
+  srcOk && !(excludes.any (fun p => matchesPat p path))
+
+/-- Excludes always win over sources, even when the exact same pattern is in `--source` [SCOPE-FILES]. -/
+theorem exclude_wins_over_source (matchesPat : String → String → Bool)
+    (sources excludes : List String) (path pat : String)
+    (hmem : pat ∈ excludes) (hmatch : matchesPat pat path = true) :
+    inScope matchesPat sources excludes path = false := by
+  have hany : excludes.any (fun p => matchesPat p path) = true :=
+    List.any_eq_true.mpr ⟨pat, hmem, hmatch⟩
+  simp [inScope, hany]
+
+/-- When `--source` is omitted, any path matching no exclude is in scope. -/
+theorem empty_sources_allows_unexcluded (matchesPat : String → String → Bool)
+    (excludes : List String) (path : String)
+    (hno : excludes.any (fun p => matchesPat p path) = false) :
+    inScope matchesPat [] excludes path = true := by
+  simp [inScope, hno]
+
+/-- When `--source` is non-empty, an in-scope path must match at least one source entry. -/
+theorem nonempty_sources_requires_match (matchesPat : String → String → Bool)
+    (s : String) (ss excludes : List String) (path : String)
+    (hin : inScope matchesPat (s :: ss) excludes path = true) :
+    ∃ p ∈ s :: ss, matchesPat p path = true := by
+  simp only [inScope, Bool.and_eq_true] at hin
+  exact List.any_eq_true.mp hin.1
+
+/-- A plain directory prefix never matches a sibling whose first segment differs (`lib` never matches `lib2/a`). -/
+theorem plain_prefix_never_matches_sibling (p s : String) (ps ss : List String) (hne : p ≠ s) :
+    segPrefix (p :: ps) (s :: ss) = false := by
+  have hbeq : (p == s) = false := beq_false_of_ne hne
+  simp [segPrefix, hbeq]
+
+/-- Selecting zero files is always refused, never an empty green discovery [SCOPE-FILES]. -/
+def requireNonEmpty {α : Type} (files : List α) : Option (List α) :=
+  match files with
+  | [] => none
+  | _ :: _ => some files
+
+theorem empty_selection_always_refused {α : Type} :
+    requireNonEmpty ([] : List α) = none := rfl
+
+theorem nonempty_selection_accepted {α : Type} (x : α) (xs : List α) :
+    requireNonEmpty (x :: xs) = some (x :: xs) := rfl
+
 end MutantKit

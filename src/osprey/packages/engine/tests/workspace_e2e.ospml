@@ -115,7 +115,7 @@ checkCleanupAfterRunAndReport(project, base) =
     expectOneKilled roOut
     noWorkspace "${base}/ro-ws"
     // Stale workspace/ left by a killed engine is removed on the next `mutantkit report`.
-    stream = startAndListing(project, 1, 1, [SourceFile(path = "calc.src", contentHash = "h", language = "alpha")])
+    stream = startAndListing(project, 1, 1, [alphaFile("calc.src", "h")])
     killed = writeRunFolder("killed-ws", eventsText stream ?: "")
     seedLeftoverWorkspace killed
     failsWith(cliMain ["report", killed], "RUN INCOMPLETE")

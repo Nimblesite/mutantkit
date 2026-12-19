@@ -146,8 +146,19 @@ percentText p =
         Some v => "${floor (v * 10.0) / 10.0}%"
         _ => "n/a"
 
-countsLine s =
-    "${totalOf s} mutants: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
+listedCountInto(acc, e) =
+    match e
+        MutantsListed l => listLength l.files
+        _ => acc
+
+filesNote events =
+    n = foldList events -1 (\(acc, e) => listedCountInto(acc, e))
+    match n < 0
+        true => ""
+        false => " in ${counted(n, "file")}"
+
+countsLine(s, events) =
+    "${totalOf s} mutants${filesNote events}: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
 
 runtimeHonestyLines s =
     match runtimeErrorsHonest s
@@ -182,11 +193,11 @@ incompleteLines(events, results) =
 
 terminalReport(events, maxCompileErrorPercent) =
     results = finishedOf events
-    ops = defaultOps (foldList events None (\(acc, e) => startInto(acc, e)))
+    ops = defaultOps (runStartOfEvents events)
     survivors = foldList [0, 1, 2, 3] [] (\(acc, rank) => listConcat acc (linesOfRank(ops, results, rank)))
     s = scoreOf results
     head = match survivors
         [] => ["No survivors."]
         _ => listConcat ["Survivors (${survivorCount(ops, results)}):"] survivors
-    tail = ["MutantKit: ${countsLine s}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
+    tail = ["MutantKit: ${countsLine(s, events)}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
     joinWith(listConcat (listConcat (listConcat head tail) (honestyLines(s, maxCompileErrorPercent))) (incompleteLines(events, results)), "\n")

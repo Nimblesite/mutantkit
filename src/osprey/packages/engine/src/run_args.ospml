@@ -7,6 +7,7 @@ type ListArgs =
     root : string
     language : string
     suffixes : List<string>
+    scope : FileScope
     generator : List<string>
     helper : string
     generatorMillis : int
@@ -17,6 +18,7 @@ type RunArgs =
     out : string
     language : string
     suffixes : List<string>
+    scope : FileScope
     generator : List<string>
     commands : Commands
     helper : string
@@ -61,17 +63,21 @@ isPercent text =
         Success v => v >= 0.0 && v <= 100.0
         Error _ => false
 
+runWhole(mode, value, least, most) = mode == "run" && wholeWithin(value, least, most)
+
 // A flag known to `mode` (`"list"`, `"run"` or `"report"`), with a value of its kind and in its range.
 flagFits(mode, flag, value) =
     match flag
         "--exec" => mode != "report"
+        "--source" => mode != "report"
+        "--exclude" => mode != "report"
         "--generator-deadline" => mode != "report" && wholeWithin(value, 1, maxMillis ())
         "--threshold" => mode != "list" && isPercent value
         "--max-compile-error" => mode != "list" && wholeWithin(value, 0, 100)
-        "--jobs" => mode == "run" && wholeWithin(value, 1, maxJobs ())
-        "--baseline-deadline" => mode == "run" && wholeWithin(value, 1, maxMillis ())
-        "--deadline-slack" => mode == "run" && wholeWithin(value, 0, maxMillis ())
-        "--deadline-factor" => mode == "run" && wholeWithin(value, 0, maxFactorPercent ())
+        "--jobs" => runWhole(mode, value, 1, maxJobs ())
+        "--baseline-deadline" => runWhole(mode, value, 1, maxMillis ())
+        "--deadline-slack" => runWhole(mode, value, 0, maxMillis ())
+        "--deadline-factor" => runWhole(mode, value, 0, maxFactorPercent ())
         _ => false
 
 // The value of the last `flag` given, if any.
@@ -129,10 +135,32 @@ suffixList(fixed, i) = split(listGet fixed i ?: "", ",") ?: []
 
 generatorMillisOf options = intOption(options, "--generator-deadline", defaultBaselineMillis ())
 
+flagItems(options, flag) =
+    foldList options [] (\(acc, kv) => appendIfFlag(acc, kv, flag))
+
+appendIfFlag(acc, kv, flag) =
+    match (listGet kv 0 ?: "") == flag
+        true => listConcat acc (split(listGet kv 1 ?: "", ",") ?: [""])
+        false => acc
+
+checkedPatterns(mode, items) =
+    match firstRefusalOf(items, pathRefusal)
+        Some why => Error(message = "mutantkit ${mode}: ${escapeTerminal why}")
+        _ => Success(value = items)
+
+parseScope(mode, options) =
+    use srcs <- andThen (checkedPatterns(mode, flagItems(options, "--source")))
+    use excls <- andThen (checkedPatterns(mode, flagItems(options, "--exclude")))
+    Success(value = FileScope(sources = srcs, excludes = excls))
+
+parseScoped(mode, rest, parseTail, build) =
+    s = splitOptions(rest, mode, [])
+    use tail <- andThen (parseTail s.rest)
+    use scope <- andThen (parseScope(mode, s.options))
+    Success(value = build(s.options, scope, tail))
+
 parseList(fixed, rest) =
-    s = splitOptions(rest, "list", [])
-    use gen <- andThen (listGenerator s.rest)
-    Success(value = ListArgs(root = listGet fixed 0 ?: "", language = listGet fixed 1 ?: "", suffixes = suffixList(fixed, 2), generator = gen, helper = helperOf s.options, generatorMillis = generatorMillisOf s.options))
+    parseScoped("list", rest, listGenerator, \(o, scope, gen) => ListArgs(root = listGet fixed 0 ?: "", language = listGet fixed 1 ?: "", suffixes = suffixList(fixed, 2), scope = scope, generator = gen, helper = helperOf o, generatorMillis = generatorMillisOf o))
 
 // The build command runs up to `--test`; the test command is everything after it. Neither may be empty.
 buildThenTest(items, build) =
@@ -169,12 +197,10 @@ commandsOf rest =
 
 maxCompileErrorOf options = intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ())
 
-runArgsOf(fixed, o, c) =
+runArgsOf(fixed, o, c, scope) =
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", (defaultDeadlineRule ()).factorPercent), slackMillis = intOption(o, "--deadline-slack", (defaultDeadlineRule ()).slackMillis))
-    RunArgs(root = listGet fixed 0 ?: "", out = listGet fixed 1 ?: "", language = listGet fixed 2 ?: "", suffixes = suffixList(fixed, 3), generator = c.generator, commands = c.commands, helper = helperOf o, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), generatorMillis = generatorMillisOf o)
+    RunArgs(root = listGet fixed 0 ?: "", out = listGet fixed 1 ?: "", language = listGet fixed 2 ?: "", suffixes = suffixList(fixed, 3), scope = scope, generator = c.generator, commands = c.commands, helper = helperOf o, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), generatorMillis = generatorMillisOf o)
 
 // `run`'s four fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =
-    s = splitOptions(rest, "run", [])
-    use c <- andThen (commandsOf s.rest)
-    Success(value = runArgsOf(fixed, s.options, c))
+    parseScoped("run", rest, commandsOf, \(o, scope, c) => runArgsOf(fixed, o, c, scope))

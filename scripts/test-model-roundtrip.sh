@@ -47,8 +47,9 @@ treesitter_bin="$PWD/src/toolchain/target/debug/mutantkit-treesitter${exe}"
 for lang in python dart; do
   fixture="tests/fixtures/list/$lang"
   suffix=$([ "$lang" = python ] && echo .py || echo .dart)
+  source_arg=$([ "$lang" = python ] && echo main.py,pkg || echo lib)
   "$work/mutantkit${exe}" list "$fixture/project" "$lang" "$suffix" \
-    --exec "$exec_bin" --generator "$treesitter_bin" --pack "packs/$lang" | tr -d '\r' > "$work/$lang-list.txt"
+    --source "$source_arg" --exec "$exec_bin" --generator "$treesitter_bin" --pack "packs/$lang" | tr -d '\r' > "$work/$lang-list.txt"
   diff -u "$fixture/expected.txt" "$work/$lang-list.txt"
 done
 
@@ -110,12 +111,12 @@ uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschem
 echo "==> Step 8: \`mutantkit run\` drives the real tree-sitter generator, matches the fixture's survivors, and the oracle proves them [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
 conform=tests/fixtures/conform/python
 before=$(git status --porcelain -- "$conform")
-"$work/mutantkit${exe}" list "$conform/project" python .py --exec "$exec_bin" --generator "$treesitter_bin" --pack packs/python > /dev/null
+"$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --exec "$exec_bin" --generator "$treesitter_bin" --pack packs/python > /dev/null
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-run" python .py \
-  --exec "$exec_bin" --threshold 70 --generator "$treesitter_bin" --pack packs/python --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
+  --exclude 'test_*.py' --exec "$exec_bin" --threshold 70 --generator "$treesitter_bin" --pack packs/python --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
-grep -qx "MutantKit: 17 mutants: 14 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
+grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-run/events.jsonl" | tr -d '\r' > "$work/conform-survivors.txt"
@@ -151,12 +152,12 @@ cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-osprey
 ospreyast_bin="$PWD/src/toolchain/target/debug/mutantkit-ospreyast${exe}"
 osprey_conform=tests/fixtures/conform/osprey
 osprey_before=$(git status --porcelain -- "$osprey_conform")
-"$work/mutantkit${exe}" list "$osprey_conform/project" osprey-ml .ospml --exec "$exec_bin" --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
+"$work/mutantkit${exe}" list "$osprey_conform/project" osprey-ml .ospml --source src --exec "$exec_bin" --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
 "$work/mutantkit${exe}" run "$PWD/$osprey_conform/project" "$work/osprey-conform-run" osprey-ml .ospml \
-  --exec "$exec_bin" --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-run.txt"
+  --source src --exec "$exec_bin" --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/osprey-conform-run.txt" | sort > "$work/osprey-conform-run-survivors.txt"
 diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-run-survivors.txt"
-grep -qx "MutantKit: 12 mutants: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/osprey-conform-run.txt"
+grep -qx "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/osprey-conform-run.txt"
 [ "$(git status --porcelain -- "$osprey_conform")" = "$osprey_before" ] || { echo "mutantkit run changed the Osprey project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/osprey-conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$osprey_conform/project" "$work/osprey-conform-run/events.jsonl" \

@@ -72,6 +72,8 @@ startInto(acc, e) =
         RunStarted s => Some(value = s)
         _ => acc
 
+runStartOfEvents events = foldList events None (\(acc, e) => startInto(acc, e))
+
 hasPath(files, path) =
     foldList files false (\(found, f) => found || f.path == path)
 
@@ -113,6 +115,6 @@ elementsReport(events, sourceOf) =
     files = mapList (reportFiles(events, results)) (\f => fileEntry(sourceOf, results, f))
     thresholds = JsonObject [JsonMember "high" (JsonInt 80), JsonMember "low" (JsonInt 60)]
     head = [JsonMember "schemaVersion" (JsonString (elementsSchemaVersion ())), JsonMember "thresholds" thresholds, JsonMember "files" (JsonObject files), JsonMember "framework" (JsonObject [JsonMember "name" (JsonString "MutantKit")])]
-    JsonObject (listConcat head (runConfig (foldList events None (\(acc, e) => startInto(acc, e)))))
+    JsonObject (listConcat head (runConfig (runStartOfEvents events)))
 
 elementsJson(events, sourceOf) = jsonEncode (elementsReport(events, sourceOf))

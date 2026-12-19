@@ -10,6 +10,7 @@ test "list: every mutant and skip of a reply, files found under the root but nev
 test "list: a source file that is a link is refused by list and run before it is read; other links are not" testLinkedSources
 test "list: a path that is empty, absolute, non-canonical or climbs out of the root is refused; a canonical one is not" testPathRefusals
 test "list: a reply that is not mutants, from another model version or malformed is refused whole with the reason" testReplyRefusals
+test "scope: --source and --exclude select files safely, refuse empty or untrusted paths, and report file counts" testFileScopeDiscovery
 test "run: every mutant spliced byte for byte into the copy only, judged by its build and tests, the project untouched" testRunJudgesEveryMutant
 test "run: an edit that cannot be applied is a RuntimeError; a copy that cannot be restored stops the run" testRunRefusesBadEdits
 test "run: a red baseline stops the run with its reason, whatever made it red, and keeps the run folder" testRedBaseline

@@ -23,7 +23,7 @@ elementsProject () =
     project
 
 elementsStream project =
-    files = [SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha"), SourceFile(path = "src/ü b.a", contentHash = "h2", language = "alpha"), SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha")]
+    files = [alphaFile("src/a.a", "h1"), alphaFile("src/ü b.a", "h2"), alphaFile("src/a.a", "h1")]
     results = [finished("k1", "src/a.a", killedBy ["t one", "t\"two"]), finished("s1", "src/a.a", survivedBy ["t3"]), finished("n1", "src/ü b.a", NoCoverage), finished("o1", "src/ü b.a", Timeout(_0 = Deadline(millis = 1500))), finished("c1", "src/a.a", CompileError(_0 = "no\nbuild")), finished("r1", "src/a.a", RuntimeError(_0 = "disk full")), finished("i1", "src/a.a", Ignored(_0 = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))), finished("x1", "gone/c.a", Ignored(_0 = Arid(_0 = "logging")))]
     listConcat (listConcat (startAndListing(project, 9, 8, files)) results) [RunFinished(_0 = RunEnd(score = scoreOf [], wallMillis = 3))]
 

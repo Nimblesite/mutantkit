@@ -10,30 +10,40 @@ childPath(rel, name) =
         true => name
         false => "${rel}/${name}"
 
-walkEntry(root, rel, suffixes, skip, entry) =
+selectIfMatched(suffixes, scope, path) =
+    match hasSuffix(suffixes, path) && inScope(scope, path)
+        true => Success(value = [path])
+        false => Success(value = [])
+
+walkPlain(links, root, path, suffixes, skip, scope, entry) =
+    match isDirEntry entry
+        true =>
+            match canEnterDir(scope, path)
+                true => walk(links, root, path, suffixes, skip, scope)
+                false => Success(value = [])
+        false => selectIfMatched(suffixes, scope, path)
+
+walkEntry(links, root, rel, suffixes, skip, scope, entry) =
     name = entryName entry
     path = childPath(rel, name)
     match isSkipped(skip, name)
         true => Success(value = [])
         false =>
-            match isDirEntry entry
-                true => walk(root, path, suffixes, skip)
-                false =>
-                    match hasSuffix(suffixes, name)
-                        true => Success(value = [path])
-                        false => Success(value = [])
+            match isProjectLink(links, path)
+                true => selectIfMatched(suffixes, scope, path)
+                false => walkPlain(links, root, path, suffixes, skip, scope, entry)
 
-walkEach(root, rel, suffixes, skip, entries) =
+walkEach(links, root, rel, suffixes, skip, scope, entries) =
     match entries
         [] => Success(value = [])
         [head, ...tail] =>
-            use here <- andThen (walkEntry(root, rel, suffixes, skip, head))
-            use rest <- andThen (walkEach(root, rel, suffixes, skip, tail))
+            use here <- andThen (walkEntry(links, root, rel, suffixes, skip, scope, head))
+            use rest <- andThen (walkEach(links, root, rel, suffixes, skip, scope, tail))
             Success(value = listConcat here rest)
 
-walk(root, rel, suffixes, skip) =
+walk(links, root, rel, suffixes, skip, scope) =
     use entries <- andThen (listDir (childPath(root, rel)))
-    walkEach(root, rel, suffixes, skip, entries)
+    walkEach(links, root, rel, suffixes, skip, scope, entries)
 
 hashedFile(root, language, rel) =
     path = "${root}/${rel}"
@@ -50,23 +60,27 @@ hashEach(root, language, paths) =
             Success(value = listConcat [file] rest)
 
 linkedRefusal(links, path) =
-    match mapContains(links.paths, "${links.root}/${path}")
+    match isProjectLink(links, path)
         true => Some(value = "source file `${path}` is a link, so it could be a file outside the project root or a second name for one inside [SAFETY-INPUT]")
         false => None
 
-// A source file that is a link is refused before it is read [SAFETY-INPUT].
-unlinked(root, paths) =
-    use links <- andThen (projectLinks root)
+// A selected source file that is a link is refused before it is read [SAFETY-INPUT].
+unlinkedFiles(links, paths) =
     match firstRefusalOf(paths, \p => linkedRefusal(links, p))
         Some why => Error(message = why)
         _ => Success(value = paths)
 
-// Every file under `root` whose name ends in one of `suffixes`, in path order, with the SHA-256 of its bytes.
-// Version-control folders and the names in `skip` are never entered.
-discoverFiles(root, suffixes, language, skip) =
-    use found <- andThen (walk(root, "", suffixes, listConcat (neverCopied ()) skip))
-    use paths <- andThen (unlinked(root, listSort found))
-    hashEach(root, language, paths)
+// Every file under `root` whose name ends in one of `suffixes` and matches `scope`, in path order, with the SHA-256
+// of its bytes. Version-control folders and `skip` are never entered; selecting nothing is an error [SCOPE-FILES].
+discoverFiles(root, suffixes, language, skip, scope) =
+    use links <- andThen (projectLinks root)
+    match sourceLinkRefusal(links, scope.sources)
+        Some why => Error(message = why)
+        _ =>
+            use found <- andThen (walk(links, root, "", suffixes, listConcat (neverCopied ()) skip, scope))
+            use selected <- andThen (requireSelectedFiles(root, suffixes, scope, listSort found))
+            use paths <- andThen (unlinkedFiles(links, selected))
+            hashEach(root, language, paths)
 
 protocolText err =
     match err

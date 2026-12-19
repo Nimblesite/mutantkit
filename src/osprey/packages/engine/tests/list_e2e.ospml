@@ -10,6 +10,8 @@ listOf(project, name, text) = listSrc(project, replyFile(name, text))
 
 oneListLine () = "m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 4 files, 1 to run"
 
+expectOneList(project, reply) = expect ((listSrc(project, reply)).text) (oneListLine ())
+
 testCliList () =
     project = freshProject ()
     m1 = plusAt("m1", "a.src", 8)
@@ -21,12 +23,12 @@ testCliList () =
     expect (outcomeText (listOf(project, "empty.json", generatedJson([], [])))) "0|0 mutants in 4 files, 0 to run"
     one = replyFile("one.json", generatedJson([m1], []))
     expect (endsWith((listSrc("${project}/sub/deep", one)).text, "replied about `a.src`, which it was not sent")) true
-    expect ((listSrc(project, one)).text) (oneListLine ())
+    expectOneList(project, one)
     expect ((listSrc("${project}/sub", replyFile("deep.json", generatedJson([plusAt("d", "deep/c.src", 18)], [])))).text) "d deep/c.src:1:18 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 2 files, 1 to run"
     expect (outcomeText (listWith(project, "alpha", ".bin", reply))) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
     succeeds (writeFile("${project}/.git/hidden.src", "x"))
     succeeds (writeFile("${project}/sub/notes.txt", "x"))
-    expect ((listSrc(project, one)).text) (oneListLine ())
+    expectOneList(project, one)
     expect ((listWith(project, "beta", ".bin,.txt", replyFile("e.json", generatedJson([], [])))).text) "0 mutants in 2 files, 0 to run"
     expect ((listSrc("${project}/gone", reply)).code) 2
     expect ((listSrc(project, "${project}/absent.json")).code) 2
@@ -47,7 +49,7 @@ testLinkedSources () =
     expect ((listSrc(project, reply)).code) 0
     targets = [["${base}/secret.src", "sub/out.src"], ["${project}/a.src", "again.src"], ["${project}/sub", "folder.src"], ["${base}/nothing", "dangling.src"]]
     forEachList targets (\t => linkRefused(project, reply, listGet t 0 ?: "", listGet t 1 ?: ""))
-    expect ((listSrc(project, reply)).text) (oneListLine ())
+    expectOneList(project, reply)
     expect ((listSrc("${base}/gone", reply)).code) 2
     succeeds (makeDir "${project}/.git/locked")
     chmodPath("000", "${project}/.git/locked", project)
@@ -60,7 +62,7 @@ testLinkedSources () =
 // events name it: only the project's own bytes [SAFETY-INPUT].
 linkedReport project =
     base = wsBase ()
-    files = [SourceFile(path = "a.src", contentHash = "h", language = "alpha"), SourceFile(path = "via/secret.src", contentHash = "h", language = "alpha"), SourceFile(path = "sub/b.src", contentHash = "h", language = "alpha")]
+    files = [alphaFile("a.src", "h"), alphaFile("via/secret.src", "h"), alphaFile("sub/b.src", "h")]
     succeeds (removeTree "${project}/a.src")
     linkEach(project, [["${base}/secret.src", "a.src"], [base, "via"]])
     stream = listConcat (startAndListing(project, 0, 0, files)) []
@@ -128,4 +130,75 @@ testReplyRefusals () =
     expect ((listOf(project, "woven.json", "{\"Woven\":{\"file\":\"a.src\",\"content\":\"x\",\"switchVariable\":\"M\"}}")).text) "mutantkit list: the generator did not reply with mutants"
     forEachList ["refused.json", "old.json", "broken.json", "woven.json"] (\f => expect ((listSrc(project, "${wsBase ()}/${f}")).code) 2)
     checkDuplicateReplies project
+    cleanBase ()
+
+type ScopeCase =
+    tag : string
+    flags : List<string>
+    want : List<string>
+
+sc(tag, flags, want) = ScopeCase(tag = tag, flags = flags, want = want)
+
+scopeProject () =
+    project = freshProject ()
+    forEachList ["lib", "lib/sub", "lib/gen", "lib2", "bin", "test", "test/nested", "pkg", "pkg/test"] (\d => succeeds (makeDir "${project}/${d}"))
+    forEachList (copiedFiles ()) (\f => succeeds (removeTree "${project}/${f}"))
+    files = [["lib/a.src", "x = a + b\n"], ["lib/sub/b.src", "y = a + b\n"], ["lib/gen/c.g.src", "g = a + b\n"], ["lib/ü.src", "u = a + b\n"], ["lib/日.src", "j = a + b\n"], ["lib/🧬.src", "e = a + b\n"], ["lib2/sibling.src", "s = a + b\n"], ["bin/cli.src", "c = a + b\n"], ["root_test.src", "r = a + b\n"], ["test/a_test.src", "t = a + b\n"], ["test/nested/b_test.src", "n = a + b\n"], ["pkg/test/c.src", "p = a + b\n"], [".git/ignored.src", "z = a + b\n"]]
+    writeFiles(project, files)
+    project
+
+requestPaths reqPath =
+    match decodeGeneratorRequest (textOf reqPath)
+        Success req =>
+            match req
+                Generate job => listSort (mapList job.files (\f => f.path))
+                _ => ["NOT-GENERATE"]
+        Error why => ["DECODE-ERR:${why}"]
+
+checkScopeCase(project, base, gen, reply, c) =
+    req = "${base}/req-${c.tag}.json"
+    out = listExec(project, listConcat ["--exec", helperForTests ()] c.flags, ["sh", gen, req, reply])
+    expect [out.code == 0, has(out.text, "in ${counted(listLength c.want, "file")}")] [true, true]
+    expect (requestPaths req) c.want
+
+checkScopeRefused(project, base, tag, reply, flags, needle) =
+    checkListAndRunFail(project, base, "ref-${tag}", listConcat ["--exec", helperForTests ()] flags, ["cat", reply], needle)
+
+checkBadScopeFlag(project, base, reply, flag, badPats) =
+    forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] (\i => checkScopeRefused(project, base, "bad-${flag}-${i}", reply, [flag, listGet badPats i ?: ""], "[SAFETY-INPUT]"))
+
+// `--source` and `--exclude` choose source files generically on `list` and `run`, refuse untrusted paths and links,
+// refuse selecting zero files, and report the selected file count [SCOPE-FILES] [SAFETY-INPUT] [CLI-EXIT].
+testFileScopeDiscovery () =
+    project = scopeProject ()
+    base = wsBase ()
+    reply = replyFile("scope-empty.json", generatedJson([], []))
+    gen = "${base}/capture.sh"
+    succeeds (writeFile(gen, "cat > \"$1\"\ncat \"$2\"\n"))
+    libCore = ["lib/a.src", "lib/sub/b.src", "lib/ü.src", "lib/日.src", "lib/🧬.src"]
+    libAll = listSort (listConcat ["lib/gen/c.g.src"] libCore)
+    libAndBin = listSort (listConcat ["bin/cli.src"] libCore)
+    cases = [sc("lib", ["--source", "lib"], libAll), sc("lib-ex", ["--source", "lib", "--exclude", "**/gen/**", "--exclude", "**/*.g.src"], libCore), sc("comma", ["--source", "lib,bin", "--exclude", "**/*.g.src"], libAndBin), sc("repeat", ["--source", "lib", "--source", "bin", "--exclude", "**/gen/**"], libAndBin), sc("glob", ["--source", "lib/**/*.src", "--exclude", "**/*.g.src"], libCore), sc("qmark", ["--source", "lib/?.src"], ["lib/a.src", "lib/ü.src", "lib/日.src", "lib/🧬.src"]), sc("one", ["--source", "lib/a.src"], ["lib/a.src"]), sc("exonly", ["--exclude", "**/test/**,**/*_test.src,lib/gen,lib2"], libAndBin)]
+    forEachList cases (\c => checkScopeCase(project, base, gen, reply, c))
+    emptyCases = [["--source", "missing"], ["--source", "lib/a.src", "--exclude", "lib/a.src"], ["--source", "lib", "--exclude", "lib/**/*.src"], ["--exclude", "**/*.src"]]
+    forEachList [0, 1, 2, 3] (\i => checkScopeRefused(project, base, "empty${i}", reply, listGet emptyCases i ?: [], "[SCOPE-FILES]"))
+    failsWith(listWith(project, "alpha", ".zzz", reply), "[SCOPE-FILES]")
+    badPats = ["..", "../lib", "lib/../test", "/etc", "C:/x", "lib\\a", "", "lib,", ",lib", "./lib", "lib//a", "lib/"]
+    forEachList ["--source", "--exclude"] (\flag => checkBadScopeFlag(project, base, reply, flag, badPats))
+    outside = freshDir "${base}/outside"
+    succeeds (writeFile("${outside}/out.src", "o = a + b\n"))
+    linkEach(project, [[outside, "linked"], ["${outside}/out.src", "test/bad_link.src"], [outside, "lib/sublink"]])
+    forEachList ["linked", "linked/out.src", "linked/**/*.src"] (\p => checkScopeRefused(project, base, "lnk-${byteLength p}", reply, ["--source", p], "[SAFETY-INPUT]"))
+    checkScopeCase(project, base, gen, reply, sc("skip-excl-link", ["--source", "lib", "--exclude", "**/*.g.src"], libCore))
+    linkEach(project, [["${outside}/out.src", "lib/bad.src"]])
+    checkScopeRefused(project, base, "link-in-lib", reply, ["--source", "lib"], "[SAFETY-INPUT]")
+    succeeds (removeTree "${project}/lib/bad.src")
+    runReply = replyFile("scope-run.json", generatedJson([editAt("m1", "lib/a.src", spanAt(6, 7), "+", "-")], []))
+    reqRun = "${base}/req-run.json"
+    runCmd = ["--exec", helperForTests (), "--jobs", "1", "--source", "lib", "--exclude", "**/*.g.src,lib/sub,lib/ü.src,lib/日.src,lib/🧬.src", "--generator", "sh", gen, reqRun, runReply]
+    ran = cliMain (listConcat (listConcat ["run", project, "${base}/scoped-run", "alpha", ".src"] runCmd) (thenTest ["sh", "-c", "test -f test/a_test.src && grep -q 'a + b' lib/a.src"]))
+    expect ran.code 0
+    expect (requestPaths reqRun) ["lib/a.src"]
+    hasAll(ran.text, ["No survivors.", "MutantKit: 1 mutants in 1 file: 1 killed, 0 timeout, 0 survived"])
+    noWorkspace "${base}/scoped-run"
     cleanBase ()

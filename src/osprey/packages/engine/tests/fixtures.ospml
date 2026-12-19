@@ -118,8 +118,9 @@ linkEach(project, pairs) =
 
 // The run judged its one mutant killed and passed.
 expectOneKilled out =
-    expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
-    expect out.code 0
+    lines = split(out.text, "\n") ?: []
+    summary = listGet lines 1 ?: ""
+    expect [(listGet lines 0 ?: "") == "No survivors.", startsWith(summary, "MutantKit: 1 mutants in "), endsWith(summary, ": 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"), out.code == 0] [true, true, true, true]
 
 // A build that always passes, then the test command `argv`: for runs whose mutants never break the build.
 thenTest argv = listConcat ["--build", "true", "--test"] argv
@@ -157,3 +158,15 @@ chmodPath(mode, path, cwd) = succeeds (runArgv("chmod", [mode, path], cwd))
 freshDir path =
     succeeds (makeDir path)
     path
+
+alphaFile(path, hash) = SourceFile(path = path, contentHash = hash, language = "alpha")
+
+listExec(project, flags, genCmd) =
+    cliMain (listConcat (listConcat ["list", project, "alpha", ".src"] flags) (listConcat ["--generator"] genCmd))
+
+// Both `list` and `run` fail with `needle` and leave no run folder behind.
+checkListAndRunFail(project, base, name, flags, genCmd, needle) =
+    failsWith(listExec(project, flags, genCmd), needle)
+    runOut = cliMain (listConcat (listConcat ["run", project, "${base}/${name}", "alpha", ".src"] flags) (listConcat (listConcat ["--generator"] genCmd) (thenTest ["true"])))
+    failsWith(runOut, needle)
+    noDir "${base}/${name}"

@@ -76,7 +76,7 @@ testRunJudgesEveryMutant () =
     out = runJobs(project, "main", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], testOnly ())
     lines = split(out.text, "\n") ?: []
     expect (firstOf(lines, 4)) ["Survivors (3):", "  SURVIVED calc.src:1:27 core/arithmetic.add-sub: `keep` -> `kept`", "  SURVIVED data é.src:1:0 core/arithmetic.add-sub: `` -> `x`", "  SURVIVED calc.src:1:31 core/arithmetic.add-sub: `\\x0a` -> ``"]
-    expect (listGet lines 4 ?: "") "MutantKit: 9 mutants: 2 killed, 1 timeout, 3 survived, 0 no coverage, 2 compile error, 0 runtime error, 1 ignored"
+    expect (listGet lines 4 ?: "") "MutantKit: 9 mutants in 2 files: 2 killed, 1 timeout, 3 survived, 0 no coverage, 2 compile error, 0 runtime error, 1 ignored"
     expect (listGet lines 5 ?: "") "Mutation score 50.0% (covered 50.0%)"
     expect out.code 0
     expect (textOf (logPath ())) (expectedLog ())
@@ -184,7 +184,7 @@ testRunArguments () =
     noDir "${wsBase ()}/args"
     out = cliMain (listConcat (listConcat fixed ["--threshold", "100", "--threshold", "0"]) (listConcat gen ["--build", "sh", "build.sh", "--test", "sh", "test.sh", logPath ()]))
     expect out.code 0
-    expect (startsWith(out.text, "No survivors.\nMutantKit: 1 mutants: 1 killed")) true
+    expect (startsWith(out.text, "No survivors.\nMutantKit: 1 mutants in 2 files: 1 killed")) true
     expect (textOf (logPath ())) (joinWith([seen(calcText (), dataText ()), seen("total = a - b\nlimit = 10\n# keep\n", dataText ())], ""))
     flat = runWith(project, "flat", [calcEdit("w", 0, 5, "total", "SLOW")], [], ["--exec", helperForTests (), "--deadline-factor", "0", "--deadline-slack", "0", "--build", "sh", "build.sh", "--test", "true"])
     expect [flat.code == 2, has(flat.text, "1 compile error"), has(flat.text, "RUN FAILED: 1 of 1 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]"), has(textOf "${wsBase ()}/flat/${elementsFileName ()}", "past its deadline of 1 ms")] [true, true, true, true]

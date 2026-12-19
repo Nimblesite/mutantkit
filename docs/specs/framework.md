@@ -308,6 +308,15 @@ Within a mutant, tests that killed a neighbouring mutant in this run or the cach
 
 `include` and `exclude` globs choose files. Tests, generated files and vendored code are excluded by each runner's and pack's defaults.
 
+Until [CONFIG-FILE] lands, `mutantkit list` and `mutantkit run` accept repeatable or comma-separated `--source <path-or-glob>` and `--exclude <path-or-glob>` flags:
+
+- A plain entry (containing neither `*` nor `?`) matches that exact project-relative file or any file beneath that directory (`path == p` or `path` starts with `p/`).
+- A glob entry matches `/`-separated path segments: `**` matches zero or more segments, `*` matches zero or more bytes within one segment, and `?` matches one UTF-8 character within one segment.
+- When `--source` is given, only files matching at least one `--source` entry are eligible; `--exclude` always wins over `--source`.
+- Every `--source` and `--exclude` entry is untrusted input ([SAFETY-INPUT]): empty entries, backslashes, absolute paths, drive prefixes, and `.`, `..` or empty segments are refused before walking; a `--source` whose literal prefix crosses a symlink is refused before reading; discovery never descends into symlinks.
+- Selecting zero files is an error (exit 2, [CLI-EXIT]), never an empty green run.
+- Both `mutantkit list` and the terminal report state how many files were selected.
+
 ## Equivalent mutants [EQUIV-TCE]
 
 When the runner can hash the built artifact, a mutant whose optimized build is byte-identical to the original's is `Ignored` as equivalent, and mutants identical to each other run once ([Papadakis2015]). No other mutant is ever declared equivalent by the engine; the rest is the user's call through [FILTER-SUPPRESS], because the question is undecidable ([Budd1982]).

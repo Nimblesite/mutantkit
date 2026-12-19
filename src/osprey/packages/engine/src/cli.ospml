@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--exec <helper>] [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--exec <helper>] [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -23,7 +23,7 @@ listText(files, g) =
     joinWith(listConcat lines [summary], "\n")
 
 runList a =
-    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, []))
+    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
     scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
     use _ <- andThen (makeDirExclusive scratch)
     res = generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis)

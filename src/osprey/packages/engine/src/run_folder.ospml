@@ -49,7 +49,7 @@ sourceUnder(real, path) =
         Error _ => ""
 
 rootOf events =
-    match foldList events None (\(acc, e) => startInto(acc, e))
+    match runStartOfEvents events
         Some s => s.root
         _ => ""
 

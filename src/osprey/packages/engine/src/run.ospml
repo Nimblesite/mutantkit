@@ -133,7 +133,7 @@ afterBaseline(a, ctx, g, started, timed) =
 
 runProject a =
     started = monotonicMillis ()
-    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, []))
+    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
     scratch = "${a.out}/workspace"
     use g <- andThen (generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis))
     use ws <- andThen (makeWorkspace(a.root, scratch, 0, []))
