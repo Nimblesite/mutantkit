@@ -252,7 +252,7 @@ One run, in order. Each step's output is the next step's input and is written to
 
 Each worker owns one copy of the project in a scratch folder. The copy preserves each file's mode and modification time (`cp -p` semantics) so stale build artifacts in the project do not look up to date at baseline. To test a mutant it verifies every discovered source file in the copy against its discovery SHA-256 hash, writes the mutated file there, calls the runner, verifies the mutated file kept the mutant bytes while running, writes the original bytes back, and re-verifies every discovered source file against discovery. Every write and restore sets a modification time strictly later than any second the file previously had or the current wall-clock second, so caches keyed on modification time and byte size always invalidate. Any source file that drifted or could not be restored stops the run (exit 2) and never records a verdict. Two workers never share a copy, so no file lock is needed and every worker can mutate the same file at once. Build caches inside a copy stay warm from one mutant to the next (unlike `dart_mutant`, which edits source files in place without checking whether a build or test modified them).
 
-Copies are made by the configured `copy` globs. Version-control folders and the run folder are never copied.
+Copies are made by the configured `copy` globs. Version-control folders and the run folder are never copied. Only regular files, folders and links are copied: a named pipe, socket or device in the project is never opened, because reading one can wait for ever, so the copy does not have it; `report` shows no source for a listed file that has become one ([SAFETY-INPUT]).
 
 ### The user's tree is never written [SAFETY-SOURCE-UNTOUCHED]
 

@@ -136,7 +136,14 @@ copyEntry(rule, to, entry) =
 copyKind(rule, target, entry) =
     match isDirEntry entry
         true => copyTree(entry, target, rule)
-        false => copyFile(entry, target)
+        false => copyRegular(entry, target)
+
+// Only a regular file is copied. A named pipe, socket or device is never opened: reading one can wait for ever, and
+// it is not source, so the copy simply does not have it [SAFETY-INPUT] [EXEC-WORKSPACE].
+copyRegular(entry, target) =
+    match fileSize entry
+        Success _ => copyFile(entry, target)
+        Error _ => Success(value = "")
 
 copyEach(rule, to, entries) =
     match entries

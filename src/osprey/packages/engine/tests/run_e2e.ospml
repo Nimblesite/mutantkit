@@ -349,8 +349,25 @@ testLinksKept () =
     expect [textOf "${base}/outside.txt", textOf "${project}/mirror", textOf "${project}/calc.src"] ["theirs", calcText (), calcText ()]
     noWorkspace "${base}/links"
     checkPlantedLinks(project, base)
+    checkSpecialFiles(project, base)
     expect (textOf "${project}/calc.src") (calcText ())
     cleanBase ()
+
+// A named pipe in the project is never opened: it is not copied, so the run does not wait on it for ever, and a
+// source file that has become one is shown as no source by `report` [SAFETY-INPUT] [EXEC-WORKSPACE] [SAFETY-CLEANUP].
+checkSpecialFiles(project, base) =
+    succeeds (toolOutput("mkfifo", ["${project}/tools/pipe"]))
+    check = "test ! -e tools/pipe && sh test.sh \"$0\""
+    out = runWith(project, "pipes", oneMutant (), [], listConcat ["--exec", helperForTests ()] (thenTest ["sh", "-c", check, logPath ()]))
+    expectOneKilled out
+    noWorkspace "${base}/pipes"
+    succeeds (toolOutput("rm", ["--", "${project}/calc.src"]))
+    succeeds (toolOutput("mkfifo", ["${project}/calc.src"]))
+    again = cliMain ["report", "${base}/pipes"]
+    expect (outcomeText again) (outcomeText out)
+    expect (has(textOf "${base}/pipes/${elementsFileName ()}", "\"source\":\"\"")) true
+    succeeds (toolOutput("rm", ["--", "${project}/calc.src", "${project}/tools/pipe"]))
+    succeeds (writeFile("${project}/calc.src", calcText ()))
 
 // Direct child kills itself with the requested signal so mutantkit-exec records `Died("killed by signal <n>")`.
 signalTestScript () = "for s in 4 5 6 7 8 9 10 11 15; do\n  grep -q \"SIG_$s:\" calc.src && kill -\"$s\" $$\ndone\ngrep -q 'a + b' calc.src\n"

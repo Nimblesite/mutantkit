@@ -69,6 +69,11 @@ readEvents folder =
 
 // Only a file that is its own canonical path is read: no link leads to it, so it is the project's own [SAFETY-INPUT].
 plainSource path =
+    match fileSize path
+        Success _ => plainText path
+        Error _ => ""
+
+plainText path =
     match (canonical path ?: "") == path
         true => readFile path ?: ""
         false => ""
