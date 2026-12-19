@@ -69,12 +69,20 @@ shaPadZeros(bytes, target) =
         true => bytes
         false => shaPadZeros(listAppend bytes 0, target)
 
+shaBe32Bytes w = [
+    bitAnd (shaDiv(w, 16777216)) 255,
+    bitAnd (shaDiv(w, 65536)) 255,
+    bitAnd (shaDiv(w, 256)) 255,
+    bitAnd w 255
+]
+
 shaAppendLen(bytes, bitLen) =
-    b0 = shaMod(shaDiv(bitLen, 16777216), 256)
-    b1 = shaMod(shaDiv(bitLen, 65536), 256)
-    b2 = shaMod(shaDiv(bitLen, 256), 256)
-    b3 = shaMod(bitLen, 256)
-    listConcat bytes [0, 0, 0, 0, b0, b1, b2, b3]
+    hi =
+        match try (intDiv bitLen 4294967296)
+            Success value => value
+            Error _ => 0
+    lo = shaU32 bitLen
+    listConcat (listConcat bytes (shaBe32Bytes hi)) (shaBe32Bytes lo)
 
 shaPadBytes bytes =
     n = listLength bytes

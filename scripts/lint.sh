@@ -58,6 +58,11 @@ stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r
 echo "==> The model is valid typeDiagram, frames as tdbin, and its generated code is current [MODEL-SOURCE]"
 npx --yes "typediagram@$TYPEDIAGRAM_VERSION" verify docs/models/mutation.td
 scripts/models.sh --check
+mkdir -p "$cases/stale"
+! scripts/models.sh --check --out "$cases/stale" > /dev/null 2>&1 || { echo "models.sh --check passed on missing generated files"; exit 1; }
+scripts/models.sh --out "$cases/stale" > /dev/null
+printf '\n// drift\n' >> "$cases/stale/src/osprey/packages/model/src/types.ospml"
+! scripts/models.sh --check --out "$cases/stale" > /dev/null 2>&1 || { echo "models.sh --check passed on drifted generated file"; exit 1; }
 
 echo "==> A pinned download is refused unless its SHA-256 matches"
 mkdir "$cases/pkg" && echo tool > "$cases/pkg/tool" && tar -czf "$cases/pkg.tar.gz" -C "$cases/pkg" tool

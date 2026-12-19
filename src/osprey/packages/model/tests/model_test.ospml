@@ -123,6 +123,8 @@ testSha256Vectors () =
     expect (sha256Hex "abc") "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     longMsg = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
     expect (sha256Hex longMsg) "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
+    expect (shaAppendLen([], 4294967296)) [0, 0, 0, 1, 0, 0, 0, 0]
+    expect (shaAppendLen([], wrapAdd (wrapMul 4660 4294967296) 305419896)) [0, 0, 18, 52, 18, 52, 86, 120]
 
 testSharedMutantIdTable () =
     match readFixture "tests/conformance/mutant-id-vectors.json"
