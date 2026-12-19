@@ -198,7 +198,7 @@ countsLine(s, events) =
 runtimeHonestyLines s =
     match runtimeErrorsHonest s
         true => []
-        false => ["RUN FAILED: ${s.runtimeErrors} of ${totalOf s} mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]"]
+        false => ["RUN FAILED: ${s.runtimeErrors} of ${attemptedOf s} attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]"]
 
 compileHonestyLines(s, maxCompileErrorPercent) =
     match compileErrorsHonest(s, maxCompileErrorPercent)

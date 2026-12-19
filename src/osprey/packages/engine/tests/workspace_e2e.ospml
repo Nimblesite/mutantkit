@@ -85,11 +85,14 @@ testWorkspaceFileTimes () =
 
 driftMutants () = [swapKeep("d1", "drft"), calcEdit("d2", 22, 24, "10", "20")]
 
-checkDriftStops(project, base, name, buildCmd, needle) =
-    out = runSingleJob(project, name, driftMutants (), ["sh", "-c", buildCmd], ["sh", "-c", "grep -q 'a + b' calc.src"])
+checkDriftStopsWith(project, base, name, buildCmd, testCmd, needle) =
+    out = runSingleJob(project, name, driftMutants (), ["sh", "-c", buildCmd], ["sh", "-c", testCmd])
     failsWith(out, "workspace copy drifted:")
     expect (has(out.text, needle)) true
     expectIncomplete("${base}/${name}", "0 of 2")
+
+checkDriftStops(project, base, name, buildCmd, needle) =
+    checkDriftStopsWith(project, base, name, buildCmd, "grep -q 'a + b' calc.src", needle)
 
 // A copy that drifted in any discovered source file (at baseline or while a mutant ran) or whose mutated file was
 // overwritten while the mutant ran stops the run with exit 2 and never records a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
@@ -98,6 +101,8 @@ testWorkspaceDriftDetection () =
     base = wsBase ()
     checkDriftStops(project, base, "drift-base-other", "echo '# gen' >> 'data é.src'", "data é.src")
     checkDriftStops(project, base, "drift-base-self", "printf 'total = a + b\\nlimit = 99\\n# keep\\n' > calc.src", "calc.src")
+    checkDriftStopsWith(project, base, "drift-base-del-self", "true", "grep -q 'a + b' calc.src && rm -f calc.src", "is a link or missing")
+    checkDriftStopsWith(project, base, "drift-base-link-self", "true", "grep -q 'a + b' calc.src && ln -sf 'data é.src' calc.src", "is a link or missing")
     checkDriftStops(project, base, "drift-run-self", "grep -q drft calc.src && printf 'total = a + b\\nlimit = 10\\n# keep\\n' > calc.src; exit 0", "was modified while the mutant ran")
     checkDriftStops(project, base, "drift-run-other", "grep -q drft calc.src && echo '# gen' >> 'data é.src'; exit 0", "data é.src")
     checkDriftStops(project, base, "drift-del-other", "grep -q drft calc.src && rm -f 'data é.src'; exit 0", "is a link or missing")

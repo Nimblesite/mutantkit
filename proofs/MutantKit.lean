@@ -165,8 +165,8 @@ theorem nothing_detected_scores_zero (rs : List Status) (h0 : detected rs = 0) (
 /-- Attempted mutants: every mutant that was not `Ignored` (`attemptedOf` in `score.ospml`). -/
 def attempted (rs : List Status) : Nat := rs.length - count .ignored rs
 
-/-- More than 1% of mutants in `RuntimeError` fails the run (`runtimeErrorsHonest`). -/
-def runtimeErrorsHonest (rs : List Status) : Bool := count .runtimeError rs * 100 ≤ rs.length
+/-- More than 1% of attempted mutants in `RuntimeError` fails the run (`runtimeErrorsHonest`). -/
+def runtimeErrorsHonest (rs : List Status) : Bool := count .runtimeError rs * 100 ≤ attempted rs
 
 /-- More than `maxCompileErrorPercent`% of attempted mutants in `CompileError` fails the run
 (`compileErrorsHonest` in `score.ospml`, [SCORE-HONEST] [Papadakis2019]). -/
@@ -203,6 +203,22 @@ theorem ignored_never_hides_compile_errors (rs : List Status) (maxP : Nat) :
   have ha : attempted (.ignored :: rs) = attempted rs := by
     simp [attempted, count, List.filter]
   simp [compileErrorsHonest, count, List.filter, ha]
+
+/-- Adding `Ignored` mutants can never turn a dishonest `RuntimeError` share into an honest one [SCORE-HONEST]. -/
+theorem ignored_never_hides_runtime_errors (rs : List Status) :
+    runtimeErrorsHonest (.ignored :: rs) = runtimeErrorsHonest rs := by
+  have ha : attempted (.ignored :: rs) = attempted rs := by
+    simp [attempted, count, List.filter]
+  simp [runtimeErrorsHonest, count, List.filter, ha]
+
+/-- An all-`RuntimeError` attempted run (with at least one `RuntimeError`) always fails honesty [SCORE-HONEST]. -/
+theorem all_runtime_error_is_dishonest (rs : List Status) (maxP : Nat)
+    (hpos : 0 < count .runtimeError rs) (hall : attempted rs = count .runtimeError rs) :
+    honest rs maxP = false := by
+  have hre : runtimeErrorsHonest rs = false := by
+    simp [runtimeErrorsHonest]
+    omega
+  simp [honest, hre]
 
 /-! ## Deadline [RUNNER-TIMEOUT] -/
 

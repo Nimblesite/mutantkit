@@ -95,7 +95,7 @@ testRunRefusesBadEdits () =
     project = shellProject ()
     unapplied = [calcEdit("x", 0, 1, "z", "y"), calcEdit("o", 30, 99, "p", "q"), calcEdit("r", 5, 2, "", "q")]
     honest = runWith(project, "bad", listConcat unapplied [killer ()], [], fastTest ())
-    failsWith(honest, "RUN FAILED: 3 of 4 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    failsWith(honest, "RUN FAILED: 3 of 4 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     json = textOf "${wsBase ()}/bad/${elementsFileName ()}"
     hasAll(json, ["mutant x: bytes 0..1 of calc.src are not its original", "mutant o: span 30..99 is outside calc.src (32 bytes)", "mutant r: span 5..2 is outside calc.src (32 bytes)"])
     locked = runWith(project, "locked", [calcEdit("l", 14, 19, "limit", "LOCK"), killer ()], [], fastTest ())
@@ -270,17 +270,23 @@ runPlanted(project, name, mutants, buildArgs, testArgs) =
     cmd = listConcat (listConcat ["--build", "sh", "-c"] buildArgs) (listConcat ["--test"] testArgs)
     runWith(project, name, mutants, [], listConcat (fast ()) cmd)
 
+checkPlantedDrift(project, base, name, mutants, buildArgs, testArgs) =
+    out = runPlanted(project, name, mutants, buildArgs, testArgs)
+    failsWith(out, "workspace copy drifted:")
+    expect (has(out.text, "is a link or missing")) true
+    expectIncomplete("${base}/${name}", "0 of 1")
+
 checkPlantedRuntime(project, name, mutants, buildArgs, testArgs) =
-    failsWith(runPlanted(project, name, mutants, buildArgs, testArgs), "RUN FAILED: 1 of 1 mutants are RuntimeError")
+    failsWith(runPlanted(project, name, mutants, buildArgs, testArgs), "RUN FAILED: 1 of 1 attempted mutants are RuntimeError")
 
 // A build or test command planting a link in the worker copy can never make the engine write into the user's tree
-// or through any link: a pre-existing link is a RuntimeError, and a link planted mid-run refuses restore and stops
-// the run [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] [SCORE-HONEST].
+// or through any link: a baseline link stops the run as workspace drift, and a link planted mid-run refuses restore
+// and stops the run [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] [EXEC-WORKSPACE] [SCORE-HONEST].
 checkPlantedLinks(project, base) =
     seen1 = "${base}/plant-file.log"
     watchCmd = ["sh", "-c", "cat \"$1\" >> \"$2\"; grep -q 'a + b' calc.src", "_", "${project}/calc.src"]
-    checkPlantedRuntime(project, "plant-file", oneMutant (), ["ln -sf \"$1\" calc.src", "_", "${project}/calc.src"], listAppend watchCmd seen1)
-    expect [has(textOf "${base}/plant-file/${elementsFileName ()}", "is a link or missing"), has(textOf seen1, "a - b")] [true, false]
+    checkPlantedDrift(project, base, "plant-file", oneMutant (), ["ln -sf \"$1\" calc.src", "_", "${project}/calc.src"], listAppend watchCmd seen1)
+    expect (has(textOf seen1, "a - b")) false
     seen2 = "${base}/plant-mid.log"
     out2 = runPlanted(project, "plant-mid", [survivorEdit (), killer ()], ["grep -q kept calc.src && ln -sf \"$1\" calc.src; exit 0", "_", "${project}/calc.src"], listAppend watchCmd seen2)
     failsWith(out2, "could not restore ${base}/plant-mid/workspace/worker-0/calc.src")
@@ -291,12 +297,12 @@ checkPlantedLinks(project, base) =
 checkPlantedLinkKinds(project, base) =
     succeeds (makeDir "${project}/sub")
     succeeds (writeFile("${project}/sub/inner.src", "x = a + b\n"))
-    checkPlantedRuntime(project, "plant-dir", [edit("subk", "sub/inner.src", 6, 7, "+", "-")], ["rm -rf sub && ln -s \"$1\" sub", "_", "${project}/sub"], ["sh", "-c", "grep -q 'a + b' sub/inner.src"])
+    checkPlantedDrift(project, base, "plant-dir", [edit("subk", "sub/inner.src", 6, 7, "+", "-")], ["rm -rf sub && ln -s \"$1\" sub", "_", "${project}/sub"], ["sh", "-c", "grep -q 'a + b' sub/inner.src"])
     expect (textOf "${project}/sub/inner.src") "x = a + b\n"
     dangling = "${base}/must-not-exist.src"
-    checkPlantedRuntime(project, "plant-dang", oneMutant (), ["ln -sf \"$1\" calc.src", "_", dangling], ["true"])
+    checkPlantedDrift(project, base, "plant-dang", oneMutant (), ["ln -sf \"$1\" calc.src", "_", dangling], ["true"])
     expect (isError (readFile dangling)) true
-    checkPlantedRuntime(project, "plant-int", oneMutant (), ["ln -sf 'data é.src' calc.src"], ["true"])
+    checkPlantedDrift(project, base, "plant-int", oneMutant (), ["ln -sf 'data é.src' calc.src"], ["true"])
     // A mutant test command that unlinks its status file and writes a forged Exited(0) must become RuntimeError, never Survived.
     forgedTest = "if grep -q 'a - b' calc.src; then rm -f ../status-w0-0-test.json && printf '{\"Exited\":{\"code\":0}}\\n' > ../status-w0-0-test.json; exit 1; fi; exit 0"
     checkPlantedRuntime(project, "plant-forge", oneMutant (), ["true"], ["sh", "-c", forgedTest])
@@ -336,10 +342,10 @@ testSignalFaultVerdicts () =
     expect (eventSignature "${base}/sig-faults") ["abrt:killed", "segv:killed", "fpe:killed", "ill:killed", "s:survived"]
     noWorkspace "${base}/sig-faults"
     ext = runJobs(project, "sig-ext", [sigEdit("k9", 9), sigEdit("k15", 15)], [], ["--jobs", "1"], thenTest ["sh", "sig.sh"])
-    failsWith(ext, "RUN FAILED: 2 of 2 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    failsWith(ext, "RUN FAILED: 2 of 2 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     expect (eventSignature "${base}/sig-ext") ["k9:runtimeError", "k15:runtimeError"]
     bld = runJobs(project, "sig-bld", [sigEdit("b6", 6)], [], ["--jobs", "1"], ["--build", "sh", "sig.sh", "--test", "true"])
-    failsWith(bld, "RUN FAILED: 1 of 1 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    failsWith(bld, "RUN FAILED: 1 of 1 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     expect (eventSignature "${base}/sig-bld") ["b6:runtimeError"]
     baseRed = runWith(project, "sig-base", oneMutant (), [], listConcat (fast ()) (thenTest ["sh", "-c", "kill -6 $$"]))
     failsWith(baseRed, "the tests fail on the unmutated project, so no mutant can be judged")

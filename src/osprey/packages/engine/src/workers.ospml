@@ -73,7 +73,7 @@ nextCrashCount(crashes, out) =
 judgeInWorkspace(ctx, ws, who, job) =
     start = monotonicMillis ()
     exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-${who}-${job.index}")
-    match editIn(ws, ctx.files, job.mutant)
+    match editIn(ws, job.mutant)
         Error why => Success(value = JobOutcome(result = resultSince(job.mutant, unappliedStatus why, start), ran = false, crashed = false))
         Success e =>
             use status <- andThen (withEdit(ws, ctx.files, e, \w => (runCommands(exec, ctx.commands, ctx.deadlines, w.root)).verdict))

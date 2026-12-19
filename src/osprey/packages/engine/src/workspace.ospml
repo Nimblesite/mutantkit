@@ -217,14 +217,12 @@ plainOrRefused(rel, expected) =
 notPlain rel =
     Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
 
-// One mutant's edit of a workspace file: where, its relative path, its original bytes, the mutated text, and any
-// workspace drift found before applying it.
+// One mutant's edit of a workspace file: where, its relative path, its original bytes, and the mutated text.
 type Edit =
     path : string
     rel : string
     original : string
     mutated : string
-    drift : Option<string>
 
 fileHash path =
     size = fileSize path ?: 0
@@ -244,17 +242,13 @@ workspaceDrift(root, files) =
     firstRefusalOf(files, \f => sourceDrift(root, f))
 
 // The edit a mutant makes in the workspace, or why it cannot be made: then it never runs [MODEL-MUTANT]
-// [SAFETY-INPUT] [SAFETY-SOURCE-UNTOUCHED]. Drift in any discovered source file is carried into `withEdit` so it
-// stops the run rather than recording a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
-editIn(ws, files, mutant) =
+// [SAFETY-INPUT] [SAFETY-SOURCE-UNTOUCHED].
+editIn(ws, mutant) =
     use rel <- andThen (checkedPath mutant.file)
     use realPath <- andThen (plainWorkspacePath(ws.root, rel))
-    match workspaceDrift(ws.root, files)
-        Some why => Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = "", mutated = "", drift = Some(value = why)))
-        _ =>
-            use original <- andThen (readFile realPath)
-            use mutated <- andThen (applyMutant(original, mutant))
-            Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated, drift = None))
+    use original <- andThen (readFile realPath)
+    use mutated <- andThen (applyMutant(original, mutant))
+    Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated))
 
 // After the runner returns: verify the mutated file kept the mutant bytes, put the original bytes back with a
 // strictly later mtime, and re-verify every discovered source file against discovery [EXEC-WORKSPACE].
@@ -273,14 +267,11 @@ finishEdit(ws, files, edit, writtenSec, outcome) =
 // gets a strictly later modification time so time-and-size caches invalidate. Any drift in a source file or failure
 // to restore stops the run, never producing a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
 withEdit(ws, files, edit, run) =
-    match edit.drift
-        Some why => Error(message = why)
-        _ =>
-            use writtenSec <- andThen (writeWithFreshMtime(edit.path, edit.mutated, 0))
-            outcome = run ws
-            match finishEdit(ws, files, edit, writtenSec, outcome)
-                Success v => Success(value = v)
-                Error why =>
-                    match startsWith(why, "workspace copy drifted:")
-                        true => Error(message = why)
-                        false => Error(message = "could not restore ${edit.path}, so the workspace no longer matches the project: ${why}")
+    use writtenSec <- andThen (writeWithFreshMtime(edit.path, edit.mutated, 0))
+    outcome = run ws
+    match finishEdit(ws, files, edit, writtenSec, outcome)
+        Success v => Success(value = v)
+        Error why =>
+            match startsWith(why, "workspace copy drifted:")
+                true => Error(message = why)
+                false => Error(message = "could not restore ${edit.path}, so the workspace no longer matches the project: ${why}")

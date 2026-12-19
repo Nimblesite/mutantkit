@@ -112,7 +112,7 @@ runCrash(project, base, name, mode, needle) =
 testRunWorkerRetirement () =
     project = workerProject ()
     base = wsBase ()
-    oneLog = runCrash(project, base, "retire1", "one", "RUN FAILED: 2 of 6 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    oneLog = runCrash(project, base, "retire1", "one", "RUN FAILED: 2 of 6 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     finished = finishedOf (readEvents "${base}/retire1" ?: [])
     // Worker 0 crashes twice beside worker 1 and retires; both mutants crash again when judged alone [EXEC-LOAD].
     expect [count(oneLog, "worker-0"), countKey(finished, "runtimeError"), countKey(finished, "survived")] [4, 2, 4]
@@ -128,7 +128,7 @@ testRunWorkerRetirement () =
 checkStreakReset(project, base) =
     mix = [calcEdit("r0", 22, 24, "10", "CRASH"), killer (), calcEdit("r2", 22, 24, "10", "CRASH2"), calcEdit("r3", 10, 11, "+", "*")]
     out = runJobs(project, "streak", mix, [], ["--jobs", "1"], thenTest ["sh", "interleaved.sh"])
-    failsWith(out, "RUN FAILED: 2 of 4 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    failsWith(out, "RUN FAILED: 2 of 4 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     expect (eventSignature "${base}/streak") ["r0:runtimeError", "k:killed", "r2:runtimeError", "r3:killed"]
     hasEvent("${base}/streak", "\"RunFinished\"")
 
