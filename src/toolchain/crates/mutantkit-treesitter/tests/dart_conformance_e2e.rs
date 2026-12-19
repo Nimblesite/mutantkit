@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{pack_dir, run_plugin, sha256_hex};
+use common::{generate_one, pack_dir, run_plugin, sha256_hex};
 use mutantkit_model::{
     GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, Mutant, SkipReason,
     SourceFile, Twin, WeaveJob,
@@ -229,8 +229,8 @@ fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
     }
     let broken = "int broken( { return 1 + 2; }\n";
     assert!(fs::write(dir.join("broken.dart"), broken).is_ok());
-    let bad = call_plugin(&pack_dart, WireProtocol::Json, &[GeneratorRequest::Generate(GenerateJob { root: dir.to_string_lossy().into_owned(), files: vec![SourceFile { path: "broken.dart".to_owned(), content_hash: sha256_hex(broken.as_bytes()), language: "dart".to_owned() }], operator_ids: vec![] }), GeneratorRequest::StopGenerator]);
-    assert!(matches!(bad.first(), Some(GeneratorReply::GeneratorRefused(msg)) if msg.contains("broken.dart")));
+    let bad = generate_one(&pack_dart[0], &dir, "broken.dart", broken.as_bytes(), "dart", &[]);
+    assert!(matches!(bad, GeneratorReply::GeneratorRefused(msg) if msg.contains("broken.dart")));
     let _ = fs::remove_dir_all(&dir);
 }
 

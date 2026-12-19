@@ -266,40 +266,24 @@ impl Serialize for BadJson {
     }
 }
 
-struct BadTdbin;
+struct RawScalar<T>(u16, u64, PhantomData<T>);
 
-impl tdbin::Struct for BadTdbin {
-    const DATA_WORDS: u16 = 0;
-    const PTR_WORDS: u16 = 0;
-    const LAYOUT_HASH: u64 = 1;
-
-    fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
-        w.scalar(at, 99, 0)
-    }
-
-    fn read_struct(_: &tdbin::Reader<'_>, _: usize) -> Result<Self, tdbin::DecodeError> {
-        Ok(Self)
-    }
-}
-
-struct BadOrdinal<T>(PhantomData<T>);
-
-impl<T: tdbin::Struct> tdbin::Struct for BadOrdinal<T> {
+impl<T: tdbin::Struct> tdbin::Struct for RawScalar<T> {
     const DATA_WORDS: u16 = T::DATA_WORDS;
     const PTR_WORDS: u16 = T::PTR_WORDS;
     const LAYOUT_HASH: u64 = T::LAYOUT_HASH;
 
     fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
-        w.scalar(at, 0, 99)
+        w.scalar(at, self.0, self.1)
     }
 
     fn read_struct(_: &tdbin::Reader<'_>, _: usize) -> Result<Self, tdbin::DecodeError> {
-        Ok(Self(PhantomData))
+        Ok(Self(0, 0, PhantomData))
     }
 }
 
 fn assert_unknown_variant_refused<T: tdbin::Struct + std::fmt::Debug>(label: &'static str) {
-    let encoded = encode_tdbin(label, &BadOrdinal::<T>(PhantomData));
+    let encoded = encode_tdbin(label, &RawScalar::<T>(0, 99, PhantomData));
     assert!(encoded.is_ok(), "{label} forged ordinal frame must encode");
     if let Ok(bytes) = encoded {
         let decoded: Result<T, ProtocolError> = decode_tdbin(label, &bytes);
@@ -346,7 +330,7 @@ fn command_end_defaults_unknown_ordinals_and_encode_errors() {
         Err(ProtocolError::MalformedJson { context: "BadJson", .. })
     ));
     assert!(matches!(
-        encode_tdbin("BadTdbin", &BadTdbin),
+        encode_tdbin("BadTdbin", &RawScalar::<ExitCode>(99, 0, PhantomData)),
         Err(ProtocolError::MalformedTdbin { context: "BadTdbin", .. })
     ));
 }

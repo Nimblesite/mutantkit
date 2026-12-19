@@ -9,28 +9,17 @@ use std::fs;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-use common::{make_temp_project, pack_dir, run_plugin, sha256_hex};
-use mutantkit_model::{
-    GenerateJob, Generation, GeneratorReply, GeneratorRequest, SkipReason, SourceFile,
-};
+use common::{generate_one, make_temp_project, pack_dir};
+use mutantkit_model::{Generation, GeneratorReply, GeneratorRequest, SkipReason};
 use mutantkit_treesitter::WireProtocol;
 
 fn gen_python(label: &str, src: &str, ops: &[&str]) -> GeneratorReply {
     let Some(dir) = make_temp_project(label, &[("m.py", src)]) else {
         return GeneratorReply::GeneratorRefused("temp dir failed".to_owned());
     };
-    let req = GeneratorRequest::Generate(GenerateJob {
-        root: dir.to_string_lossy().into_owned(),
-        files: vec![SourceFile {
-            path: "m.py".to_owned(),
-            content_hash: sha256_hex(src.as_bytes()),
-            language: "python".to_owned(),
-        }],
-        operator_ids: ops.iter().map(|s| (*s).to_owned()).collect(),
-    });
-    let replies = run_plugin(&[pack_dir("python")], WireProtocol::Json, &[req, GeneratorRequest::StopGenerator]);
+    let reply = generate_one(&pack_dir("python"), &dir, "m.py", src.as_bytes(), "python", ops);
     let _ = fs::remove_dir_all(&dir);
-    replies.ok().and_then(|r| r.into_iter().next()).unwrap_or_else(|| GeneratorReply::GeneratorRefused("empty".to_owned()))
+    reply
 }
 
 fn expect_generated(reply: GeneratorReply) -> Generation {
@@ -339,17 +328,7 @@ replace_with = ["x", "=== broken ==="]
         assert_eq!(0, 1, "temp custom pack failed");
         return;
     };
-    let src = "r = (1)and True\n";
-    let req = GeneratorRequest::Generate(GenerateJob {
-        root: pack.to_string_lossy().into_owned(),
-        files: vec![SourceFile { path: "src/m.py".to_owned(), content_hash: sha256_hex(src.as_bytes()), language: "python".to_owned() }],
-        operator_ids: vec![],
-    });
-    let reps = run_plugin(std::slice::from_ref(&pack), WireProtocol::Json, &[req, GeneratorRequest::StopGenerator]);
-    let Some(GeneratorReply::Generated(g)) = reps.ok().and_then(|r| r.into_iter().next()) else {
-        assert_eq!(0, 1, "expected Generated from custom pack");
-        return;
-    };
+    let g = expect_generated(generate_one(&pack, &pack, "src/m.py", b"r = (1)and True\n", "python", &[]));
     // Invalid syntax `=== broken ===` was dropped; literal `{` + right-boundary `x ` both succeeded.
     assert!(g.mutants.iter().any(|m| m.operator_id == "test/right-sep" && m.replacement == "x "));
     assert!(g.mutants.iter().all(|m| !m.replacement.contains("broken")));
@@ -373,18 +352,9 @@ replace_with = ["x", "=== broken ==="]
 }
 
 fn assert_refused_file(root: &std::path::Path, rel: &str, bytes: &[u8], needle: &str) {
-    let req = GeneratorRequest::Generate(GenerateJob {
-        root: root.to_string_lossy().into_owned(),
-        files: vec![SourceFile {
-            path: rel.to_owned(),
-            content_hash: sha256_hex(bytes),
-            language: "python".to_owned(),
-        }],
-        operator_ids: vec![],
-    });
-    let reps = run_plugin(&[pack_dir("python")], WireProtocol::Json, &[req, GeneratorRequest::StopGenerator]);
+    let reply = generate_one(&pack_dir("python"), root, rel, bytes, "python", &[]);
     assert!(
-        matches!(reps.ok().and_then(|r| r.into_iter().next()), Some(GeneratorReply::GeneratorRefused(m)) if m.contains(needle)),
+        matches!(reply, GeneratorReply::GeneratorRefused(ref m) if m.contains(needle)),
         "expected refusal containing '{needle}' for {rel}"
     );
 }

@@ -71,21 +71,21 @@ fn wait_until_dead(pid: u32, max: Duration) -> bool {
     !pid_alive(pid)
 }
 
+fn run_sh(deadline: &str, status: &Path, script: &str) -> CommandEnd {
+    let st = status.to_string_lossy().into_owned();
+    assert_eq!(run_exec(&["--deadline-ms", deadline, "--status", &st, "--", "sh", "-c", script]), 0);
+    read_status(status)
+}
+
 #[test]
 fn exit_codes_missing_program_signal_and_no_deadline() {
     let dir = temp_dir("basic");
     let st = dir.join("status.json");
     let st_s = st.to_string_lossy().into_owned();
 
-    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st_s, "--", "sh", "-c", "exit 0"]), 0);
-    assert_eq!(read_status(&st), CommandEnd::Exited(ExitCode { code: 0 }));
-
-    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st_s, "--", "sh", "-c", "exit 3"]), 0);
-    assert_eq!(read_status(&st), CommandEnd::Exited(ExitCode { code: 3 }));
-
-    // Deadline 0 disables timeout and polls until normal completion.
-    assert_eq!(run_exec(&["--deadline-ms", "0", "--status", &st_s, "--", "sh", "-c", "sleep 0.12; exit 0"]), 0);
-    assert_eq!(read_status(&st), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(run_sh("5000", &st, "exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(run_sh("5000", &st, "exit 3"), CommandEnd::Exited(ExitCode { code: 3 }));
+    assert_eq!(run_sh("0", &st, "sleep 0.12; exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
 
     // Missing program with JSON-escapable chars in its name verifies escape_json and Died.
     let weird = "/nonexistent/mk\"\\\n\r\t\x01prog";
@@ -94,10 +94,7 @@ fn exit_codes_missing_program_signal_and_no_deadline() {
 
     // Child killed externally by signal 9 -> Died naming the signal.
     #[cfg(unix)]
-    {
-        assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st_s, "--", "sh", "-c", "kill -9 $$"]), 0);
-        assert_eq!(read_status(&st), CommandEnd::Died("killed by signal 9".to_owned()));
-    }
+    assert_eq!(run_sh("5000", &st, "kill -9 $$"), CommandEnd::Died("killed by signal 9".to_owned()));
 
     let _ = fs::remove_dir_all(&dir);
 }

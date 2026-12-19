@@ -5,12 +5,12 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use mutantkit_model::{
-    GeneratorReply, GeneratorRequest, decode_json_line, decode_tdbin, encode_json_line,
-    encode_tdbin,
+    GenerateJob, GeneratorReply, GeneratorRequest, SourceFile, decode_json_line, decode_tdbin,
+    encode_json_line, encode_tdbin,
 };
 use mutantkit_treesitter::WireProtocol;
 use sha2::{Digest, Sha256};
@@ -112,4 +112,27 @@ pub fn run_plugin(
         return Err(format!("plugin exited {status}"));
     }
     Ok(replies)
+}
+
+pub fn generate_one(
+    pack: &Path,
+    root: &Path,
+    rel: &str,
+    bytes: &[u8],
+    language: &str,
+    ops: &[&str],
+) -> GeneratorReply {
+    let req = GeneratorRequest::Generate(GenerateJob {
+        root: root.to_string_lossy().into_owned(),
+        files: vec![SourceFile {
+            path: rel.to_owned(),
+            content_hash: sha256_hex(bytes),
+            language: language.to_owned(),
+        }],
+        operator_ids: ops.iter().map(|s| (*s).to_owned()).collect(),
+    });
+    run_plugin(&[pack.to_path_buf()], WireProtocol::Json, &[req, GeneratorRequest::StopGenerator])
+        .ok()
+        .and_then(|r| r.into_iter().next())
+        .unwrap_or_else(|| GeneratorReply::GeneratorRefused("empty".to_owned()))
 }
