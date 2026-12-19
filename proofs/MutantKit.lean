@@ -334,6 +334,28 @@ theorem pool_deadline_ge_initial_and_loaded (factor slack init : Nat) (times : L
   unfold aloneDeadline at h1 ⊢
   omega
 
+/-- `mutantBudget` in `workers.ospml`: per-mutant fiber ceiling covering build + test deadlines plus drift hashing
+overhead for `totalBytes` of discovered source files, capped at one week (604800000 ms) [EXEC-WORKERS]. -/
+def mutantBudget (buildMs testMs totalBytes : Nat) : Nat :=
+  min (buildMs + testMs + 15000 + totalBytes / 1024) 604800000
+
+/-- Every per-mutant fiber budget is strictly positive (at least 15 seconds). -/
+theorem mutantBudget_pos (buildMs testMs totalBytes : Nat) :
+    15000 ≤ mutantBudget buildMs testMs totalBytes := by
+  unfold mutantBudget; omega
+
+/-- Below the one-week cap, the per-mutant budget always covers both command deadlines plus drift hashing. -/
+theorem mutantBudget_covers_commands_and_drift (buildMs testMs totalBytes : Nat)
+    (hcap : buildMs + testMs + 15000 + totalBytes / 1024 ≤ 604800000) :
+    buildMs + testMs + totalBytes / 1024 ≤ mutantBudget buildMs testMs totalBytes := by
+  unfold mutantBudget; omega
+
+/-- More discovered source bytes never shrink the per-mutant fiber budget. -/
+theorem mutantBudget_mono_bytes (buildMs testMs b1 b2 : Nat) (h : b1 ≤ b2) :
+    mutantBudget buildMs testMs b1 ≤ mutantBudget buildMs testMs b2 := by
+  have hd : b1 / 1024 ≤ b2 / 1024 := Nat.div_le_div_right h
+  unfold mutantBudget; omega
+
 /-! ## File times in the worker copy [EXEC-WORKSPACE] -/
 
 /-- `nextFileSecond` in `workspace.ospml`: every mutant write and restore advances the file's modification time

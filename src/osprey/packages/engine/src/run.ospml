@@ -9,6 +9,7 @@ type RunContext =
     workspace : Workspace
     commands : Commands
     deadlines : List<int>
+    files : List<TrackedFile>
     events : string
     out : string
 
@@ -87,13 +88,13 @@ recordEvent(ctx, e) =
         true => line
         false => "${ctx.events}\n${line}"
     use _ <- andThen (writeFile("${ctx.out}/${eventsFileName ()}", text))
-    Success(value = RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, events = text, out = ctx.out))
+    Success(value = RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, files = ctx.files, events = text, out = ctx.out))
 
 // The deadlines [build, test] a timed run of the unmutated project gives [RUNNER-TIMEOUT].
 deadlinesFrom(rule, timed) = [deadlineFor(rule, timed.buildMillis), deadlineFor(rule, timed.testMillis)]
 
 withDeadlines(ctx, deadlines) =
-    RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = deadlines, events = ctx.events, out = ctx.out)
+    RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = deadlines, files = ctx.files, events = ctx.events, out = ctx.out)
 
 recordAll(ctx, events) =
     match events
@@ -141,6 +142,6 @@ runProject a =
     use g <- andThen (generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis))
     use ws <- andThen (makeWorkspace(a.root, scratch, 0, []))
     exec = Exec(helper = helperPath a.helper, scratch = scratch, statusName = "status-baseline")
-    fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], events = "", out = a.out)
+    fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(a.root, files), events = "", out = a.out)
     use ctx <- andThen (recordAll(fresh, [runStartOf a, MutantsListed(_0 = listingOf(files, g))]))
     afterBaseline(a, ctx, g, started, runBaselineCommands(exec, a.commands, a.baselineMillis, ws.root))

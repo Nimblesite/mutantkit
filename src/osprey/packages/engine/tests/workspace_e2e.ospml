@@ -101,6 +101,12 @@ testWorkspaceDriftDetection () =
     checkDriftStops(project, base, "drift-run-self", "grep -q drft calc.src && printf 'total = a + b\\nlimit = 10\\n# keep\\n' > calc.src; exit 0", "was modified while the mutant ran")
     checkDriftStops(project, base, "drift-run-other", "grep -q drft calc.src && echo '# gen' >> 'data é.src'; exit 0", "data é.src")
     checkDriftStops(project, base, "drift-del-other", "grep -q drft calc.src && rm -f 'data é.src'; exit 0", "is a link or missing")
+    // L1: workers verify drift from in-memory discovered files, never by re-reading a half-written events.jsonl [EXEC-WORKSPACE].
+    evPath = "${base}/drift-trunc-events/${eventsFileName ()}"
+    truncOut = runSingleJob(project, "drift-trunc-events", driftMutants (), ["sh", "-c", "if grep -q drft calc.src; then : > \"$1\"; echo '# gen' >> 'data é.src'; fi", "_", evPath], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    failsWith(truncOut, "workspace copy drifted:")
+    expect (has(truncOut.text, "data é.src")) true
+    noWorkspace "${base}/drift-trunc-events"
     expect (textOf "${project}/data é.src") (dataText ())
     finishCalcTest project
 

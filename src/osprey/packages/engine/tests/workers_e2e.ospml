@@ -253,3 +253,32 @@ testRunConcurrentBuildHonesty () =
     checkBuildPair(project, base, mutants, wantSig, "incbuild.sh", "inc", "\nRan 1 worker, not 2: the unmutated tests failed when 2 copies ran at once")
     checkBuildPair(project, base, mutants, wantSig, "racebuild.sh", "race", "")
     finishCalcTest project
+
+budgetFailMsg res =
+    match res
+        Error why => why
+        Success _ => "UNEXPECTED_SUCCESS"
+
+// Large projects skip re-hashing unchanged files and budget covers file bytes; a worker fiber that exceeds its
+// budget never deadlocks the coordinator [EXEC-WORKERS] [EXEC-WORKSPACE].
+testRunWorkerBudgetAndLargeProject () =
+    project = shellProject ()
+    base = wsBase ()
+    succeeds (toolOutput("sh", ["-c", "i=0; while [ $i -lt 12 ]; do head -c 1048576 /dev/zero | tr '\\0' 'a' > \"$1/big_$i.src\"; i=$((i+1)); done", "_", project]))
+    out = runWith(project, "big1", [killer ()], [], ["--exec", helperForTests (), "--jobs", "1", "--deadline-factor", "0", "--deadline-slack", "1000", "--build", "true", "--test", "sh", "-c", "grep -q 'a + b' calc.src"])
+    expectOneKilled out
+    noWorkspace "${base}/big1"
+    // Exercise a worker fiber exceeding its per-mutant budget directly: coordinator returns Error without hanging.
+    touchAt("2024-01-02T00:00:00Z", "${project}/big_0.src")
+    files = discoverFiles(project, [".src"], "alpha", [], FileScope(sources = [], excludes = [])) ?: []
+    tracked = trackFiles(project, files)
+    expect (mutantBudget([1, 1], tracked) >= 27000) true
+    scratch = "${base}/budget-run/workspace"
+    ws = makeWorkspace(project, scratch, 0, []) ?: Workspace(root = "", worker = 0)
+    cmds = Commands(build = ["true"], test = ["sh", "-c", "grep -q 'a + b' calc.src"])
+    args = RunArgs(root = project, out = "${base}/budget-run", language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], commands = cmds, helper = helperForTests (), jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, generatorMillis = 5000)
+    ctx = RunContext(exec = Exec(helper = helperForTests (), scratch = scratch, statusName = "status-b"), workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = "${base}/budget-run")
+    res = runWorkerPoolWithBudget(args, ctx, [], [killer ()], \(_, _) => 1)
+    expect (has(budgetFailMsg res, "stopped without replying (exceeded 1 ms budget)")) true
+    succeeds (cleanDir "${base}/budget-run")
+    finishCalcTest project

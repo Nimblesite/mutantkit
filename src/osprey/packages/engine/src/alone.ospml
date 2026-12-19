@@ -52,7 +52,7 @@ judgeAlone(a, f) =
 
 // The proven worker set, loaded deadlines, and any downgrade note for the terminal [EXEC-LOAD] [EXEC-WORKERS].
 type ProvedPool =
-    slots : List<WorkerSlot>
+    workspaces : List<Workspace>
     deadlines : List<int>
     note : string
 
@@ -71,9 +71,9 @@ probeOne(ctx, baselineMillis, trying, ws) =
     runCommands(exec, ctx.commands, [baselineMillis, baselineMillis], ws.root)
 
 // Run the unmutated build and tests in every active workspace copy at the same moment [EXEC-LOAD].
-runLoadedBaseline(ctx, baselineMillis, slots, trying) =
+runLoadedBaseline(ctx, baselineMillis, workspaces, trying) =
     budget = probeBudget baselineMillis
-    fibers = mapList slots (\s => spawn(deadline: budget) probeOne(ctx, baselineMillis, trying, s.workspace))
+    fibers = mapList workspaces (\ws => spawn(deadline: budget) probeOne(ctx, baselineMillis, trying, ws))
     mapList fibers (\f => await f ?: Timed(verdict = RuntimeError(_0 = "probe fiber failed"), buildMillis = 0, testMillis = 0))
 
 slowestLoaded results =
@@ -84,23 +84,21 @@ downgradeNote(actual, requested) =
         true => ""
         false => "Ran ${counted(actual, "worker")}, not ${requested}: the unmutated tests failed when ${requested} copies ran at once"
 
-singleWorkerSlot(a, ctx, requested) =
+singleWorkerList(a, ctx, requested) =
     match requested == 1
-        true =>
-            use ch <- andThen (Channel 1)
-            Success(value = [WorkerSlot(workspace = ctx.workspace, inCh = ch)])
-        false => makeFreshSlots(a.root, ctx.exec.scratch, 0, 1, [])
+        true => Success(value = [ctx.workspace])
+        false => makeFreshWorkspaces(a.root, ctx.exec.scratch, 0, 1, [])
 
 // Prove that `trying` cold unmutated copies build and pass side by side (including worker 0, from the same cold
 // state); halve on any failure down to 1, where the sequential baseline is already green [EXEC-LOAD] [SCORE-HONEST].
 provePool(a, ctx, requested, trying) =
     match trying <= 1
         true =>
-            use slots <- andThen (singleWorkerSlot(a, ctx, requested))
-            Success(value = ProvedPool(slots = slots, deadlines = ctx.deadlines, note = downgradeNote(1, requested)))
+            use workspaces <- andThen (singleWorkerList(a, ctx, requested))
+            Success(value = ProvedPool(workspaces = workspaces, deadlines = ctx.deadlines, note = downgradeNote(1, requested)))
         false =>
-            use active <- andThen (makeFreshSlots(a.root, ctx.exec.scratch, 0, trying, []))
+            use active <- andThen (makeFreshWorkspaces(a.root, ctx.exec.scratch, 0, trying, []))
             results = runLoadedBaseline(ctx, a.baselineMillis, active, trying)
             match allGreen results
-                true => Success(value = ProvedPool(slots = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested)))
+                true => Success(value = ProvedPool(workspaces = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested)))
                 false => provePool(a, ctx, requested, intDiv trying 2)

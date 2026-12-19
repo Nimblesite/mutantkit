@@ -53,22 +53,6 @@ rootOf events =
         Some s => s.root
         _ => ""
 
-listedInEvent e =
-    match e
-        MutantsListed l => l.files
-        _ => []
-
-listedInLine(acc, line) =
-    match acc
-        [] => (andThen (decodeEvent line) (\e => Success(value = listedInEvent e))) ?: []
-        _ => acc
-
-// The discovered source files and SHA-256 hashes recorded for the run folder holding `wsRoot` (`<run>/workspace/worker-N`).
-discoveredFilesOf wsRoot =
-    runFolder = trimSlash (parentOf (trimSlash (parentOf (trimSlash wsRoot))))
-    lines = split(readFile "${runFolder}/${eventsFileName ()}" ?: "", "\n") ?: []
-    foldList lines [] (\(acc, line) => listedInLine(acc, line))
-
 workspaceDir folder = "${folder}/workspace"
 
 // Make directories inside a leftover scratch workspace owner-writable (without following symlinks: `find` does not

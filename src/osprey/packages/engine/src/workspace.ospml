@@ -62,6 +62,27 @@ fileMtimeSec path =
     raw = toolOutput("stat", ["-c", "%Y", "--", path]) ?: (toolOutput("stat", ["-f", "%m", "--", path]) ?: "")
     parseInt raw ?: 0
 
+// Byte size and nanosecond modification time for fast drift checks before hashing [EXEC-WORKSPACE] [DEPEND-OSPREY].
+fileStamp path =
+    toolOutput("stat", ["-c", "%s %.9Y", "--", path]) ?: (toolOutput("stat", ["-f", "%z %Fm", "--", path]) ?: "")
+
+// Discovered source file metadata carried in memory by workers so drift checks never re-read events.jsonl and skip
+// re-hashing files whose size and sub-second modification time are unchanged [EXEC-WORKSPACE].
+type TrackedFile =
+    path : string
+    contentHash : string
+    size : int
+    stamp : string
+
+trackFiles(root, files) =
+    mapList files (\f => TrackedFile(path = f.path, contentHash = f.contentHash, size = fileSize "${root}/${f.path}" ?: 0, stamp = fileStamp "${root}/${f.path}"))
+
+isCoarse stamp = !contains(stamp, ".") || endsWith(stamp, ".000000000")
+
+stampUnchanged(tf, realPath) =
+    cur = fileStamp realPath
+    cur != "" && cur == tf.stamp && !isCoarse cur
+
 // Strictly later than both the file's previous second and the current wall-clock second [EXEC-WORKSPACE].
 nextFileSecond(prevSec, nowSec) = wrapAdd (max prevSec nowSec) 1
 
@@ -195,13 +216,13 @@ fileHash path =
     size = fileSize path ?: 0
     sha256Bytes (readFileBytes(path, 0, size) ?: [])
 
-// Verify one discovered source file in the worker copy is still a plain file with its discovery SHA-256 hash
-// [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED] [SCORE-HONEST].
+// Verify one discovered source file in the worker copy is still a plain file with its discovery SHA-256 hash;
+// compare size and sub-second mtime first so unchanged files skip re-hashing [EXEC-WORKSPACE] [SCORE-HONEST].
 sourceDrift(root, f) =
     match plainWorkspacePath(root, f.path)
         Error why => Some(value = "workspace copy drifted: ${why} [EXEC-WORKSPACE]")
         Success realPath =>
-            match fileHash realPath == f.contentHash
+            match stampUnchanged(f, realPath) || fileHash realPath == f.contentHash
                 true => None
                 false => Some(value = "workspace copy drifted: source file `${f.path}` changed from discovery, so verdicts would not be honest [EXEC-WORKSPACE]")
 
@@ -211,10 +232,10 @@ workspaceDrift(root, files) =
 // The edit a mutant makes in the workspace, or why it cannot be made: then it never runs [MODEL-MUTANT]
 // [SAFETY-INPUT] [SAFETY-SOURCE-UNTOUCHED]. Drift in any discovered source file is carried into `withEdit` so it
 // stops the run rather than recording a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
-editIn(ws, mutant) =
+editIn(ws, files, mutant) =
     use rel <- andThen (checkedPath mutant.file)
     use realPath <- andThen (plainWorkspacePath(ws.root, rel))
-    match workspaceDrift(ws.root, discoveredFilesOf ws.root)
+    match workspaceDrift(ws.root, files)
         Some why => Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = "", mutated = "", drift = Some(value = why)))
         _ =>
             use original <- andThen (readFile realPath)
@@ -223,27 +244,27 @@ editIn(ws, mutant) =
 
 // After the runner returns: verify the mutated file kept the mutant bytes, put the original bytes back with a
 // strictly later mtime, and re-verify every discovered source file against discovery [EXEC-WORKSPACE].
-finishEdit(ws, edit, writtenSec, outcome) =
+finishEdit(ws, files, edit, writtenSec, outcome) =
     use realPath <- andThen (plainWorkspacePath(ws.root, edit.rel))
     sameMutant = (readFile realPath ?: "") == edit.mutated
     use _ <- andThen (writeWithFreshMtime(realPath, edit.original, writtenSec))
     match sameMutant
         false => Error(message = "workspace copy drifted: mutated file `${edit.rel}` was modified while the mutant ran [EXEC-WORKSPACE]")
         true =>
-            match workspaceDrift(ws.root, discoveredFilesOf ws.root)
+            match workspaceDrift(ws.root, files)
                 Some why => Error(message = why)
                 _ => Success(value = outcome)
 
 // Write the edit into the copy, run, then put the original bytes back whatever the run did. Every write and restore
 // gets a strictly later modification time so time-and-size caches invalidate. Any drift in a source file or failure
 // to restore stops the run, never producing a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
-withEdit(ws, edit, run) =
+withEdit(ws, files, edit, run) =
     match edit.drift
         Some why => Error(message = why)
         _ =>
             use writtenSec <- andThen (writeWithFreshMtime(edit.path, edit.mutated, 0))
             outcome = run ws
-            match finishEdit(ws, edit, writtenSec, outcome)
+            match finishEdit(ws, files, edit, writtenSec, outcome)
                 Success v => Success(value = v)
                 Error why =>
                     match startsWith(why, "workspace copy drifted:")
