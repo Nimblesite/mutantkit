@@ -207,7 +207,7 @@ The runner can run a named subset of tests. Without it every mutant runs the who
 
 ### Deadline [RUNNER-TIMEOUT]
 
-A mutant's deadline is `baseline time of the selected tests × 1.5 + 5 s`, both configurable. Past it, the engine kills the runner's whole process tree and records `Timeout`. A timeout counts as detected, because a mutant that makes the program hang is a fault the suite would notice ([Coles2016]).
+A mutant's deadline is `baseline time of the selected tests × 1.5 + 5 s`, both configurable, and never zero: every mutant has one. Past it, the engine kills the runner's whole process tree and records `Timeout`. A timeout counts as detected, because a mutant that makes the program hang is a fault the suite would notice ([Coles2016]).
 
 Killing the tree is not optional: a test command is usually a shell that starts a compiler that starts a test binary. The Osprey runtime cannot kill a process yet ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)), so the engine kills through a helper ([RUNNER-COMMAND-EXEC]).
 
@@ -252,7 +252,7 @@ Copies are made by the configured `copy` globs. Version-control folders and the 
 
 ### The user's tree is never written [SAFETY-SOURCE-UNTOUCHED]
 
-The engine opens the project read-only. It writes only under the scratch folder and the report folder. A crash, a kill signal or a power cut leaves the project exactly as it was. (dart_mutant mutates files in place and restores them afterwards; this rule replaces that.)
+The engine opens the project read-only. It writes only under the scratch folder and the report folder. A crash, a kill signal or a power cut leaves the project exactly as it was. The run folder is compared with the project by canonical path before anything is made, so one that leads into the project through `..`, a link or a relative path is refused. (dart_mutant mutates files in place and restores them afterwards; this rule replaces that.)
 
 ### Workers [EXEC-WORKERS]
 
@@ -470,6 +470,7 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Tell a symlink from the file it points to | Missing: `listDir`, `kindOf` and the file functions follow links ([osprey#493](https://github.com/Nimblesite/osprey/issues/493) item 1). Until it ships, discovery and the workspace copy read a file a symlink inside the project points to, even outside the root; a link to a folder or a dangling link makes the copy fail. Blocks [SAFETY-INPUT] for symlinks |
 | Read `mutantkit.toml` | Missing: no TOML decoder in the standard library ([osprey#774](https://github.com/Nimblesite/osprey/issues/774)). Blocks [CONFIG-FILE]; `mutantkit list` takes arguments until it ships |
 | Prove a package's own functions | Missing: `osprey prove check` is not built, so no theorem can name MutantKit code ([osprey#775](https://github.com/Nimblesite/osprey/issues/775)). Blocks [PROOF-ENGINE]; the end-to-end tests pin the same properties until it ships |
+| A canonical path, and a file's mode set | Missing: no `realPath` and no `setFileMode` ([osprey#777](https://github.com/Nimblesite/osprey/issues/777)). Worked around by running the system's `realpath` for the run folder check ([SAFETY-SOURCE-UNTOUCHED]) and `chmod u+x` on the copy of a file its owner can execute ([EXEC-WORKSPACE]) |
 | A named function passed where a generic closure is expected | `osprey test` refuses what the type-check accepts ([osprey#773](https://github.com/Nimblesite/osprey/issues/773)); the engine wraps such a function in a lambda |
 | Per-test coverage from `osprey test` | Missing: per suite only ([osprey#772](https://github.com/Nimblesite/osprey/issues/772)). `osprey-test` runs one filtered pass per case until it exists |
 | Osprey types and tdbin codecs generated from typeDiagram | Types: typediagram-core 0.14.0 emits Osprey ML (`generateOspreyModule`), not yet offered by the CLI. Codec: missing. Both asked in [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96); program plugins use `--protocol json` until the codec lands |

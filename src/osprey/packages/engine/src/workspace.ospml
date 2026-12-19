@@ -2,7 +2,7 @@
 // folder. The project is only ever read: the copy is the only tree a mutant is written to, and the original bytes
 // go back after every run, so the copy's build caches stay warm from one mutant to the next.
 
-// Version-control folders are never copied; the run folder is passed in beside them.
+// Version-control folders are never copied.
 neverCopied () = [".git", ".hg", ".svn", ".jj"]
 
 isDirEntry entry = endsWith(entry, "/")
@@ -19,50 +19,57 @@ entryName entry =
 isSkipped(skip, name) =
     foldList skip false (\(found, s) => found || s == name)
 
+// Run a system tool; its output without the line end, or its complaint.
+toolOutput(program, args) =
+    use run <- andThen (runArgv(program, args, ""))
+    code = runStatus run ?: -1
+    out = runStdout run ?: ""
+    why = runStderr run ?: ""
+    match runFree run
+        _ =>
+            match code == 0
+                true => Success(value = substring(out, 0, wrapSub (byteLength out) 1) ?: out)
+                false => Error(message = "${program} failed: ${why}")
+
+// Osprey cannot set a file's mode yet (osprey#777), so the system's `chmod` marks the copy of a file its owner can
+// execute: a test command may be a script of the project [DEPEND-OSPREY].
+keepExecutable(from, to) =
+    match (fileMode from ?: 0) % 128 >= 64
+        true => toolOutput("chmod", ["--", "u+x", to])
+        false => Success(value = "")
+
 copyFile(from, to) =
     use size <- andThen (fileSize from)
     use bytes <- andThen (readFileBytes(from, 0, size))
-    writeFileBytes(to, bytes)
+    use _ <- andThen (writeFileBytes(to, bytes))
+    keepExecutable(from, to)
 
-// What a copy leaves out: entries named in `skip`, anywhere. Meeting `marker` means the copy reached its own
-// workspace through the project, whatever path or link led there, so it stops [SAFETY-SOURCE-UNTOUCHED].
-type CopyRule =
-    skip : List<string>
-    marker : string
-
-copyEntry(rule, to, entry) =
+// Entries named in `skip` are left out, anywhere in the tree.
+copyEntry(skip, to, entry) =
     name = entryName entry
     target = "${to}/${name}"
-    match isSkipped(rule.skip, name)
-        true => Success(value = 0)
+    match isSkipped(skip, name)
+        true => Success(value = "")
         false =>
             match isDirEntry entry
-                true => copyTree(entry, target, rule)
+                true => copyTree(entry, target, skip)
                 false => copyFile(entry, target)
 
-copyEach(rule, to, entries) =
+copyEach(skip, to, entries) =
     match entries
-        [] => Success(value = 0)
+        [] => Success(value = "")
         [head, ...tail] =>
-            use _ <- andThen (copyEntry(rule, to, head))
-            copyEach(rule, to, tail)
-
-markerRefusal(rule, from, entries) =
-    match foldList entries false (\(found, e) => found || entryName e == rule.marker)
-        true => Some(value = "the workspace is inside the project at `${from}`, so the copy would copy itself into the project [SAFETY-SOURCE-UNTOUCHED]")
-        false => None
+            use _ <- andThen (copyEntry(skip, to, head))
+            copyEach(skip, to, tail)
 
 // Copy the tree at `from` into the folder `to`, which exists. `from` is only read.
-copyInto(from, to, rule) =
+copyInto(from, to, skip) =
     use entries <- andThen (listDir from)
-    match markerRefusal(rule, from, entries)
-        Some why => Error(message = why)
-        _ => copyEach(rule, to, entries)
+    copyEach(skip, to, entries)
 
-copyTree(from, to, rule) =
-    use _ <- andThen (listDir from)
+copyTree(from, to, skip) =
     use _ <- andThen (makeDir to)
-    copyInto(from, to, rule)
+    copyInto(from, to, skip)
 
 trimSlash path =
     match endsWith(path, "/") && byteLength path > 1
@@ -80,19 +87,18 @@ firstSegmentInside(outer, inner) =
                 true => Some(value = listGet (split(substring(s, wrapAdd (byteLength p) 1, byteLength s) ?: "", "/") ?: [""]) 0 ?: "")
                 false => None
 
-// A copy of the project for one worker, in the new run folder, so nothing old is ever removed.
-// A marker file in it makes a copy that reaches the workspace through the project stop [SAFETY-SOURCE-UNTOUCHED].
+// The canonical path of something that exists, links resolved. Osprey has no realPath yet (osprey#777), so the
+// system's `realpath` answers [DEPEND-OSPREY].
+canonical path = toolOutput("realpath", ["--", path])
+
+// A copy of the project for one worker, in the new run folder, so nothing old is ever removed. The run folder is
+// outside the project by canonical path, so the copy never meets itself [SAFETY-SOURCE-UNTOUCHED].
 makeWorkspace(project, scratch, worker, extraSkip) =
     root = "${scratch}/worker-${worker}"
-    freshCopy(project, scratch, root, worker, CopyRule(skip = listConcat (neverCopied ()) extraSkip, marker = ".mutantkit-workspace-${nowUnixMillis ()}"))
-
-freshCopy(project, scratch, root, worker, rule) =
     use _ <- andThen (listDir project)
     use _ <- andThen (makeDir scratch)
     use _ <- andThen (makeDir root)
-    use _ <- andThen (writeFile("${root}/${rule.marker}", ""))
-    use _ <- andThen (copyInto(project, root, rule))
-    use _ <- andThen (removeTree "${root}/${rule.marker}")
+    use _ <- andThen (copyInto(project, root, listConcat (neverCopied ()) extraSkip))
     Success(value = Workspace(root = root, worker = worker))
 
 // One mutant's edit of a workspace file: where, its original bytes, and the mutated text.

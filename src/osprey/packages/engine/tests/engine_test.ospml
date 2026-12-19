@@ -12,5 +12,7 @@ test "list: a reply that is not mutants, from another model version or malformed
 test "run: every mutant spliced byte for byte into the copy only, judged by its build and tests, the project untouched" testRunJudgesEveryMutant
 test "run: an edit that cannot be applied is a RuntimeError; a copy that cannot be restored stops the run" testRunRefusesBadEdits
 test "run: a red baseline stops the run with its reason, whatever made it red, and keeps the run folder" testRedBaseline
-test "run: the run folder is new and outside the project, even through a link; a failed start leaves nothing" testRunFolderRules
+test "run: the run folder is new and outside the project; a failed start leaves nothing" testRunFolderRules
+test "run: a run folder that leads into the project by `..`, a link or a relative path is refused before anything is made" testRunFolderAliases
+test "run: relative project, run folder and helper; an executable file of the project is executable in the copy" testRelativeAndExecutable
 test "run: options before commands with values of their kind, the last one wins; the helper defaults to MUTANTKIT_EXEC" testRunArguments

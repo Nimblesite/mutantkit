@@ -21,18 +21,31 @@ defaultBaselineMillis () = 600000
 // The helper is `--exec`, else MUTANTKIT_EXEC, else `mutantkit-exec` on PATH [RUNNER-COMMAND-EXEC].
 defaultHelper () = env "MUTANTKIT_EXEC" ?: "mutantkit-exec"
 
-isIntOption flag = flag == "--deadline-factor" || flag == "--deadline-slack" || flag == "--baseline-deadline"
+// No deadline is longer than a day, and no factor above a thousand times, so a deadline never overflows.
+maxMillis () = 86400000
 
-isNumber text =
-    match parseFloat text
-        Success _ => true
+maxFactorPercent () = 100000
+
+// A whole number from `least` to `most`: `1.5` is not one.
+wholeWithin(text, least, most) =
+    match parseInt text
+        Success n => n >= least && n <= most
         Error _ => false
 
-// A flag MutantKit knows, with a value of the right kind.
+isPercent text =
+    match parseFloat text
+        Success v => v >= 0.0 && v <= 100.0
+        Error _ => false
+
+// A flag MutantKit knows, with a value of its kind and in its range.
 optionFits(flag, value) =
-    match isIntOption flag
-        true => isNumber value && (parseInt value ?: 0) >= 0
-        false => flag == "--exec" || (flag == "--threshold" && isNumber value)
+    match flag
+        "--exec" => true
+        "--threshold" => isPercent value
+        "--baseline-deadline" => wholeWithin(value, 1, maxMillis ())
+        "--deadline-slack" => wholeWithin(value, 0, maxMillis ())
+        "--deadline-factor" => wholeWithin(value, 0, maxFactorPercent ())
+        _ => false
 
 // The value of the last `flag` given, if any.
 optionValue(options, flag) =

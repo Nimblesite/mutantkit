@@ -10,9 +10,10 @@ type DeadlineRule =
 
 defaultDeadlineRule () = DeadlineRule(factorPercent = 150, slackMillis = 5000)
 
-// baseline × factor + slack, rounded up to a whole millisecond. The arguments refuse a negative factor or slack.
+// baseline × factor + slack, rounded up to a whole millisecond and never 0, which the helper reads as no deadline:
+// every mutant has one [RUNNER-TIMEOUT]. The arguments refuse a negative factor or slack.
 deadlineFor(rule, baselineMillis) =
-    wrapAdd ((try (intDiv (wrapAdd (wrapMul baselineMillis rule.factorPercent) 99) 100)) ?: 0) rule.slackMillis
+    atLeastOne (wrapAdd ((try (intDiv (wrapAdd (wrapMul baselineMillis rule.factorPercent) 99) 100)) ?: 0) rule.slackMillis)
 
 // The test command, and the build command when the configuration gives one; each is a program and its arguments.
 type Commands =

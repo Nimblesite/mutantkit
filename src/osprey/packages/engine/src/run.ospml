@@ -12,15 +12,41 @@ type RunContext =
     events : string
     out : string
 
-// The run folder is new and outside the project, so a run writes nothing old and nothing in the user's tree. A path
-// that reaches the project another way is caught by the workspace copy [SAFETY-SOURCE-UNTOUCHED].
-newRunFolder a =
-    match firstSegmentInside(a.root, a.out)
-        Some _ => Error(message = "run folder `${a.out}` is inside the project `${a.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]")
+insideProject a = "run folder `${a.out}` is inside the project `${a.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
+
+// The folder a path is in: `.` for a bare name.
+parentOf path =
+    cut = wrapSub (wrapSub (byteLength path) (byteLength (lastSegment path))) 1
+    match cut < 0
+        true => "."
+        false => "${substring(path, 0, cut) ?: ""}/"
+
+// Made only when it is not there, so a run writes nothing old.
+claimRunFolder(a, root, out) =
+    match firstSegmentInside(root, out)
+        Some _ => Error(message = insideProject a)
         _ =>
-            match listDir a.out
-                Success _ => Error(message = "run folder `${a.out}` already exists; a run starts from a new folder")
-                Error _ => makeDir a.out
+            match makeDirExclusive a.out
+                Success _ => Success(value = out)
+                Error _ => Error(message = "run folder `${a.out}` already exists; a run starts from a new folder")
+
+// The run folder is new and outside the project, so a run writes nothing old and nothing in the user's tree. Both
+// are compared by canonical path before anything is made, so `..`, a link or a relative path that leads into the
+// project is refused too [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+newRunFolder a =
+    out = trimSlash a.out
+    match segmentRefusal (lastSegment out)
+        Some why => Error(message = "run folder `${a.out}` ${why}; name a new folder")
+        _ =>
+            use root <- andThen (canonical a.root)
+            use parent <- andThen (canonical (parentOf out))
+            claimRunFolder(a, root, "${parent}/${lastSegment out}")
+
+// The helper runs in the worker copy, so a relative path to it is made absolute; a bare name is found on PATH.
+helperPath helper =
+    match contains(helper, "/")
+        true => canonical helper ?: helper
+        false => helper
 
 fileGenerator(a) =
     GeneratorInfo(name = "reply-file", version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
@@ -99,7 +125,7 @@ runProject a =
     use g <- andThen (generationFromFile(a.reply, files))
     scratch = "${a.out}/workspace"
     use ws <- andThen (makeWorkspace(a.root, scratch, 0, []))
-    exec = Exec(helper = a.helper, scratch = scratch, statusName = "status-baseline")
+    exec = Exec(helper = helperPath a.helper, scratch = scratch, statusName = "status-baseline")
     fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], events = "", out = a.out)
     use ctx <- andThen (recordAll(fresh, [runStartOf a, MutantsListed(_0 = listingOf(files, g))]))
     afterBaseline(a, ctx, g, started, runCommands(exec, a.commands, [a.baselineMillis, a.baselineMillis], ws.root))

@@ -73,9 +73,9 @@ runArgsOutcome(fixed, rest) =
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 reportThreshold(folder, t) =
-    match parseFloat t
-        Success v => reportOutcome(folder, Some(value = v))
-        Error _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
+    match isPercent t
+        true => reportOutcome(folder, Some(value = parseFloat t ?: 0.0))
+        false => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 // Exit 0 with the output, or 2 with the reason it could not run.
 cliMain argv =

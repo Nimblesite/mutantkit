@@ -122,8 +122,7 @@ oneMutant () = [killer ()]
 runInto(project, out) =
     cliMain (listConcat ["run", project, replyFile("one.json", generatedJson(oneMutant (), [])), out, "alpha", ".src", "--exec", helperForTests ()] (testOnly ()))
 
-// A run folder is new and outside the project; one that reaches the project by another path is caught by the copy.
-// A run that recorded nothing leaves no folder behind, and only what a run created is ever removed.
+// A run folder is new and outside the project. A run that recorded nothing leaves no folder behind, and only what a run created is ever removed.
 testRunFolderRules () =
     project = shellProject ()
     base = wsBase ()
@@ -136,10 +135,6 @@ testRunFolderRules () =
     succeeds (writeFile("${base}/old/workspace/keep", "mine"))
     expect (outcomeText (runInto(project, "${base}/old"))) "2|mutantkit run: run folder `${base}/old` already exists; a run starts from a new folder"
     expect (textOf "${base}/old/workspace/keep") "mine"
-    succeeds (runArgv("ln", ["-s", project, "${base}/alias"], base))
-    aliased = runInto(project, "${base}/alias/runs")
-    failsWith(aliased, "the workspace is inside the project at ")
-    expect (isError (listDir "${project}/runs")) true
     foreign = cliMain (listConcat ["run", project, replyFile("foreign.json", generatedJson([calcEdit("f", 0, 1, "t", "x"), edit("g", "nope.src", 0, 1, "a", "b")], [])), "${base}/foreign", "alpha", ".src"] (testOnly ()))
     expect (outcomeText foreign) "2|mutantkit run: the generator replied about `nope.src`, which it was not sent"
     expect (isError (listDir "${base}/foreign")) true
@@ -148,17 +143,67 @@ testRunFolderRules () =
     expect (listSort (mapList (listDir project ?: []) (\e => e))) (listSort ["${project}/.git/", "${project}/build.sh", "${project}/calc.src", "${project}/data é.src", "${project}/test.sh"])
     succeeds (removeTree base)
 
+// A value of the wrong kind or out of its range: a fraction for a whole number, no baseline deadline at all, a
+// deadline past a day, a threshold that is not a percentage.
+badValues () =
+    [["--deadline-factor", "-5"], ["--deadline-factor", "1.5"], ["--deadline-factor", "100001"], ["--deadline-slack", "soon"], ["--deadline-slack", "86400001"], ["--baseline-deadline", "0"], ["--baseline-deadline", "86400001"], ["--threshold", "most"], ["--threshold", "-10"], ["--threshold", "999"]]
+
 // Options come before the commands, each with a value of its kind; anything else is the usage. Without `--exec` the
 // helper is MUTANTKIT_EXEC's [RUNNER-COMMAND-EXEC].
 testRunArguments () =
     project = shellProject ()
     reply = replyFile("args.json", generatedJson(oneMutant (), []))
     fixed = ["run", project, reply, "${wsBase ()}/args", "alpha", ".src"]
-    bad = [["--test"], [], ["--build", "--test", "x"], ["--build", "make"], ["--deadline-factor", "-5", "--test", "x"], ["--deadline-slack", "soon", "--test", "x"], ["--threshold", "most", "--test", "x"], ["--nope", "1", "--test", "x"], ["--exec"]]
-    forEachList bad (\b => expect (outcomeText (cliMain (listConcat fixed b))) "2|${usageText ()}")
+    bad = [["--test"], [], ["--build", "--test", "x"], ["--build", "make"], ["--nope", "1", "--test", "x"], ["--exec"]]
+    forEachList (listConcat bad (mapList (badValues ()) (\v => listConcat v ["--test", "x"]))) (\b => expect (outcomeText (cliMain (listConcat fixed b))) "2|${usageText ()}")
+    forEachList ["101", "-1", "most", "nan"] (\t => expect (outcomeText (cliMain ["report", wsBase (), "--threshold", t])) "2|${usageText ()}")
     expect (isError (listDir "${wsBase ()}/args")) true
     out = cliMain (listConcat fixed ["--threshold", "100", "--threshold", "0", "--test", "sh", "test.sh", logPath ()])
     expect out.code 0
     expect (startsWith(out.text, "No survivors.\nMutantKit: 1 mutants: 1 killed")) true
     expect (textOf (logPath ())) (joinWith([seen(calcText (), dataText ()), seen("total = a - b\nlimit = 10\n# keep\n", dataText ())], ""))
+    flat = runWith(project, "flat", [calcEdit("h", 22, 24, "10", "HANG")], [], ["--exec", helperForTests (), "--deadline-factor", "0", "--deadline-slack", "0", "--test", "sh", "test.sh", logPath ()])
+    expect (has(flat.text, "MutantKit: 1 mutants: 0 killed, 1 timeout, 0 survived")) true
+    cleanBase ()
+
+// The path from the engine's folder to `absolute`, climbing to the root first.
+relativeTo absolute =
+    here = split(canonical "." ?: "", "/") ?: []
+    "${joinWith(repeat(wrapSub (listLength here) 1, ".."), "/")}${absolute}"
+
+insideText(project, out) = "2|mutantkit run: run folder `${out}` is inside the project `${project}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
+
+// Every way into the project is refused before anything is made: `..`, a link, a link as the root, a relative root.
+testRunFolderAliases () =
+    project = shellProject ()
+    base = wsBase ()
+    succeeds (makeDir "${base}/other")
+    succeeds (runArgv("ln", ["-s", project, "${base}/alias"], base))
+    aliases = [[project, "${base}/other/../project/runs"], [project, "${base}/alias/runs"], ["${base}/alias", "${project}/runs"], [relativeTo project, "${project}/runs"], [project, "${relativeTo project}/runs"]]
+    forEachList aliases (\a => expect (outcomeText (runInto(listGet a 0 ?: "", listGet a 1 ?: ""))) (insideText(listGet a 0 ?: "", listGet a 1 ?: "")))
+    forEachList ["${base}/..", "${base}/.", "/", "${base}/other/.."] (\o => failsWith(runInto(project, o), "segment; name a new folder"))
+    forEachList ["${base}/alias", "${base}/alias/"] (\o => failsWith(runInto(project, o), "already exists; a run starts from a new folder"))
+    expect ((runInto("${base}/absent", "${base}/fromabsent")).code) 2
+    bare = "mutantkit-engine-test-bare-run"
+    foreign = cliMain ["run", project, replyFile("bare.json", generatedJson([edit("g", "nope.src", 0, 1, "a", "b")], [])), bare, "alpha", ".src", "--test", "true"]
+    expect (outcomeText foreign) "2|mutantkit run: the generator replied about `nope.src`, which it was not sent"
+    expect [isError (listDir bare), isError (listDir "${base}/fromabsent"), isError (listDir "${project}/runs")] [true, true, true]
+    expect (listLength (listDir project ?: [])) 5
+    cleanBase ()
+
+// A relative project, run folder and helper work, and a test command that is an executable file in a folder of the
+// project runs in the copy, so the copy keeps the owner's execute bit [RUNNER-COMMAND-EXEC] [EXEC-WORKSPACE].
+testRelativeAndExecutable () =
+    project = shellProject ()
+    succeeds (makeDir "${project}/tools")
+    succeeds (writeFile("${project}/tools/run.sh", "#!/bin/sh\nexec sh test.sh \"$1\"\n"))
+    succeeds (runArgv("chmod", ["u+x", "${project}/tools/run.sh"], project))
+    reply = replyFile("rel.json", generatedJson(oneMutant (), []))
+    out = cliMain ["run", relativeTo project, reply, relativeTo "${wsBase ()}/rel", "alpha", ".src", "--exec", relativeTo (helperForTests ()), "--test", "tools/run.sh", logPath ()]
+    expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
+    expect out.code 0
+    expect (has(textOf "${wsBase ()}/rel/${eventsFileName ()}", "\"RunFinished\"")) true
+    plain = cliMain ["run", project, reply, "${wsBase ()}/plain", "alpha", ".src", "--exec", helperForTests (), "--test", "./test.sh", logPath ()]
+    failsWith(plain, "the test command could not run on the unmutated project (")
+    expect (fileMode "${project}/test.sh" ?: 0) 420
     cleanBase ()
