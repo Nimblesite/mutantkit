@@ -461,6 +461,7 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Many child processes at once, from fibers | Present. Measured on 0.46.2: 16 fibers, ten minutes, 486,921 `runArgv` runs all correct, open handles flat, no child left |
 | Copy a directory tree | No builtin; written here over `listDir` and the byte file functions. Measured on 0.46.2: 10,000 files in 1.83 s against 1.96 s for `cp -R` |
 | SHA-256 | Missing from the standard library: [osprey#771](https://github.com/Nimblesite/osprey/issues/771) |
+| Tell a symlink from the file it points to | Missing: `listDir`, `kindOf` and the file functions follow links ([osprey#493](https://github.com/Nimblesite/osprey/issues/493) item 1). Until it ships, discovery and the workspace copy read a file a symlink inside the project points to, even outside the root; a link to a folder or a dangling link makes the copy fail. Blocks [SAFETY-INPUT] for symlinks |
 | Read `mutantkit.toml` | Missing: no TOML decoder in the standard library ([osprey#774](https://github.com/Nimblesite/osprey/issues/774)). Blocks [CONFIG-FILE]; `mutantkit list` takes arguments until it ships |
 | A named function passed where a generic closure is expected | `osprey test` refuses what the type-check accepts ([osprey#773](https://github.com/Nimblesite/osprey/issues/773)); the engine wraps such a function in a lambda |
 | Per-test coverage from `osprey test` | Missing: per suite only ([osprey#772](https://github.com/Nimblesite/osprey/issues/772)). `osprey-test` runs one filtered pass per case until it exists |
