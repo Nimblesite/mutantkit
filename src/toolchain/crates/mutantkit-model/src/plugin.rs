@@ -10,9 +10,10 @@ use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::suppress::{Directive, match_suppression};
 use crate::{
     GenerateJob, Generation, GeneratorInfo, GeneratorReply, GeneratorRequest, Mutant,
-    MutantIdInput, OperatorClass, Skipped, SourceFile, Span, collapse_whitespace,
+    MutantIdInput, OperatorClass, SkipReason, Skipped, SourceFile, Span, collapse_whitespace,
     decode_json_line, decode_tdbin, encode_json_line, encode_tdbin, mutant_id,
 };
 
@@ -362,5 +363,43 @@ pub fn build_mutant(
         generator: generator_name.to_owned(),
         description: cand.description,
         confidence: None,
+    }
+}
+
+/// Convert `candidates` into active or skipped mutants, applying comment suppressions and an
+/// optional `extra_skip` classifier (`[MODEL-MUTANT-ID]`, `[FILTER-SUPPRESS]`).
+#[allow(clippy::too_many_arguments)]
+pub fn emit_candidates(
+    file_path: &str,
+    generator_name: &str,
+    source: &str,
+    enclosing_ranges: &[(usize, usize)],
+    directives: &mut [Directive],
+    mut candidates: Vec<CandidateEdit>,
+    mut extra_skip: impl FnMut(usize, usize) -> Option<SkipReason>,
+    mutants: &mut Vec<Mutant>,
+    skipped: &mut Vec<Skipped>,
+) {
+    candidates.sort_by(|a, b| {
+        (a.start, a.end, &a.operator_id, &a.replacement)
+            .cmp(&(b.start, b.end, &b.operator_id, &b.replacement))
+    });
+    let mut occ_counts: BTreeMap<OccurrenceKey, usize> = BTreeMap::new();
+    for cand in candidates {
+        let (start, end) = (cand.start, cand.end);
+        let category = cand.category.clone();
+        let mutant =
+            build_mutant(file_path, generator_name, source, enclosing_ranges, &mut occ_counts, cand);
+        let start_line = usize::try_from(mutant.span.start_line).unwrap_or(0);
+        let end_line = usize::try_from(mutant.span.end_line).unwrap_or(0);
+        if let Some(sup) =
+            match_suppression(directives, start_line, end_line, &mutant.operator_id, &category)
+        {
+            skipped.push(Skipped { mutant, reason: SkipReason::Suppressed(sup) });
+        } else if let Some(reason) = extra_skip(start, end) {
+            skipped.push(Skipped { mutant, reason });
+        } else {
+            mutants.push(mutant);
+        }
     }
 }

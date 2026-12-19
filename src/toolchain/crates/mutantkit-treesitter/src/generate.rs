@@ -6,12 +6,9 @@ use std::fs;
 use std::path::Path;
 
 use mutantkit_model::plugin::{
-    CandidateEdit, GeneratorPlugin, OccurrenceKey, build_mutant, read_verified_source,
-    sort_generation,
+    CandidateEdit, GeneratorPlugin, emit_candidates, read_verified_source, sort_generation,
 };
-use mutantkit_model::suppress::{
-    Directive, ensure_all_matched, match_suppression, parse_suppressions,
-};
+use mutantkit_model::suppress::{ensure_all_matched, parse_suppressions};
 use mutantkit_model::{
     GenerateJob, Generation, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, SkipReason,
     Skipped, SourceFile, Twin,
@@ -134,12 +131,14 @@ impl GeneratorEngine {
             equiv: collect_rule_ranges(&pack.equiv_rules, &tree, &source),
         };
         let candidates = collect_candidates(pack, &tree, &source, enabled);
-        emit_file_mutants(
+        emit_candidates(
             &file.path,
+            GENERATOR_NAME,
             &source,
-            &ranges,
+            &ranges.enclosing,
             &mut directives,
             candidates,
+            |start, end| classify_range_skip(&ranges, start, end),
             mutants,
             skipped,
         );
@@ -336,43 +335,12 @@ fn find_covering_rule(rules: &[RangeRule], start: usize, end: usize) -> Option<&
         .map(|r| r.name.as_str())
 }
 
-fn emit_file_mutants(
-    file_path: &str,
-    source: &str,
-    ranges: &FileRanges,
-    directives: &mut [Directive],
-    mut candidates: Vec<CandidateEdit>,
-    mutants: &mut Vec<Mutant>,
-    skipped: &mut Vec<Skipped>,
-) {
-    candidates.sort_by(|a, b| {
-        (a.start, a.end, &a.operator_id, &a.replacement)
-            .cmp(&(b.start, b.end, &b.operator_id, &b.replacement))
-    });
-    let mut occ_counts: BTreeMap<OccurrenceKey, usize> = BTreeMap::new();
-    for cand in candidates {
-        let (start, end) = (cand.start, cand.end);
-        let category = cand.category.clone();
-        let mutant = build_mutant(
-            file_path,
-            GENERATOR_NAME,
-            source,
-            &ranges.enclosing,
-            &mut occ_counts,
-            cand,
-        );
-        let start_line = usize::try_from(mutant.span.start_line).unwrap_or(0);
-        let end_line = usize::try_from(mutant.span.end_line).unwrap_or(0);
-        if let Some(suppression) =
-            match_suppression(directives, start_line, end_line, &mutant.operator_id, &category)
-        {
-            skipped.push(Skipped { mutant, reason: SkipReason::Suppressed(suppression) });
-        } else if let Some(rule) = find_covering_rule(&ranges.arid, start, end) {
-            skipped.push(Skipped { mutant, reason: SkipReason::Arid(rule.to_owned()) });
-        } else if find_covering_rule(&ranges.equiv, start, end).is_some() {
-            skipped.push(Skipped { mutant, reason: SkipReason::Equivalent(Twin { mutant_id: None }) });
-        } else {
-            mutants.push(mutant);
-        }
+fn classify_range_skip(ranges: &FileRanges, start: usize, end: usize) -> Option<SkipReason> {
+    if let Some(rule) = find_covering_rule(&ranges.arid, start, end) {
+        Some(SkipReason::Arid(rule.to_owned()))
+    } else if find_covering_rule(&ranges.equiv, start, end).is_some() {
+        Some(SkipReason::Equivalent(Twin { mutant_id: None }))
+    } else {
+        None
     }
 }

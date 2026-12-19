@@ -145,6 +145,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mutantkit-ospreyast"
+version = "0.3.0"
+dependencies = [
+ "mutantkit-model",
+ "serde_json",
+]
+
+[[package]]
 name = "mutantkit-treesitter"
 version = "0.3.0"
 dependencies = [

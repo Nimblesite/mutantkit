@@ -1,5 +1,10 @@
 [workspace]
-members = ["crates/mutantkit-model", "crates/mutantkit-treesitter", "crates/mutantkit-exec"]
+members = [
+    "crates/mutantkit-model",
+    "crates/mutantkit-treesitter",
+    "crates/mutantkit-ospreyast",
+    "crates/mutantkit-exec",
+]
 resolver = "2"
 
 [workspace.package]
