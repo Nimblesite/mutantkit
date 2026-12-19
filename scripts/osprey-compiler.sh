@@ -30,24 +30,8 @@ esac
 
 cache=${1:-${MUTANTKIT_OSPREY_CACHE:-$HOME/.cache/mutantkit/osprey}}
 archive="osprey-${OSPREY_VERSION}-${platform}.tar.gz"
+"$here/scripts/fetch-pinned.sh" "https://github.com/Nimblesite/osprey/releases/download/v${OSPREY_VERSION}/${archive}" "$want" "$cache/$OSPREY_VERSION"
 bin="${cache}/${OSPREY_VERSION}/osprey-${OSPREY_VERSION}-${platform}/${exe}"
-
-if [ ! -x "$bin" ]; then
-  fetch=$(mktemp -d)
-  trap 'rm -rf "$fetch"' EXIT
-  curl -fsSL -o "$fetch/$archive" \
-    "https://github.com/Nimblesite/osprey/releases/download/v${OSPREY_VERSION}/${archive}"
-  if command -v sha256sum >/dev/null; then
-    got=$(sha256sum "$fetch/$archive" | cut -d' ' -f1)
-  else
-    got=$(shasum -a 256 "$fetch/$archive" | cut -d' ' -f1)
-  fi
-  [ "$got" = "$want" ] || { echo "$archive SHA-256 is $got, expected $want" >&2; exit 1; }
-  mkdir -p "$cache/${OSPREY_VERSION}.part"
-  tar -xzf "$fetch/$archive" -C "$cache/${OSPREY_VERSION}.part"
-  rm -rf "${cache:?}/${OSPREY_VERSION:?}"
-  mv "$cache/${OSPREY_VERSION}.part" "$cache/${OSPREY_VERSION}"
-fi
 
 actual=$("$bin" --version | sed -n 1p | tr -d '\r')
 [ "$actual" = "osprey ${OSPREY_VERSION}" ] || { echo "$bin reported '$actual', expected 'osprey ${OSPREY_VERSION}'" >&2; exit 1; }

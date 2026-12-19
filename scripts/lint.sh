@@ -57,6 +57,13 @@ echo "==> The model is valid typeDiagram, frames as tdbin, and its generated cod
 npx --yes typediagram@0.14.0 verify docs/models/mutation.td
 scripts/models.sh --check
 
+echo "==> A pinned download is refused unless its SHA-256 matches"
+mkdir "$cases/pkg" && echo tool > "$cases/pkg/tool" && tar -czf "$cases/pkg.tar.gz" -C "$cases/pkg" tool
+pkg_sha=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$cases/pkg.tar.gz")
+! scripts/fetch-pinned.sh "file://$cases/pkg.tar.gz" "${pkg_sha//?/0}" "$cases/bad" 2> /dev/null || { echo "fetch-pinned accepted a wrong SHA-256"; exit 1; }
+[ ! -e "$cases/bad" ] || { echo "fetch-pinned unpacked an archive it refused"; exit 1; }
+scripts/fetch-pinned.sh "file://$cases/pkg.tar.gz" "$pkg_sha" "$cases/good" && [ "$(cat "$cases/good/tool")" = tool ] || { echo "fetch-pinned refused its pinned archive"; exit 1; }
+
 echo "==> Duplication under the .deslop.toml ceiling (https://deslop.live/docs/for-ai/)"
 deslop_version=0.53.2
 case "$(uname -s)-$(uname -m)" in
