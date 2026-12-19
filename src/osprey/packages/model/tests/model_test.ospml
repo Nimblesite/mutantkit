@@ -1,0 +1,198 @@
+// End-to-end Osprey model tests: SHA-256, shared mutant-ID table, all model types, and protocol refusals
+// [MODEL-SOURCE] [MODEL-MUTANT-ID] [PROTOCOL-MESSAGES] [PROTOCOL-VERSION] [PROTOCOL-FAILURE].
+
+type MutantIdCase =
+    name : string
+    input : MutantIdInput
+    expectedId : string
+
+readVectorCase j =
+    use _ <- andThen (jsonExpectObject j)
+    use name <- andThen (jsonReqField(j, "name", jsonText))
+    use file <- andThen (jsonReqField(j, "file", jsonText))
+    use op <- andThen (jsonReqField(j, "operatorId", jsonText))
+    use orig <- andThen (jsonReqField(j, "original", jsonText))
+    use repl <- andThen (jsonReqField(j, "replacement", jsonText))
+    use enc <- andThen (jsonReqField(j, "enclosingDeclaration", jsonText))
+    use occ <- andThen (jsonReqField(j, "occurrence", jsonInt))
+    use exp <- andThen (jsonReqField(j, "expectedId", jsonText))
+    inp = MutantIdInput(file = file, operatorId = op, original = orig, replacement = repl, enclosingDeclaration = enc, occurrence = occ)
+    Success(value = MutantIdCase(name = name, input = inp, expectedId = exp))
+
+readVectorTable text =
+    use root <- andThen (jsonDecode text)
+    use _ <- andThen (jsonExpectObject root)
+    corpusListField(root, "vectors", readVectorCase)
+
+checkVectorsAcc cases =
+    match cases
+        [] => 0
+        [head, ...tail] =>
+            expect (mutantId head.input) head.expectedId
+            wrapAdd 1 (checkVectorsAcc tail)
+
+readFixture rel =
+    match readFile rel
+        Success text => Success(value = text)
+        Error _ => readFile "../../../../../${rel}"
+
+resTag res =
+    match res
+        Success _ => "ok"
+        Error _ => "err"
+
+protoErrKind res =
+    match res
+        Success _ => "ok"
+        Error err =>
+            match err
+                VersionMismatch _ _ _ => "version"
+                MalformedMessage _ _ => "malformed"
+                PeerRefused _ _ => "refused"
+
+checkCycle(enc, dec, val) =
+    expect (resTag (dec (enc val ?: ""))) "ok"
+
+checkAllWrapperCodecs () =
+    sp = Span(startByte = 0, endByte = 1, startLine = 1, startColumn = 1, endLine = 1, endColumn = 2)
+    sf = SourceFile(path = "a.src", contentHash = "00", language = "alpha")
+    op = Operator(id = "core/a.b", category = Arithmetic, reportName = "R", summary = "S", inDefaultSet = true)
+    mu = Mutant(id = "0123456789abcdef", file = "a.src", span = sp, original = "+", replacement = "-", operatorId = "core/a.b", generator = "g", description = "d", confidence = None)
+    sup = Suppression(reason = "eq", by = "comment")
+    tids = TestIds(ids = ["t1"])
+    tc = TestCase(id = "t1", name = "n", file = None, baselineMillis = 5)
+    lc = LineCoverage(file = "a.src", line = 1, testIds = ["t1"])
+    cov = Coverage(lines = [lc])
+    bl = Baseline(tests = [tc], coverage = Some(value = cov), buildMillis = 1, testMillis = 2, artifactHash = None)
+    dl = Deadline(millis = 100)
+    mr = MutantResult(mutant = mu, status = NoCoverage, durationMillis = 1, cached = false)
+    sc = Score(killed = 1, timeout = 0, survived = 0, noCoverage = 0, compileErrors = 0, runtimeErrors = 0, ignored = 0, mutationScore = Some(value = 100.0), coveredScore = Some(value = 100.0))
+    gi = GeneratorInfo(name = "g", version = "1", modelVersion = 1, languages = [], suffixes = [], operators = [op], schemata = false)
+    ri = RunnerInfo(name = "r", version = "1", modelVersion = 1, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = false)
+    ws = Workspace(root = "/tmp/w", worker = 0)
+    gj = GenerateJob(root = "/tmp/w", files = [sf], operatorIds = [])
+    wj = WeaveJob(root = "/tmp/w", file = sf, mutantIds = [])
+    sk = Skipped(mutant = mu, reason = OutOfScope)
+    gen = Generation(mutants = [mu], skipped = [sk])
+    wf = WovenFile(file = "a.src", content = "x", switchVariable = "MK")
+    mj = MutantJob(workspace = ws, mutantId = "0123456789abcdef", testIds = [], deadlineMillis = 50)
+    rb = RedBaseline(failedTestIds = ["t1"], output = "fail")
+    rs = RunStart(root = "/tmp/w", generators = [gi], runner = ri)
+    li = Listing(total = 1, toRun = 1)
+    re = RunEnd(score = sc, wallMillis = 10)
+    checkCycle(encodeSpan, decodeSpan, sp)
+    checkCycle(encodeSourceFile, decodeSourceFile, sf)
+    checkCycle(encodeOperatorClass, decodeOperatorClass, Arithmetic)
+    checkCycle(encodeOperator, decodeOperator, op)
+    checkCycle(encodeMutant, decodeMutant, mu)
+    checkCycle(encodeSkipReason, decodeSkipReason, OutOfScope)
+    checkCycle(encodeTwin, decodeTwin, Twin(mutantId = None))
+    checkCycle(encodeSeed, decodeSeed, Seed(value = 7))
+    checkCycle(encodeSuppression, decodeSuppression, sup)
+    checkCycle(encodeTestIds, decodeTestIds, tids)
+    checkCycle(encodeTestCase, decodeTestCase, tc)
+    checkCycle(encodeCoverage, decodeCoverage, cov)
+    checkCycle(encodeLineCoverage, decodeLineCoverage, lc)
+    checkCycle(encodeBaseline, decodeBaseline, bl)
+    checkCycle(encodeStatus, decodeStatus, NoCoverage)
+    checkCycle(encodeDeadline, decodeDeadline, dl)
+    checkCycle(encodeMutantResult, decodeMutantResult, mr)
+    checkCycle(encodeScore, decodeScore, sc)
+    checkCycle(encodeGeneratorInfo, decodeGeneratorInfo, gi)
+    checkCycle(encodeRunnerInfo, decodeRunnerInfo, ri)
+    checkCycle(encodeWorkspace, decodeWorkspace, ws)
+    checkCycle(encodeRunOutcome, decodeRunOutcome, Passed(_0 = tids))
+    checkCycle(encodeGeneratorRequest, decodeGeneratorRequest, DescribeGenerator)
+    checkCycle(encodeGeneratorReply, decodeGeneratorReply, Generated(_0 = gen))
+    checkCycle(encodeGenerateJob, decodeGenerateJob, gj)
+    checkCycle(encodeWeaveJob, decodeWeaveJob, wj)
+    checkCycle(encodeGeneration, decodeGeneration, gen)
+    checkCycle(encodeWovenFile, decodeWovenFile, wf)
+    checkCycle(encodeSkipped, decodeSkipped, sk)
+    checkCycle(encodeRunnerRequest, decodeRunnerRequest, DescribeRunner)
+    checkCycle(encodeRunnerReply, decodeRunnerReply, BaselineRed(_0 = rb))
+    checkCycle(encodeMutantJob, decodeMutantJob, mj)
+    checkCycle(encodeRedBaseline, decodeRedBaseline, rb)
+    checkCycle(encodeEvent, decodeEvent, MutantsListed(_0 = li))
+    checkCycle(encodeRunStart, decodeRunStart, rs)
+    checkCycle(encodeListing, decodeListing, li)
+    checkCycle(encodeRunEnd, decodeRunEnd, re)
+
+testSha256Vectors () =
+    expect (sha256Hex "") "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    expect (sha256Hex "abc") "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    longMsg = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
+    expect (sha256Hex longMsg) "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
+
+testSharedMutantIdTable () =
+    match readFixture "tests/conformance/mutant-id-vectors.json"
+        Error msg => expect msg "loaded mutant-id-vectors.json"
+        Success raw =>
+            match readVectorTable raw
+                Error msg => expect msg "parsed mutant-id-vectors.json"
+                Success cases => expect (checkVectorsAcc cases) 10
+
+testAllProtocolMessagesRoundTrip () =
+    checkAllWrapperCodecs ()
+    match readFixture "tests/conformance/protocol-messages.json"
+        Error msg => expect msg "loaded protocol-messages.json"
+        Success raw =>
+            match decodeCorpus raw
+                Error msg => expect msg "decoded protocol-messages.json"
+                Success c1 =>
+                    expect (listLength c1.generatorRequests) 4
+                    expect (listLength c1.generatorReplies) 4
+                    expect (listLength c1.runnerRequests) 4
+                    expect (listLength c1.runnerReplies) 9
+                    expect (listLength c1.events) 12
+                    encoded = encodeCorpus c1 ?: ""
+                    match decodeCorpus encoded
+                        Error msg => expect msg "re-decoded corpus"
+                        Success c2 => expect (encodeCorpus c2 ?: "") encoded
+
+expectCases(dec, inputs, want) =
+    forEachList inputs (\s => expect (protoErrKind (dec s)) want)
+
+rejectsAll(dec, inputs) =
+    forEachList inputs (\s => expect (resTag (dec s)) "err")
+
+genDescJson ver =
+    "{\"GeneratorDescribed\":{\"name\":\"p\",\"version\":\"0.1\",\"modelVersion\":${ver},\"languages\":[],\"suffixes\":[],\"operators\":[],\"schemata\":false}}"
+
+runDescJson ver =
+    "{\"RunnerDescribed\":{\"name\":\"p\",\"version\":\"0.1\",\"modelVersion\":${ver},\"perTestCoverage\":false,\"testSelection\":false,\"testAttribution\":false,\"artifactHash\":false,\"distinguishesBuild\":false}}"
+
+testProtocolVersionAndRefusals () =
+    expectCases(decodeGeneratorReplyChecked, [genDescJson 99], "version")
+    expectCases(decodeGeneratorReplyChecked, ["{\"GeneratorRefused\":\"bad hash\"}"], "refused")
+    expectCases(decodeGeneratorReplyChecked, ["{broken", "{\"Unknown\":1}", "{\"Generated\":{},\"Woven\":{}}"], "malformed")
+    expectCases(decodeGeneratorReplyChecked, [genDescJson 1, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
+    expectCases(decodeRunnerReplyChecked, [runDescJson 0], "version")
+    expectCases(decodeRunnerReplyChecked, ["{\"RunnerRefused\":\"missing root\"}"], "refused")
+    expectCases(decodeRunnerReplyChecked, ["42"], "malformed")
+    expectCases(decodeRunnerReplyChecked, [runDescJson 1, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
+
+mutantJson confPart =
+    "{\"id\":\"a\",\"file\":\"b\",\"span\":{\"startByte\":0,\"endByte\":1,\"startLine\":1,\"startColumn\":1,\"endLine\":1,\"endColumn\":2},\"original\":\"x\",\"replacement\":\"y\",\"operatorId\":\"o\",\"generator\":\"g\",\"description\":\"d\"${confPart}}"
+
+testDecodeErrorBranches () =
+    badUnion = ["\"Nope\"", "123"]
+    rejectsAll(decodeSpan, ["{}", "123"])
+    rejectsAll(decodeOperatorClass, ["\"Nope\"", "123", "{\"Unknown\":\"x\"}", "{\"Learned\":1,\"LanguageSpecific\":\"a\"}"])
+    rejectsAll(decodeSkipReason, badUnion)
+    rejectsAll(decodeStatus, badUnion)
+    rejectsAll(decodeRunOutcome, ["123"])
+    rejectsAll(decodeGeneratorRequest, badUnion)
+    rejectsAll(decodeRunnerRequest, badUnion)
+    rejectsAll(decodeEvent, ["123"])
+    rejectsAll(decodeMutant, [mutantJson ",\"confidence\":\"bad\""])
+    rejectsAll(decodeTestIds, ["{\"ids\":\"not-list\"}", "{\"ids\":[123]}"])
+    rejectsAll(decodeOperator, ["{\"id\":\"x\",\"category\":\"Arithmetic\",\"reportName\":\"r\",\"summary\":\"s\",\"inDefaultSet\":\"nope\"}"])
+    rejectsAll(decodeGeneratorReply, ["{\"Generated\":{\"mutants\":\"bad\",\"skipped\":[]}}"])
+    forEachList [mutantJson ",\"confidence\":1", mutantJson ""] (\s => expect (resTag (decodeMutant s)) "ok")
+
+test "sha256 standard FIPS 180-4 vectors" testSha256Vectors
+test "mutantId reproduces shared conformance table" testSharedMutantIdTable
+test "every protocol message and nested model type round-trips in JSON" testAllProtocolMessagesRoundTrip
+test "protocol version mismatch, peer refusals, and malformed JSON return named errors" testProtocolVersionAndRefusals
+test "malformed fields, optional ints-as-floats, and missing optionals behave strictly" testDecodeErrorBranches

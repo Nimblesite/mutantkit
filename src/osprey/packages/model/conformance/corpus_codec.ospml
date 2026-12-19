@@ -1,0 +1,42 @@
+// Shared JSON corpus decode/encode helpers for Osprey contract & cross-language tests [PROTOCOL-MESSAGES].
+
+type ProtocolCorpus =
+    generatorRequests : List<GeneratorRequest>
+    generatorReplies : List<GeneratorReply>
+    runnerRequests : List<RunnerRequest>
+    runnerReplies : List<RunnerReply>
+    events : List<Event>
+
+corpusListField(j, name, reader) =
+    jsonReqField(j, name, (\v => jsonReadList(v, reader)))
+
+corpusListMember(name, items, writer) =
+    JsonMember name (jsonEncodeList(items, writer))
+
+corpusFromJson j =
+    use _ <- andThen (jsonExpectObject j)
+    use gReq <- andThen (corpusListField(j, "generatorRequests", generatorRequestFromJson))
+    use gRep <- andThen (corpusListField(j, "generatorReplies", generatorReplyFromJson))
+    use rReq <- andThen (corpusListField(j, "runnerRequests", runnerRequestFromJson))
+    use rRep <- andThen (corpusListField(j, "runnerReplies", runnerReplyFromJson))
+    use evts <- andThen (corpusListField(j, "events", eventFromJson))
+    Success(value = ProtocolCorpus(
+        generatorRequests = gReq,
+        generatorReplies = gRep,
+        runnerRequests = rReq,
+        runnerReplies = rRep,
+        events = evts
+    ))
+
+corpusToJson c =
+    JsonObject [
+        corpusListMember("generatorRequests", c.generatorRequests, generatorRequestToJson),
+        corpusListMember("generatorReplies", c.generatorReplies, generatorReplyToJson),
+        corpusListMember("runnerRequests", c.runnerRequests, runnerRequestToJson),
+        corpusListMember("runnerReplies", c.runnerReplies, runnerReplyToJson),
+        corpusListMember("events", c.events, eventToJson)
+    ]
+
+decodeCorpus text = jsonDecodeAnd(text, corpusFromJson)
+
+encodeCorpus c = jsonEncode (corpusToJson c)

@@ -71,15 +71,21 @@ where
     }
 }
 
-#[test]
-fn mutant_id_shared_conformance_table() {
-    let path = repo_root().join("tests/conformance/mutant-id-vectors.json");
+fn load_conformance<T: DeserializeOwned + std::fmt::Debug>(rel_path: &str) -> Option<T> {
+    let path = repo_root().join(rel_path);
     let raw = fs::read_to_string(&path);
     assert!(raw.is_ok(), "could not read {}: {raw:?}", path.display());
-    let Ok(raw) = raw else { return };
-    let parsed: Result<MutantIdTable, _> = serde_json::from_str(&raw);
-    assert!(parsed.is_ok(), "invalid vector JSON: {parsed:?}");
-    let Ok(table) = parsed else { return };
+    let parsed: Result<T, _> = serde_json::from_str(&raw.ok()?);
+    assert!(parsed.is_ok(), "invalid JSON in {rel_path}: {parsed:?}");
+    parsed.ok()
+}
+
+#[test]
+fn mutant_id_shared_conformance_table() {
+    let Some(table) = load_conformance::<MutantIdTable>("tests/conformance/mutant-id-vectors.json")
+    else {
+        return;
+    };
     assert!(table.vectors.len() >= 10, "expected >= 10 mutant-id vectors");
 
     for vec in &table.vectors {
@@ -101,19 +107,38 @@ fn mutant_id_shared_conformance_table() {
 
 #[test]
 fn protocol_corpus_json_and_tdbin_roundtrip() {
-    let path = repo_root().join("tests/conformance/protocol-messages.json");
-    let raw = fs::read_to_string(&path);
-    assert!(raw.is_ok(), "could not read {}: {raw:?}", path.display());
-    let Ok(raw) = raw else { return };
-    let parsed: Result<ProtocolCorpus, _> = serde_json::from_str(&raw);
-    assert!(parsed.is_ok(), "corpus JSON failed to decode: {parsed:?}");
-    let Ok(corpus) = parsed else { return };
+    let Some(corpus) =
+        load_conformance::<ProtocolCorpus>("tests/conformance/protocol-messages.json")
+    else {
+        return;
+    };
 
     assert_roundtrip_all("GeneratorRequest", &corpus.generator_requests);
     assert_roundtrip_all("GeneratorReply", &corpus.generator_replies);
     assert_roundtrip_all("RunnerRequest", &corpus.runner_requests);
     assert_roundtrip_all("RunnerReply", &corpus.runner_replies);
     assert_roundtrip_all("Event", &corpus.events);
+}
+
+fn assert_peer_errors<R>(
+    validate: fn(&R) -> Result<(), ProtocolError>,
+    bad_version: &R,
+    refused: &R,
+    expected_version: i64,
+    role: &'static str,
+    reason: &str,
+) {
+    assert!(matches!(
+        validate(bad_version),
+        Err(ProtocolError::VersionMismatch { actual, .. }) if actual == expected_version
+    ));
+    assert_eq!(
+        validate(refused),
+        Err(ProtocolError::PeerRefused {
+            role,
+            reason: reason.to_owned(),
+        })
+    );
 }
 
 #[test]
@@ -128,51 +153,29 @@ fn protocol_version_mismatch_and_refusals_return_named_errors() {
         })
     );
 
-    let bad_gen = GeneratorReply::GeneratorDescribed(GeneratorInfo {
-        name: "stale-gen".to_owned(),
-        version: "0.0.1".to_owned(),
-        model_version: 99,
-        languages: vec![],
-        suffixes: vec![],
-        operators: vec![],
-        schemata: false,
-    });
-    assert!(matches!(
-        validate_generator_reply(&bad_gen),
-        Err(ProtocolError::VersionMismatch { actual: 99, .. })
-    ));
-
-    let refused_gen = GeneratorReply::GeneratorRefused("hash mismatch".to_owned());
-    assert_eq!(
-        validate_generator_reply(&refused_gen),
-        Err(ProtocolError::PeerRefused {
-            role: "generator",
-            reason: "hash mismatch".to_owned(),
-        })
+    assert_peer_errors(
+        validate_generator_reply,
+        &GeneratorReply::GeneratorDescribed(GeneratorInfo {
+            name: "stale-gen".to_owned(),
+            model_version: 99,
+            ..GeneratorInfo::default()
+        }),
+        &GeneratorReply::GeneratorRefused("hash mismatch".to_owned()),
+        99,
+        "generator",
+        "hash mismatch",
     );
-
-    let bad_runner = RunnerReply::RunnerDescribed(RunnerInfo {
-        name: "stale-runner".to_owned(),
-        version: "0.0.1".to_owned(),
-        model_version: 2,
-        per_test_coverage: false,
-        test_selection: false,
-        test_attribution: false,
-        artifact_hash: false,
-        distinguishes_build: false,
-    });
-    assert!(matches!(
-        validate_runner_reply(&bad_runner),
-        Err(ProtocolError::VersionMismatch { actual: 2, .. })
-    ));
-
-    let refused_runner = RunnerReply::RunnerRefused("bad workspace".to_owned());
-    assert_eq!(
-        validate_runner_reply(&refused_runner),
-        Err(ProtocolError::PeerRefused {
-            role: "runner",
-            reason: "bad workspace".to_owned(),
-        })
+    assert_peer_errors(
+        validate_runner_reply,
+        &RunnerReply::RunnerDescribed(RunnerInfo {
+            name: "stale-runner".to_owned(),
+            model_version: 2,
+            ..RunnerInfo::default()
+        }),
+        &RunnerReply::RunnerRefused("bad workspace".to_owned()),
+        2,
+        "runner",
+        "bad workspace",
     );
 }
 
@@ -206,10 +209,34 @@ fn malformed_json_and_tdbin_frames_are_refused() {
         );
     }
 
-    let err = ProtocolError::VersionMismatch {
+    let ver_err = ProtocolError::VersionMismatch {
         peer: "p".to_owned(),
         expected: 1,
         actual: 2,
     };
-    assert!(err.to_string().contains("expected 1, got 2"));
+    assert!(ver_err.to_string().contains("expected 1, got 2"));
+    assert!(
+        ProtocolError::MalformedJson {
+            context: "Event",
+            detail: "eof".to_owned(),
+        }
+        .to_string()
+        .contains("malformed JSON for Event: eof")
+    );
+    assert!(
+        ProtocolError::MalformedTdbin {
+            context: "Event",
+            detail: "short".to_owned(),
+        }
+        .to_string()
+        .contains("malformed tdbin frame for Event: short")
+    );
+    assert!(
+        ProtocolError::PeerRefused {
+            role: "runner",
+            reason: "denied".to_owned(),
+        }
+        .to_string()
+        .contains("runner refused request: denied")
+    );
 }

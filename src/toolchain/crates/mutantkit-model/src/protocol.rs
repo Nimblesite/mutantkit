@@ -87,6 +87,20 @@ pub fn check_model_version(peer: &str, actual: i64) -> Result<(), ProtocolError>
     }
 }
 
+fn malformed_json(context: &'static str, err: &serde_json::Error) -> ProtocolError {
+    ProtocolError::MalformedJson {
+        context,
+        detail: err.to_string(),
+    }
+}
+
+fn malformed_tdbin(context: &'static str, err: impl fmt::Display) -> ProtocolError {
+    ProtocolError::MalformedTdbin {
+        context,
+        detail: err.to_string(),
+    }
+}
+
 /// Serialize one message to a single-line JSON frame (`--protocol json`, `[PROTOCOL-FRAMING]`).
 ///
 /// # Errors
@@ -95,10 +109,7 @@ pub fn encode_json_line<T: Serialize>(
     context: &'static str,
     value: &T,
 ) -> Result<String, ProtocolError> {
-    serde_json::to_string(value).map_err(|err| ProtocolError::MalformedJson {
-        context,
-        detail: err.to_string(),
-    })
+    serde_json::to_string(value).map_err(|err| malformed_json(context, &err))
 }
 
 /// Deserialize one message from a single-line JSON frame (`[PROTOCOL-FRAMING]`).
@@ -109,10 +120,7 @@ pub fn decode_json_line<T: DeserializeOwned>(
     context: &'static str,
     line: &str,
 ) -> Result<T, ProtocolError> {
-    serde_json::from_str(line).map_err(|err| ProtocolError::MalformedJson {
-        context,
-        detail: err.to_string(),
-    })
+    serde_json::from_str(line).map_err(|err| malformed_json(context, &err))
 }
 
 /// Encode one message as a tdbin frame (`[PROTOCOL-FRAMING]`).
@@ -122,10 +130,7 @@ pub fn decode_json_line<T: DeserializeOwned>(
 pub fn encode_tdbin<T: TdBin>(context: &'static str, value: &T) -> Result<Vec<u8>, ProtocolError> {
     value
         .to_bytes()
-        .map_err(|err| ProtocolError::MalformedTdbin {
-            context,
-            detail: err.to_string(),
-        })
+        .map_err(|err| malformed_tdbin(context, err))
 }
 
 /// Decode one message from a tdbin frame (`[PROTOCOL-FRAMING]`).
@@ -133,10 +138,7 @@ pub fn encode_tdbin<T: TdBin>(context: &'static str, value: &T) -> Result<Vec<u8
 /// # Errors
 /// Returns [`ProtocolError::MalformedTdbin`] on truncated, corrupt, or invalid bytes.
 pub fn decode_tdbin<T: TdBin>(context: &'static str, bytes: &[u8]) -> Result<T, ProtocolError> {
-    T::from_bytes(bytes).map_err(|err| ProtocolError::MalformedTdbin {
-        context,
-        detail: err.to_string(),
-    })
+    T::from_bytes(bytes).map_err(|err| malformed_tdbin(context, err))
 }
 
 /// Validate a generator reply, refusing version mismatches and explicit refusals

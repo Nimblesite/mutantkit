@@ -20,33 +20,34 @@ checkModelVersion(peer, actual) =
         true => Success(value = 0)
         false => Error(message = VersionMismatch(peer = peer, expected = expected, actual = actual))
 
+peerRefusedErr(role, reason) =
+    Error(message = PeerRefused(role = role, reason = reason))
+
 validateGeneratorReply reply =
     match reply
-        GeneratorDescribed _0 => checkModelVersion(_0.name, _0.modelVersion)
-        GeneratorRefused _0 => Error(message = PeerRefused(role = "generator", reason = _0))
-        Generated _0 => Success(value = 0)
-        Woven _0 => Success(value = 0)
+        GeneratorDescribed info => checkModelVersion(info.name, info.modelVersion)
+        GeneratorRefused reason => peerRefusedErr("generator", reason)
+        Generated _ => Success(value = 0)
+        Woven _ => Success(value = 0)
 
 validateRunnerReply reply =
     match reply
-        RunnerDescribed _0 => checkModelVersion(_0.name, _0.modelVersion)
-        RunnerRefused _0 => Error(message = PeerRefused(role = "runner", reason = _0))
-        BaselineDone _0 => Success(value = 0)
-        BaselineRed _0 => Success(value = 0)
-        RunDone _0 => Success(value = 0)
+        RunnerDescribed info => checkModelVersion(info.name, info.modelVersion)
+        RunnerRefused reason => peerRefusedErr("runner", reason)
+        BaselineDone _ => Success(value = 0)
+        BaselineRed _ => Success(value = 0)
+        RunDone _ => Success(value = 0)
+
+decodeReplyChecked(context, text, decodeFn, validateFn) =
+    match decodeFn text
+        Error message => Error(message = MalformedMessage(context = context, detail = message))
+        Success reply =>
+            match validateFn reply
+                Success _ => Success(value = reply)
+                Error err => Error(message = err)
 
 decodeGeneratorReplyChecked text =
-    match decodeGeneratorReply text
-        Error message => Error(message = MalformedMessage(context = "GeneratorReply", detail = message))
-        Success reply =>
-            match validateGeneratorReply reply
-                Success _ => Success(value = reply)
-                Error err => Error(message = err)
+    decodeReplyChecked("GeneratorReply", text, decodeGeneratorReply, validateGeneratorReply)
 
 decodeRunnerReplyChecked text =
-    match decodeRunnerReply text
-        Error message => Error(message = MalformedMessage(context = "RunnerReply", detail = message))
-        Success reply =>
-            match validateRunnerReply reply
-                Success _ => Success(value = reply)
-                Error err => Error(message = err)
+    decodeReplyChecked("RunnerReply", text, decodeRunnerReply, validateRunnerReply)

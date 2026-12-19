@@ -172,12 +172,10 @@ const generateAll = async () => {
   const decls = tdModel.decls;
   const rustCode = `${HEADER}\n#![allow(clippy::all, clippy::pedantic, clippy::nursery, dead_code)]\n\n${rustOut.value.trimEnd()}\n`;
   const ospreyTypes = `${HEADER}\n${ospreyTypesOut.value.trimEnd()}\n`;
-  const ospreyEncode = `${HEADER}\n\n${decls
-    .map((d) => (d.kind === "record" ? emitRecordEncoder(d) : emitUnionEncoder(d)))
-    .join("\n\n")}\n`;
-  const ospreyDecode = `${HEADER}\n\n${decls
-    .map((d) => (d.kind === "record" ? emitRecordDecoder(d) : emitUnionDecoder(d)))
-    .join("\n\n")}\n`;
+  const renderCodec = (recordFn, unionFn) =>
+    `${HEADER}\n\n${decls.map((d) => (d.kind === "record" ? recordFn(d) : unionFn(d))).join("\n\n")}\n`;
+  const ospreyEncode = renderCodec(emitRecordEncoder, emitUnionEncoder);
+  const ospreyDecode = renderCodec(emitRecordDecoder, emitUnionDecoder);
 
   return [
     ["src/toolchain/crates/mutantkit-model/src/generated.rs", rustCode],

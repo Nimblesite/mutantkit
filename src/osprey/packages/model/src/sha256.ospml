@@ -127,16 +127,14 @@ shaRound(st, w, ks, i) =
             next = [shaAdd2(t1, t2), a, b, c, shaAdd2(d, t1), e, f, g]
             shaRound(next, w, ks, wrapAdd i 1)
 
-shaMergeState(h, r) = [
-    shaAdd2(shaAt(h, 0), shaAt(r, 0)),
-    shaAdd2(shaAt(h, 1), shaAt(r, 1)),
-    shaAdd2(shaAt(h, 2), shaAt(r, 2)),
-    shaAdd2(shaAt(h, 3), shaAt(r, 3)),
-    shaAdd2(shaAt(h, 4), shaAt(r, 4)),
-    shaAdd2(shaAt(h, 5), shaAt(r, 5)),
-    shaAdd2(shaAt(h, 6), shaAt(r, 6)),
-    shaAdd2(shaAt(h, 7), shaAt(r, 7))
-]
+shaMergeAcc(h, r, i, acc) =
+    match i >= 8
+        true => acc
+        false =>
+            merged = shaAdd2(shaAt(h, i), shaAt(r, i))
+            shaMergeAcc(h, r, wrapAdd i 1, listAppend acc merged)
+
+shaMergeState(h, r) = shaMergeAcc(h, r, 0, [])
 
 shaBlocks(bytes, off, total, st, ks) =
     match off >= total
