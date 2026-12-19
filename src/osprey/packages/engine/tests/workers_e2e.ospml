@@ -1,0 +1,118 @@
+// End-to-end tests for `--jobs N` parallel workers on fibers [EXEC-WORKERS] [EXEC-WORKSPACE] [REPORT-EVENTS]
+// [RUNNER-COMMAND-EXEC] [SAFETY-CLEANUP] [SCORE-HONEST].
+
+// Ordered `id:status` pairs of every MutantFinished event in a run folder's events file.
+eventSignature folder =
+    mapList (finishedOf (readEvents folder ?: [])) (\r => "${r.mutant.id}:${statusKey r.status}")
+
+// Run `mutantkit run` with `fast ()`, `extra` flags, and `cmd`.
+runJobs(project, out, mutants, skipped, extra, cmd) =
+    runWith(project, out, mutants, skipped, listConcat (listConcat (fast ()) extra) cmd)
+
+// Records the worker folder name per tag and sleeps so M0 finishes long after M1..M3 (or all sleep 0.35s if $2=all).
+parallelScript () = "who=$(basename \"$PWD\")\nfor tag in M0 M1 M2 M3; do\n  if grep -q \"$tag\" calc.src; then\n    printf '%s' \"$who\" > \"$1/$tag\"\n    [ \"$2\" = \"all\" ] && sleep 0.35\n  fi\ndone\nif [ \"$2\" = \"ooo\" ]; then\n  grep -q M0 calc.src && sleep 0.45\n  grep -qE 'M1|M2|M3' calc.src && sleep 0.05\nfi\ngrep -q 'a + b' calc.src\n"
+
+// Crash (SIGKILL self -> mutantkit-exec Died -> RuntimeError) in worker-0 on mutated code, or always when $2=all.
+crashScript () = "who=$(basename \"$PWD\")\nif ! grep -q 'limit = 10' calc.src; then\n  if [ \"$2\" = \"all\" ] || [ \"$who\" = \"worker-0\" ]; then\n    printf '%s\\n' \"$who\" >> \"$1\"\n    kill -9 $$\n  fi\nfi\ngrep -q 'a + b' calc.src\n"
+
+// Crash only on CRASH so a healthy mutant in between resets the consecutive crash streak.
+interleavedCrashScript () = "grep -q CRASH calc.src && kill -9 $$\ngrep -q 'a + b' calc.src\n"
+
+workerProject () =
+    project = shellProject ()
+    writeFiles(project, [["par.sh", parallelScript ()], ["crash.sh", crashScript ()], ["interleaved.sh", interleavedCrashScript ()]])
+    project
+
+taggedMutants () =
+    mapList ["0", "1", "2", "3"] (\i => calcEdit("m${i}", 22, 24, "10", "M${i}"))
+
+sixMutants () =
+    mapList ["0", "1", "2", "3", "4", "5"] (\i => calcEdit("c${i}", 22, 24, "10", "2${i}"))
+
+// Same mutants under --jobs 1, --jobs 4, --jobs 10 and default --jobs produce identical ordered events and reports;
+// 4 sleeping mutants run concurrently across 4 workspaces; 0 runnable mutants finish cleanly under --jobs 4.
+testRunParallelWorkers () =
+    project = workerProject ()
+    base = wsBase ()
+    skip = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
+    cmd = ["--build", "sh", "build.sh", "--test", "sh", "-c", "grep -q HANG calc.src && sleep 30; grep -q 'a + b' calc.src && grep -q 'é + c' \"data é.src\""]
+    r1 = runJobs(project, "j1", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], cmd)
+    expect r1.code 0
+    sig1 = eventSignature "${base}/j1"
+    forEachList [["j4", "--jobs", "4"], ["j10", "--jobs", "10"], ["jdef"]] (\cfg => checkSameRun(project, base, skip, cmd, cfg, r1.text, sig1))
+    checkOutOfOrderAndSpeedup(project, base)
+    checkZeroRunnable(project, base, skip)
+    expect [textOf "${project}/calc.src", textOf "${project}/data é.src"] [calcText (), dataText ()]
+    cleanBase ()
+
+checkSameRun(project, base, skip, cmd, cfg, wantText, wantSig) =
+    name = listGet cfg 0 ?: ""
+    flags = listConcat (listDrop cfg 1) ["--threshold", "50"]
+    out = runJobs(project, name, mainMutants (), [skip], flags, cmd)
+    expect (outcomeText out) "0|${wantText}"
+    expect (eventSignature "${base}/${name}") wantSig
+    noWorkspace "${base}/${name}"
+
+checkOutOfOrderAndSpeedup(project, base) =
+    marks = freshDir "${base}/marks"
+    ooo = runJobs(project, "ooo", taggedMutants (), [], ["--jobs", "4"], thenTest ["sh", "par.sh", marks, "ooo"])
+    expect ooo.code 0
+    expect (eventSignature "${base}/ooo") ["m0:survived", "m1:survived", "m2:survived", "m3:survived"]
+    noWorkspace "${base}/ooo"
+    marks2 = freshDir "${base}/marks2"
+    t0 = monotonicMillis ()
+    fast4 = runJobs(project, "speed", taggedMutants (), [], ["--jobs", "4"], thenTest ["sh", "par.sh", marks2, "all"])
+    expect [fast4.code == 0, wrapSub (monotonicMillis ()) t0 < 1200] [true, true]
+    expect (listSort (mapList ["M0", "M1", "M2", "M3"] (\t => textOf "${marks2}/${t}"))) ["worker-0", "worker-1", "worker-2", "worker-3"]
+    noWorkspace "${base}/speed"
+
+checkZeroRunnable(project, base, skip) =
+    zero = runJobs(project, "zero", [], [skip], ["--jobs", "4"], thenTest ["true"])
+    expect zero.code 0
+    expect (eventSignature "${base}/zero") ["i:ignored"]
+    hasEvent("${base}/zero", "\"RunFinished\"")
+    noWorkspace "${base}/zero"
+
+runCrash(project, base, name, mode, needle) =
+    log = "${base}/${name}-crashes.log"
+    out = runJobs(project, name, sixMutants (), [], ["--jobs", "2"], thenTest ["sh", "crash.sh", log, mode])
+    failsWith(out, needle)
+    textOf log
+
+// A worker whose runner crashes twice running is retired and its mutant is RuntimeError; healthy workers finish the
+// rest; a healthy run resets the streak; if all workers retire, the run stops cleanly without deadlocking [EXEC-WORKERS].
+testRunWorkerRetirement () =
+    project = workerProject ()
+    base = wsBase ()
+    oneLog = runCrash(project, base, "retire1", "one", "RUN FAILED: 2 of 6 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    finished = finishedOf (readEvents "${base}/retire1" ?: [])
+    expect [count(oneLog, "worker-0"), countKey(finished, "runtimeError"), countKey(finished, "survived")] [2, 2, 4]
+    expect (mapList finished (\r => r.mutant.id)) ["c0", "c1", "c2", "c3", "c4", "c5"]
+    noWorkspace "${base}/retire1"
+    checkStreakReset(project, base)
+    allLog = runCrash(project, base, "retire-all", "all", "all workers retired after repeated runner crashes [EXEC-WORKERS]")
+    expect [count(allLog, "worker-0"), count(allLog, "worker-1")] [2, 2]
+    expectIncomplete("${base}/retire-all", "4 of 6")
+    cleanBase ()
+
+checkStreakReset(project, base) =
+    mix = [calcEdit("r0", 22, 24, "10", "CRASH"), killer (), calcEdit("r2", 22, 24, "10", "CRASH"), calcEdit("r3", 10, 11, "+", "*")]
+    out = runJobs(project, "streak", mix, [], ["--jobs", "1"], thenTest ["sh", "interleaved.sh"])
+    failsWith(out, "RUN FAILED: 2 of 4 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    expect (eventSignature "${base}/streak") ["r0:runtimeError", "k:killed", "r2:runtimeError", "r3:killed"]
+    hasEvent("${base}/streak", "\"RunFinished\"")
+
+// Concurrent workspace restore failure drains all in-flight workers, keeps the first error, cleans up every workspace
+// and leaves events incomplete [EXEC-WORKSPACE] [SAFETY-CLEANUP] [SCORE-HONEST].
+testRunParallelRestoreFailure () =
+    project = shellProject ()
+    base = wsBase ()
+    lock1 = calcEdit("l0", 14, 19, "limit", "LOCK")
+    lock2 = calcEdit("l1", 14, 19, "limit", "LOCK")
+    one = runJobs(project, "plock1", [lock1, killer (), calcEdit("k2", 10, 11, "+", "*")], [], ["--jobs", "2"], testOnly ())
+    failsWith(one, "could not restore ${base}/plock1/workspace/worker-0/calc.src, so the workspace no longer matches the project")
+    expectIncomplete("${base}/plock1", "0 of 3")
+    both = runJobs(project, "plock2", [lock1, lock2, killer ()], [], ["--jobs", "2"], testOnly ())
+    failsWith(both, "could not restore ${base}/plock2/workspace/worker-")
+    expectIncomplete("${base}/plock2", "0 of 3")
+    finishCalcTest project

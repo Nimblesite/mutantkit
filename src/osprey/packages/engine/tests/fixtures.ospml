@@ -128,3 +128,23 @@ expectOneKilled out =
 
 // A build that always passes, then the test command `argv`: for runs whose mutants never break the build.
 thenTest argv = listConcat ["--build", "true", "--test"] argv
+
+// Every file pair `[name, content]` written into `dir`.
+writeFiles(dir, files) =
+    forEachList files (\f => succeeds (writeFile("${dir}/${listGet f 0 ?: ""}", listGet f 1 ?: "")))
+
+// The run's scratch workspace folder is gone [SAFETY-CLEANUP].
+noWorkspace folder = expect (isError (listDir "${folder}/workspace")) true
+
+// An unfinished run folder rebuilds as incomplete and leaves no workspace behind [SCORE-HONEST] [SAFETY-CLEANUP].
+expectIncomplete(folder, what) =
+    expect (endsWith((cliMain ["report", folder]).text, incomplete what)) true
+    noWorkspace folder
+
+// The run folder's events file contains `needle`.
+hasEvent(folder, needle) = expect (has(textOf "${folder}/${eventsFileName ()}", needle)) true
+
+// Create `path` and return it.
+freshDir path =
+    succeeds (makeDir path)
+    path

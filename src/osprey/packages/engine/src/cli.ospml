@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit run <project-root> <generator-reply.json> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>]"
+usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit run <project-root> <generator-reply.json> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 

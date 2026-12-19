@@ -11,6 +11,7 @@ type RunArgs =
     suffixes : List<string>
     commands : Commands
     helper : string
+    jobs : int
     threshold : Option<float>
     rule : DeadlineRule
     baselineMillis : int
@@ -25,6 +26,18 @@ defaultHelper () = env "MUTANTKIT_EXEC" ?: "mutantkit-exec"
 maxMillis () = 86400000
 
 maxFactorPercent () = 100000
+
+maxJobs () = 1024
+
+// Half the host's cores, at least 1 [EXEC-WORKERS]. Osprey has no CPU-count builtin yet, so NUMBER_OF_PROCESSORS
+// (Windows) or POSIX `getconf _NPROCESSORS_ONLN` answers, falling back to 1.
+halfCores n = atLeastOne (intDiv n 2)
+
+hostCores () =
+    raw = env "NUMBER_OF_PROCESSORS" ?: (toolOutput("getconf", ["_NPROCESSORS_ONLN"]) ?: "")
+    parseInt raw ?: 1
+
+defaultJobs () = halfCores (hostCores ())
 
 // A whole number from `least` to `most`: `1.5` is not one.
 wholeWithin(text, least, most) =
@@ -41,6 +54,7 @@ isPercent text =
 optionFits(flag, value) =
     match flag
         "--exec" => true
+        "--jobs" => wholeWithin(value, 1, maxJobs ())
         "--threshold" => isPercent value
         "--baseline-deadline" => wholeWithin(value, 1, maxMillis ())
         "--deadline-slack" => wholeWithin(value, 0, maxMillis ())
@@ -65,6 +79,11 @@ helperOf options =
     match optionValue(options, "--exec")
         Some h => h
         _ => defaultHelper ()
+
+jobsOf options =
+    match optionValue(options, "--jobs")
+        Some text => parseInt text ?: 1
+        _ => defaultJobs ()
 
 thresholdOf options =
     match optionValue(options, "--threshold")
@@ -111,7 +130,7 @@ commandsWith(rest, options) =
 runArgsOf(fixed, parsed) =
     o = parsed.options
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", (defaultDeadlineRule ()).factorPercent), slackMillis = intOption(o, "--deadline-slack", (defaultDeadlineRule ()).slackMillis))
-    RunArgs(root = listGet fixed 0 ?: "", reply = listGet fixed 1 ?: "", out = listGet fixed 2 ?: "", language = listGet fixed 3 ?: "", suffixes = split(listGet fixed 4 ?: "", ",") ?: [], commands = parsed.commands, helper = helperOf o, threshold = thresholdOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
+    RunArgs(root = listGet fixed 0 ?: "", reply = listGet fixed 1 ?: "", out = listGet fixed 2 ?: "", language = listGet fixed 3 ?: "", suffixes = split(listGet fixed 4 ?: "", ",") ?: [], commands = parsed.commands, helper = helperOf o, jobs = jobsOf o, threshold = thresholdOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
 
 // `run`'s five fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =

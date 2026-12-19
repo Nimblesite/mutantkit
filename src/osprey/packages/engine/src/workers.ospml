@@ -1,0 +1,191 @@
+// Parallel mutant execution across `--jobs N` Osprey fibers [EXEC-WORKERS] [EXEC-WORKSPACE] [REPORT-EVENTS].
+// Each worker owns one workspace copy (`worker-0 .. worker-(N-1)`), runs one mutant at a time, restores its copy
+// after every run, and retires after two consecutive runner crashes. The coordinator dispatches jobs over per-worker
+// channels, buffers out-of-order replies and flushes `MutantFinished` events in exact mutant index order.
+
+type IndexedMutant =
+    index : int
+    mutant : Mutant
+
+type WorkerCmd =
+    RunJob
+        _0 : IndexedMutant
+    Shutdown
+
+type DoneInfo =
+    inCh : Channel<WorkerCmd>
+    index : int
+    result : MutantResult
+    retired : bool
+
+type WorkerReply =
+    WorkerDone
+        _0 : DoneInfo
+    WorkerFailed
+        _0 : string
+
+type WorkerSlot =
+    workspace : Workspace
+    inCh : Channel<WorkerCmd>
+
+type JobOutcome =
+    result : MutantResult
+    ran : bool
+    crashed : bool
+
+type FlushState =
+    ctx : RunContext
+    pending : Map<string, MutantResult>
+    nextIndex : int
+    results : List<MutantResult>
+
+type CoordState =
+    remaining : List<IndexedMutant>
+    inFlight : int
+    flush : FlushState
+    fatal : string
+
+type Dispatch =
+    remaining : List<IndexedMutant>
+    sent : bool
+
+maxWorkerBudgetMillis () = 604800000
+
+workerBudget(deadlines, count) =
+    perMutant = satAdd (satAdd (listGet deadlines 0 ?: 1) (listGet deadlines 1 ?: 1)) 5000
+    min (satAdd (satMul count perMutant) 10000) (maxWorkerBudgetMillis ())
+
+isRunnerCrash status =
+    match status
+        RuntimeError _ => true
+        _ => false
+
+// A runner crash increments the streak; any other verdict resets it; an unapplied edit leaves it unchanged.
+nextCrashCount(crashes, out) =
+    match out.ran
+        false => crashes
+        true =>
+            match out.crashed
+                true => wrapAdd crashes 1
+                false => 0
+
+// Write the mutant into this worker's copy, run the commands with unique per-worker status files, put the original
+// back [EXEC-WORKSPACE] [RUNNER-COMMAND-EXEC].
+judgeInWorkspace(ctx, ws, job) =
+    start = monotonicMillis ()
+    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-w${ws.worker}-${job.index}")
+    match editIn(ws, job.mutant)
+        Error why => Success(value = JobOutcome(result = resultSince(job.mutant, unappliedStatus why, start), ran = false, crashed = false))
+        Success e =>
+            use status <- andThen (withEdit(ws, e, \w => (runCommands(exec, ctx.commands, ctx.deadlines, w.root)).verdict))
+            Success(value = JobOutcome(result = resultSince(job.mutant, status, start), ran = true, crashed = isRunnerCrash status))
+
+workerLoop(ctx, ws, inCh, doneCh, crashes) =
+    match recv inCh
+        Shutdown => 0
+        RunJob job =>
+            match judgeInWorkspace(ctx, ws, job)
+                Error why =>
+                    send doneCh (WorkerFailed(_0 = why))
+                    0
+                Success out =>
+                    next = nextCrashCount(crashes, out)
+                    retired = next >= 2
+                    send doneCh (WorkerDone(_0 = DoneInfo(inCh = inCh, index = job.index, result = out.result, retired = retired)))
+                    match retired
+                        true => 0
+                        false => workerLoop(ctx, ws, inCh, doneCh, next)
+
+// Flush every contiguous ready mutant result starting at `f.nextIndex` into `events.jsonl` [REPORT-EVENTS].
+flushReady f =
+    key = "${f.nextIndex}"
+    match mapGet(f.pending, key)
+        Error _ => Success(value = f)
+        Success r =>
+            use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = r)))
+            flushReady (FlushState(ctx = nextCtx, pending = mapRemove(f.pending, key), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results r))
+
+firstError(current, incoming) =
+    match current == ""
+        true => incoming
+        false => current
+
+// Send the next job to `inCh`, or `Shutdown` when none remain or a fatal restore error stopped the run.
+dispatchOne(inCh, remaining, fatal) =
+    match fatal == ""
+        false =>
+            send inCh Shutdown
+            Dispatch(remaining = remaining, sent = false)
+        true =>
+            match remaining
+                [] =>
+                    send inCh Shutdown
+                    Dispatch(remaining = [], sent = false)
+                [head, ...tail] =>
+                    send inCh (RunJob(_0 = head))
+                    Dispatch(remaining = tail, sent = true)
+
+handleDone(doneCh, st, d) =
+    added = FlushState(ctx = st.flush.ctx, pending = mapSet(st.flush.pending, "${d.index}", d.result), nextIndex = st.flush.nextIndex, results = st.flush.results)
+    use flushed <- andThen (flushReady added)
+    match d.retired
+        true => coordLoop(doneCh, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, flush = flushed, fatal = st.fatal))
+        false =>
+            step = dispatchOne(d.inCh, st.remaining, st.fatal)
+            nextFlight = match step.sent
+                true => st.inFlight
+                false => wrapSub st.inFlight 1
+            coordLoop(doneCh, CoordState(remaining = step.remaining, inFlight = nextFlight, flush = flushed, fatal = st.fatal))
+
+coordLoop(doneCh, st) =
+    match st.inFlight <= 0
+        true => Success(value = st)
+        false =>
+            match recv doneCh
+                WorkerFailed why => coordLoop(doneCh, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, flush = st.flush, fatal = firstError(st.fatal, why)))
+                WorkerDone d => handleDone(doneCh, st, d)
+
+// Worker 0 reuses the warm baseline workspace; workers 1..N-1 get their own copies [EXEC-WORKSPACE].
+makeExtraSlots(root, scratch, next, total, acc) =
+    match next >= total
+        true => Success(value = acc)
+        false =>
+            use ws <- andThen (makeWorkspace(root, scratch, next, []))
+            use ch <- andThen (Channel 1)
+            makeExtraSlots(root, scratch, wrapAdd next 1, total, listAppend acc (WorkerSlot(workspace = ws, inCh = ch)))
+
+makeWorkerSlots(root, scratch, ws0, count) =
+    use ch0 <- andThen (Channel 1)
+    makeExtraSlots(root, scratch, 1, count, [WorkerSlot(workspace = ws0, inCh = ch0)])
+
+// Seed each worker slot with its initial mutant in order (worker 0 gets mutant 0).
+seedSlots(slots, jobs, inFlight, flush) =
+    match slots
+        [] => CoordState(remaining = jobs, inFlight = inFlight, flush = flush, fatal = "")
+        [slot, ...more] =>
+            step = dispatchOne(slot.inCh, jobs, "")
+            seedSlots(more, step.remaining, wrapAdd inFlight 1, flush)
+
+indexMutants mutants =
+    foldList mutants [] (\(acc, m) => listAppend acc (IndexedMutant(index = listLength acc, mutant = m)))
+
+finishPool st =
+    match st.fatal == ""
+        false => Error(message = st.fatal)
+        true =>
+            match listLength st.remaining > 0
+                true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
+                false => Success(value = Progress(ctx = st.flush.ctx, results = st.flush.results))
+
+// Run every mutant across `min(jobs, len(mutants))` worker fibers and return their results in exact index order.
+runWorkerPool(root, jobs, ctx, skipped, mutants) =
+    count = min jobs (listLength mutants)
+    use slots <- andThen (makeWorkerSlots(root, ctx.exec.scratch, ctx.workspace, count))
+    use doneCh <- andThen (Channel count)
+    budget = workerBudget(ctx.deadlines, listLength mutants)
+    fibers = mapList slots (\s => spawn(deadline: budget) workerLoop(ctx, s.workspace, s.inCh, doneCh, 0))
+    initial = seedSlots(slots, indexMutants mutants, 0, FlushState(ctx = ctx, pending = Map (), nextIndex = 0, results = skipped))
+    result = coordLoop(doneCh, initial)
+    _ = mapList fibers (\f => await f ?: 0)
+    use done <- andThen result
+    finishPool done
