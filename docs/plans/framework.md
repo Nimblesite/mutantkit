@@ -18,7 +18,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 - [x] `make _lint` fails when the model or the engine names a language or a test tool outside a comment (`scripts/check-neutral.py`, with failing cases); those live only in generators, runners and presets ([GOALS-SCOPE], [ARCH-ROLES])
 - [ ] `make _models` generates Osprey types (`src/osprey/packages/model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale. Every type is covered: spans, operators and their classes, mutants, skips, tests, baselines, statuses and results ([MODEL-SPAN], [MODEL-OPERATOR-CLASS], [MODEL-OPERATOR], [MODEL-MUTANT], [MODEL-SKIP], [MODEL-TEST], [MODEL-BASELINE], [MODEL-STATUS], [MODEL-RESULT]). The Osprey half calls typediagram-core's `generateOspreyModule` until the CLI offers it ([typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96))
-- [ ] Mutant ids ([MODEL-MUTANT-ID]) in Osprey and Rust, with one shared table of inputs and expected ids that both must reproduce
+- [ ] Mutant ids ([MODEL-MUTANT-ID]) in Osprey and Rust, with one shared table of inputs and expected ids that both must reproduce. The Osprey half needs SHA-256 ([osprey#771](https://github.com/Nimblesite/osprey/issues/771))
 - [ ] JSON and tdbin round-trip tests for every message, each language reading what the other wrote ([PROTOCOL-MESSAGES]); a peer on another protocol version and a malformed or failed reply are refused with a named error, never a verdict ([PROTOCOL-VERSION], [PROTOCOL-FAILURE])
 
 ## Phase 2: a walking skeleton, slow and correct

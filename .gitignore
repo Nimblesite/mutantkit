@@ -8,7 +8,7 @@
 .env.*
 
 # Everything the build, the tests and the compiler write
-/target/
+target/
 __pycache__/
 .osprey/
 build/
