@@ -253,6 +253,26 @@ theorem kill_and_survival_stand :
 theorem alone_deadline_never_shorter (first again : Nat) : first ≤ aloneDeadline first again := by
   unfold aloneDeadline; omega
 
+/-- `nextCrashCount` in `workers.ospml`: a runner crash increments the retirement streak only when judged alone
+(`beside = false`) and the edit ran; concurrent crashes never retire a worker before alone judging [EXEC-WORKERS]
+[EXEC-LOAD]. -/
+def nextCrashCount (beside ran crashed : Bool) (crashes : Nat) : Nat :=
+  if beside || !ran then crashes
+  else if crashed then crashes + 1
+  else 0
+
+/-- No concurrent `RuntimeError` ever advances a worker's crash streak or retires a worker [EXEC-LOAD] [EXEC-WORKERS]. -/
+theorem concurrent_crash_never_retires (ran crashed : Bool) (crashes : Nat) (h : crashes < 2) :
+    nextCrashCount true ran crashed crashes < 2 := by
+  simp [nextCrashCount, h]
+
+/-- Two consecutive alone runner crashes retire the worker, while any healthy alone verdict resets the streak
+[EXEC-WORKERS]. -/
+theorem alone_crashes_retire_and_healthy_resets (crashes : Nat) :
+    nextCrashCount false true true (nextCrashCount false true true 0) = 2 ∧
+      nextCrashCount false true false crashes = 0 := by
+  simp [nextCrashCount]
+
 /-- `provePool` in `alone.ospml`: halve the worker count while more than one copy fails side by side, down to 1. -/
 def proveCount (safe : Nat → Bool) (n : Nat) : Nat :=
   if h : n ≤ 1 then 1

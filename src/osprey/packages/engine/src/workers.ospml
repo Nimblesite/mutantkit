@@ -59,11 +59,12 @@ isRunnerCrash status =
         RuntimeError _ => true
         _ => false
 
-// A runner crash increments the streak; any other verdict resets it; an unapplied edit leaves it unchanged.
-nextCrashCount(crashes, out) =
-    match out.ran
-        false => crashes
-        true =>
+// A runner crash counts toward retiring a worker only when judged alone (not beside other mutants, where load can
+// kill a process); any other verdict resets the streak; an unapplied edit leaves it unchanged [EXEC-WORKERS] [EXEC-LOAD].
+nextCrashCount(beside, crashes, out) =
+    match beside || !out.ran
+        true => crashes
+        false =>
             match out.crashed
                 true => wrapAdd crashes 1
                 false => 0
@@ -79,20 +80,20 @@ judgeInWorkspace(ctx, ws, who, job) =
             use status <- andThen (withEdit(ws, ctx.files, e, \w => (runCommands(exec, ctx.commands, ctx.deadlines, w.root)).verdict))
             Success(value = JobOutcome(result = resultSince(job.mutant, status, start), ran = true, crashed = isRunnerCrash status))
 
-doneReply(ws, job, crashes, out) =
-    next = nextCrashCount(crashes, out)
+doneReply(beside, ws, job, crashes, out) =
+    next = nextCrashCount(beside, crashes, out)
     WorkerDone(_0 = DoneInfo(workspace = ws, crashes = next, index = job.index, result = out.result, retired = next >= 2))
 
 // Run one mutant inside a bounded fiber and always post a reply to `doneCh`, so a cancelled or budget-exceeded
 // worker never leaves `coordLoop` waiting forever [EXEC-WORKERS].
-runOneJob(ctx, ws, doneCh, job, budget, crashes) =
+runOneJob(ctx, beside, ws, doneCh, job, budget, crashes) =
     inner = spawn(deadline: budget) judgeInWorkspace(ctx, ws, "w${ws.worker}", job)
     reply = match await inner
         Error _ => WorkerFailed(_0 = "worker ${ws.worker} stopped without replying (exceeded ${budget} ms budget) on `${job.mutant.id}` [EXEC-WORKERS]")
         Success res =>
             match res
                 Error why => WorkerFailed(_0 = why)
-                Success out => doneReply(ws, job, crashes, out)
+                Success out => doneReply(beside, ws, job, crashes, out)
     send doneCh reply
     0
 
@@ -128,7 +129,7 @@ dispatchNext(ctx, ws, doneCh, budget, crashes, st) =
             match st.remaining
                 [] => st
                 [head, ...tail] =>
-                    f = spawn(deadline: satAdd budget 60000) runOneJob(ctx, ws, doneCh, head, budget, crashes)
+                    f = spawn(deadline: satAdd budget 60000) runOneJob(ctx, st.flush.beside, ws, doneCh, head, budget, crashes)
                     CoordState(remaining = tail, inFlight = wrapAdd st.inFlight 1, fibers = listAppend st.fibers f, flush = st.flush, fatal = st.fatal)
 
 // Flush newly ready results while healthy; a write failure turns fatal without abandoning in-flight workers
