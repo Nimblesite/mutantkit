@@ -140,9 +140,10 @@ countSurvivor(ops, n, r) =
 
 survivorCount(ops, results) = foldList results 0 (\(n, r) => countSurvivor(ops, n, r))
 
+// One decimal, rounded down, so a score is never shown higher than it is.
 percentText p =
     match p
-        Some v => "${v}%"
+        Some v => "${floor (v * 10.0) / 10.0}%"
         _ => "n/a"
 
 countsLine s =

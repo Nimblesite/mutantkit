@@ -94,8 +94,7 @@ testTerminalReport () =
     expect out.code 0
     expect (listLength lines) 9
     expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
-    expect (startsWith(listGet lines 8 ?: "", "Mutation score 16.66666666666666")) true
-    expect (endsWith(listGet lines 8 ?: "", "% (covered 25.0%)")) true
+    expect (listGet lines 8 ?: "") "Mutation score 16.6% (covered 25.0%)"
     cleanBase ()
 
 // A mutant at `line` of `file`, `+` becomes `repl`, with `status`.
@@ -152,7 +151,7 @@ testScoreAndExit () =
     re = RuntimeError(_0 = "y")
     ig = Ignored(_0 = OutOfScope)
     t50 = ["--threshold", "50"]
-    cases = [ScoreCase(statuses = [k, k, k, t, s, s, nc, nc, ce, ig, ig], extra = [], code = 0, score = "Mutation score 50.0% (covered 66.66666666666667%)"), ScoreCase(statuses = [], extra = [], code = 0, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [ce, ig], extra = t50, code = 1, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [nc, nc], extra = [], code = 0, score = "Mutation score 0.0% (covered n/a)"), ScoreCase(statuses = [k, t], extra = ["--threshold", "100"], code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [k, s], extra = t50, code = 0, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = [k, s], extra = ["--threshold", "50.1"], code = 1, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = listConcat [re] (repeat(99, k)), extra = t50, code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = listConcat [re, re] (repeat(99, k)), extra = [], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [re, k], extra = t50, code = 2, score = "Mutation score 100.0% (covered 100.0%)")]
+    cases = [ScoreCase(statuses = [k, k, k, t, s, s, nc, nc, ce, ig, ig], extra = [], code = 0, score = "Mutation score 50.0% (covered 66.6%)"), ScoreCase(statuses = [], extra = [], code = 0, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [ce, ig], extra = t50, code = 1, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [nc, nc], extra = [], code = 0, score = "Mutation score 0.0% (covered n/a)"), ScoreCase(statuses = [k, t], extra = ["--threshold", "100"], code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [k, s], extra = t50, code = 0, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = [k, s], extra = ["--threshold", "50.1"], code = 1, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = listConcat [re] (repeat(99, k)), extra = t50, code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = listConcat [re, re] (repeat(99, k)), extra = [], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [re, k], extra = t50, code = 2, score = "Mutation score 100.0% (covered 100.0%)")]
     forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] (\n => checkScore(n, listGet cases n ?: ScoreCase(statuses = [], extra = [], code = -1, score = "")))
     expect (outcomeText (reportOf("badthreshold", [], ["--threshold", "lots"]))) "2|${usageText ()}"
     cleanBase ()
