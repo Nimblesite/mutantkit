@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use mutantkit_model::{
     GenerateJob, Generation, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, MutantIdInput,
-    SkipReason, Skipped, SourceFile, Span, Twin, mutant_id,
+    SkipReason, Skipped, SourceFile, Span, Twin, collapse_whitespace, mutant_id,
 };
 use sha2::{Digest, Sha256};
 use streaming_iterator::StreamingIterator;
@@ -376,11 +376,12 @@ fn emit_file_mutants(
         let (start_line, start_col) = byte_to_line_col(source, cand.start);
         let (end_line, end_col) = byte_to_line_col(source, cand.end);
         let decl = enclosing_text(source, &ranges.enclosing, cand.start, cand.end);
+        let collapsed_decl = collapse_whitespace(decl);
         let occ_key = (
             cand.operator_id.clone(),
             cand.original.clone(),
             cand.replacement.clone(),
-            decl.to_owned(),
+            collapsed_decl,
         );
         let occurrence = *occ_counts.entry(occ_key).and_modify(|n| *n += 1).or_insert(0);
         let id = mutant_id(&MutantIdInput {

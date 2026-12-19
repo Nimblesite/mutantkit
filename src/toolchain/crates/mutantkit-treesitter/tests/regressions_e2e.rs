@@ -2,6 +2,7 @@
 //! `[MODEL-MUTANT-ID]`, `[OPERATOR-DEFAULT-SET]`, `[CONFORM-SUITE]`, `[PROTOCOL-FRAMING]`,
 //! `[SAFETY-INPUT]`, `[FILTER-SUPPRESS]`).
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
@@ -127,4 +128,29 @@ def still_dead(a, b):
             && s.mutant.replacement == "+"
             && matches!(s.reason, SkipReason::Equivalent(_))
     }));
+}
+
+/// Issue #18: distinct declarations whose whitespace-collapsed text matches must receive
+/// distinct occurrence numbers and unique mutant IDs (`[MODEL-MUTANT-ID]`).
+#[test]
+fn issue_18_unique_ids_when_enclosing_whitespace_differs() {
+    let nested = "\
+class A:
+    def f(self, x):
+        return x + 1
+
+class B:
+    class Inner:
+        def f(self, x):
+            return x + 1
+";
+    let g1 = expect_generated(gen_python("i18-nested", nested, &["core/arithmetic.swap"]));
+    assert_eq!(g1.mutants.len(), 2);
+    assert_ne!(g1.mutants[0].id, g1.mutants[1].id);
+
+    let top = "x = 1 + 2\nx = 1 +  2\nx = 1 +\t2\n";
+    let g2 = expect_generated(gen_python("i18-top", top, &["core/arithmetic.swap"]));
+    assert_eq!(g2.mutants.len(), 3);
+    let ids: HashSet<&str> = g2.mutants.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids.len(), 3, "mutants differing only in whitespace must get distinct IDs");
 }
