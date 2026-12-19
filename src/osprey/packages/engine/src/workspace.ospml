@@ -1,0 +1,71 @@
+// Workspaces [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED]. Each worker owns one copy of the project under the scratch
+// folder. The project is only ever read: the copy is the only tree a mutant is written to, and the original bytes
+// go back after every run, so the copy's build caches stay warm from one mutant to the next.
+
+// Version-control folders are never copied; the run folder is passed in beside them.
+neverCopied () = [".git", ".hg", ".svn", ".jj"]
+
+isDirEntry entry = endsWith(entry, "/")
+
+lastSegment path =
+    parts = split(path, "/") ?: [path]
+    listGet parts (wrapSub (listLength parts) 1) ?: path
+
+entryName entry =
+    match isDirEntry entry
+        true => lastSegment (substring(entry, 0, wrapSub (byteLength entry) 1) ?: entry)
+        false => lastSegment entry
+
+isSkipped(skip, name) =
+    foldList skip false (\(found, s) => found || s == name)
+
+copyFile(from, to) =
+    use size <- andThen (fileSize from)
+    use bytes <- andThen (readFileBytes(from, 0, size))
+    writeFileBytes(to, bytes)
+
+copyEntry(skip, to, entry) =
+    name = entryName entry
+    target = "${to}/${name}"
+    match isSkipped(skip, name)
+        true => Success(value = 0)
+        false =>
+            match isDirEntry entry
+                true => copyTree(entry, target, skip)
+                false => copyFile(entry, target)
+
+copyEach(skip, to, entries) =
+    match entries
+        [] => Success(value = 0)
+        [head, ...tail] =>
+            use _ <- andThen (copyEntry(skip, to, head))
+            copyEach(skip, to, tail)
+
+// Copy the tree at `from` to `to`, leaving out every entry named in `skip`. `from` is only read.
+copyTree(from, to, skip) =
+    use _ <- andThen (makeDir to)
+    use entries <- andThen (listDir from)
+    copyEach(skip, to, entries)
+
+// A fresh copy of the project for one worker; an old copy at the same place is removed first.
+makeWorkspace(project, scratch, worker, skip) =
+    root = "${scratch}/worker-${worker}"
+    use _ <- andThen (removeTree root)
+    use _ <- andThen (makeDir scratch)
+    use _ <- andThen (copyTree(project, root, listConcat (neverCopied ()) skip))
+    Success(value = Workspace(root = root, worker = worker))
+
+restoreAfter(path, original, outcome) =
+    match writeFile(path, original)
+        Success _ => outcome
+        Error why => Error(message = "could not restore ${path}: ${why}")
+
+// Write the mutant into the workspace copy, run, then put the original bytes back whatever the run did.
+// A mutant that cannot be applied is never run [MODEL-MUTANT] [SAFETY-INPUT].
+withMutant(ws, mutant, run) =
+    use rel <- andThen (checkedPath mutant.file)
+    path = "${ws.root}/${rel}"
+    use original <- andThen (readFile path)
+    use mutated <- andThen (applyMutant(original, mutant))
+    use _ <- andThen (writeFile(path, mutated))
+    restoreAfter(path, original, Success(value = run ws))

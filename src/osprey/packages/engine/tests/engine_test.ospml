@@ -33,6 +33,16 @@ optText o =
         Some v => "${v}"
         _ => "absent"
 
+type ScoreCase =
+    results : List<MutantResult>
+    mutation : string
+    covered : string
+    honest : bool
+
+checkScoreCase c =
+    sc = scoreOf c.results
+    expect "${optText sc.mutationScore} ${optText sc.coveredScore} ${scoreIsHonest sc}" "${c.mutation} ${c.covered} ${c.honest}"
+
 testScore () =
     k = resultOf (Killed(_0 = TestIds(ids = ["t"])))
     s = resultOf (Survived(_0 = TestIds(ids = [])))
@@ -54,20 +64,8 @@ testScore () =
     expect (optText sc.mutationScore) "50.0"
     expect (optText sc.coveredScore) "66.66666666666667"
     expect (scoreIsHonest sc) false
-    empty = scoreOf []
-    expect (optText empty.mutationScore) "absent"
-    expect (optText empty.coveredScore) "absent"
-    expect (scoreIsHonest empty) true
-    invalidOnly = scoreOf [ce, re, ig]
-    expect (optText invalidOnly.mutationScore) "absent"
-    uncovered = scoreOf [nc, nc]
-    expect (optText uncovered.mutationScore) "0.0"
-    expect (optText uncovered.coveredScore) "absent"
-    detectedOnly = scoreOf [k, t]
-    expect (optText detectedOnly.mutationScore) "100.0"
-    expect (scoreIsHonest (scoreOf (listConcat [re] (repeat(99, k))))) true
-    expect (scoreIsHonest (scoreOf (listConcat [re, re] (repeat(99, k))))) false
-    expect (scoreIsHonest (scoreOf (listConcat [re] (repeat(98, k))))) false
+    cases = [ScoreCase(results = [], mutation = "absent", covered = "absent", honest = true), ScoreCase(results = [ce, re, ig], mutation = "absent", covered = "absent", honest = false), ScoreCase(results = [nc, nc], mutation = "0.0", covered = "absent", honest = true), ScoreCase(results = [k, t], mutation = "100.0", covered = "100.0", honest = true), ScoreCase(results = listConcat [re] (repeat(99, k)), mutation = "100.0", covered = "100.0", honest = true), ScoreCase(results = listConcat [re, re] (repeat(99, k)), mutation = "100.0", covered = "100.0", honest = false), ScoreCase(results = listConcat [re] (repeat(98, k)), mutation = "100.0", covered = "100.0", honest = false)]
+    forEachList cases checkScoreCase
 
 test "a mutant is applied by byte span only when its original is there" testSplice
 test "each runner outcome maps to exactly one status; a build failure is never a kill" testOutcomeStatus
@@ -76,3 +74,5 @@ test "elements-json reports every finished mutant under its file with status, te
 test "an empty stream is a valid empty report and every skip reason is spelled out" testEmptyStream
 test "a path that is empty, absolute, non-canonical or climbs out of the root is refused; others pass" testPathRefusal
 test "exit is 0 at or above the threshold, 1 below it, 2 when RuntimeError makes the score dishonest" testExitCodes
+test "a workspace copies the project byte for byte, skips version control and run folders, and replaces a stale copy" testWorkspaceCopy
+test "a mutant is written only into the workspace, seen by the run, then restored; a bad one never runs" testWithMutant

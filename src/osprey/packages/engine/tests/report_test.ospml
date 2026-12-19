@@ -34,11 +34,7 @@ count(text, needle) =
 
 testElementsReport () =
     json = elementsJson(reportStream (), sourceFor) ?: "ENCODE FAILED"
-    expect (has(json, "\"schemaVersion\":\"2\"")) true
-    expect (has(json, "\"thresholds\":{\"high\":80,\"low\":60}")) true
-    expect (has(json, "\"projectRoot\":\"/w/proj\"")) true
-    expect (has(json, "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]")) true
-    expect (has(json, "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}")) true
+    forEachList ["\"schemaVersion\":\"2\"", "\"thresholds\":{\"high\":80,\"low\":60}", "\"projectRoot\":\"/w/proj\"", "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]", "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}"] (\n => expect (has(json, n)) true)
     expect (count(json, "\"src/a.a\":{")) 1
     expect (has(json, "\"src/ü b.a\":{\"language\":\"alpha\",\"source\":\"y = \\\"q\\\" + é\\n\"")) true
     expect (has(json, "\"gone/c.a\":{\"language\":\"\",\"source\":\"y = ")) true
