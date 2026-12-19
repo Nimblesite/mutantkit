@@ -82,9 +82,38 @@ notSent(files, path) =
         true => None
         false => Some(value = "the generator replied about `${path}`, which it was not sent")
 
+spanRange (s : Span) = "${s.startByte}..${s.endByte}"
+
+// Unambiguous key for one byte-span edit, so duplicate edits under two ids are caught [MODEL-MUTANT-ID].
+editKey (m : Mutant) =
+    "${byteLength m.file}:${m.file}:${spanRange m.span}:${byteLength m.replacement}:${m.replacement}"
+
+type SeenMutants =
+    ids : Map<string, bool>
+    edits : Map<string, bool>
+    refusal : Option<string>
+
+recordSeen(acc, m) =
+    ek = editKey m
+    match mapContains(acc.ids, m.id)
+        true => SeenMutants(ids = acc.ids, edits = acc.edits, refusal = Some(value = "duplicate mutant id `${m.id}` in generator reply [MODEL-MUTANT-ID]"))
+        false =>
+            match mapContains(acc.edits, ek)
+                true => SeenMutants(ids = acc.ids, edits = acc.edits, refusal = Some(value = "duplicate edit on `${m.file}` at ${spanRange m.span} (`${m.id}`) in generator reply [MODEL-MUTANT-ID]"))
+                false => SeenMutants(ids = mapSet(acc.ids, m.id, true), edits = mapSet(acc.edits, ek, true), refusal = None)
+
+seenStep(acc, m) =
+    match acc.refusal
+        Some _ => acc
+        _ => recordSeen(acc, m)
+
+// No id or edit may appear twice across `mutants` and `skipped` [MODEL-MUTANT-ID] [CONFORM-SUITE].
+duplicateRefusal mutants =
+    (foldList mutants (SeenMutants(ids = Map (), edits = Map (), refusal = None)) seenStep).refusal
+
 generationRefusal(files, g) =
     all = listConcat g.mutants (mapList g.skipped (\s => s.mutant))
-    keepFirst(mutantsRefusal all, \() => foreignRefusal(files, all))
+    keepFirst(mutantsRefusal all, \() => keepFirst(foreignRefusal(files, all), \() => duplicateRefusal all))
 
 checkedGeneration(files, reply) =
     match reply

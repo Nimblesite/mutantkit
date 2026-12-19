@@ -99,7 +99,23 @@ testPathRefusals () =
     expect (endsWith((listOf(project, "skipesc.json", generatedJson([], [Skipped(mutant = badEdit("s", "../a.src"), reason = OutOfScope)]))).text, "path `../a.src` has a `..` segment, so it could leave the project root [SAFETY-INPUT]")) true
     cleanBase ()
 
-// A reply that is not mutants, from another model version, or malformed, is refused whole with the reason.
+// A reply that is not mutants, from another model version, malformed, or contains duplicate ids or edits is refused
+// whole with the reason [MODEL-MUTANT-ID] [SAFETY-INPUT].
+skipOut m = Skipped(mutant = m, reason = OutOfScope)
+
+checkDuplicateReplies project =
+    m1 = plusAt("dup1", "a.src", 8)
+    m2 = plusAt("dup2", "a.src", 8)
+    m3 = mutantWith("alt", "a.src", spanAt(8, 9), "+", "*", "core/arithmetic.add-sub")
+    skSameId = skipOut (plusAt("dup1", "sub/b.src", 14))
+    skSameEdit = skipOut m2
+    cases = [["dup-id.json", generatedJson([m1, skSameId.mutant, m3], []), "duplicate mutant id `dup1`"], ["dup-edit.json", generatedJson([m1, m2, m3], []), "duplicate edit on `a.src` at 8..9 (`dup2`)"], ["dup-both-id.json", generatedJson([m1], [skSameId]), "duplicate mutant id `dup1`"], ["dup-both-edit.json", generatedJson([m1], [skSameEdit]), "duplicate edit on `a.src` at 8..9 (`dup2`)"], ["dup-skip.json", generatedJson([], [skSameEdit, skipOut m1]), "duplicate edit on `a.src` at 8..9 (`dup1`)"]]
+    forEachList cases (\c => failsWith(listOf(project, listGet c 0 ?: "", listGet c 1 ?: ""), listGet c 2 ?: ""))
+    runOut = cliMain (listConcat ["run", project, "${wsBase ()}/dup-edit.json", "${wsBase ()}/dup-run", "alpha", ".src"] (thenTest ["true"]))
+    failsWith(runOut, "duplicate edit on `a.src` at 8..9 (`dup2`)")
+    expect (isError (listDir "${wsBase ()}/dup-run")) true
+    expect ((listOf(project, "same-span-diff-repl.json", generatedJson([m1, m3], []))).code) 0
+
 testReplyRefusals () =
     project = freshProject ()
     expect ((listOf(project, "refused.json", "{\"GeneratorRefused\":\"bad hash\"}")).text) "mutantkit list: the generator refused: bad hash"
@@ -107,4 +123,5 @@ testReplyRefusals () =
     expect (startsWith((listOf(project, "broken.json", "{\"Generated\":")).text, "mutantkit list: malformed GeneratorReply: ")) true
     expect ((listOf(project, "woven.json", "{\"Woven\":{\"file\":\"a.src\",\"content\":\"x\",\"switchVariable\":\"M\"}}")).text) "mutantkit list: the generator did not reply with mutants"
     forEachList ["refused.json", "old.json", "broken.json", "woven.json"] (\f => expect ((listSrc(project, "${wsBase ()}/${f}")).code) 2)
+    checkDuplicateReplies project
     cleanBase ()

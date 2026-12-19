@@ -99,7 +99,7 @@ The interim generator lives here until the Osprey repository ships its own type-
 From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduced by a failing end-to-end test, then fixed; a lead that does not reproduce is deleted with the reason.
 
 - [x] 5. A Timeout reached beside other mutants is judged again alone ([EXEC-LOAD]) (6acd5e0)
-- [ ] 12. A link planted in the copy by a build or test makes the engine write the mutant into the user's tree ([SAFETY-SOURCE-UNTOUCHED])
+- [x] 12. A link planted in the copy by a build or test makes the engine write the mutant into the user's tree ([SAFETY-SOURCE-UNTOUCHED]) (c14e7cc)
 - [ ] 1. No limit on the share of mutants left out as CompileError: a run with most of them excluded passes ([SCORE-HONEST])
 - [ ] 2. `--build` is taken on trust: a build step that compiles nothing leaves false kills ([RUNNER-OUTCOME])
 - [ ] 3. The build deadline comes from one warm build; each extra worker's first build is cold ([EXEC-LOAD], side-by-side baseline)

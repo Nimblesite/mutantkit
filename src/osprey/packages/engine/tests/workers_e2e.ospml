@@ -117,13 +117,13 @@ testRunWorkerRetirement () =
     cleanBase ()
 
 checkStreakReset(project, base) =
-    mix = [calcEdit("r0", 22, 24, "10", "CRASH"), killer (), calcEdit("r2", 22, 24, "10", "CRASH"), calcEdit("r3", 10, 11, "+", "*")]
+    mix = [calcEdit("r0", 22, 24, "10", "CRASH"), killer (), calcEdit("r2", 22, 24, "10", "CRASH2"), calcEdit("r3", 10, 11, "+", "*")]
     out = runJobs(project, "streak", mix, [], ["--jobs", "1"], thenTest ["sh", "interleaved.sh"])
     failsWith(out, "RUN FAILED: 2 of 4 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     expect (eventSignature "${base}/streak") ["r0:runtimeError", "k:killed", "r2:runtimeError", "r3:killed"]
     hasEvent("${base}/streak", "\"RunFinished\"")
 
-lockEdit id = calcEdit(id, 14, 19, "limit", "LOCK")
+lockEdit id = calcEdit(id, 14, 19, "limit", "LOCK_${id}")
 
 // Concurrent workspace restore failure drains all in-flight workers, keeps the first error, cleans up every workspace
 // and leaves events incomplete [EXEC-WORKSPACE] [SAFETY-CLEANUP] [SCORE-HONEST].
