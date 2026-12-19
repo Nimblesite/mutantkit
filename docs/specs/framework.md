@@ -209,11 +209,17 @@ The runner can run a named subset of tests. Without it every mutant runs the who
 
 A mutant's deadline is `baseline time of the selected tests × 1.5 + 5 s`, both configurable. Past it, the engine kills the runner's whole process tree and records `Timeout`. A timeout counts as detected, because a mutant that makes the program hang is a fault the suite would notice ([Coles2016]).
 
-Killing the tree is not optional: a test command is usually a shell that starts a compiler that starts a test binary. This needs `killProcess` in the Osprey runtime ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)), and the engine does not ship before it does.
+Killing the tree is not optional: a test command is usually a shell that starts a compiler that starts a test binary. The Osprey runtime cannot kill a process yet ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)), so the engine kills through a helper ([RUNNER-COMMAND-EXEC]).
 
 ### The command runner [RUNNER-COMMAND]
 
 The runner for everything else: a build command and a test command from the configuration, exit code 0 means passed. It has no capabilities, so it is slow and exact. Any project that has a test command can be mutation tested on day one.
+
+### The process helper [RUNNER-COMMAND-EXEC]
+
+Every build and test command runs under `mutantkit-exec --deadline-ms <n> --status <file> -- <argv>`, a small Rust program in `src/toolchain/crates/mutantkit-exec`. It starts the command with no shell in its own process group (a Job Object on Windows), kills the whole group at the deadline, and kills it when its own parent dies, so a `SIGKILL`ed engine leaves no process behind ([SAFETY-CLEANUP]). It writes one line, the model's `CommandEnd`: `Exited` with the exit code, `TimedOut` with the deadline, or `Died` with why. A missing or unreadable status line is `RuntimeError`, never a kill ([SCORE-HONEST]). The engine finds the helper by `--exec`, then `MUTANTKIT_EXEC`, then `PATH`.
+
+The helper is a workaround for two gaps in the Osprey runtime ([osprey#765](https://github.com/Nimblesite/osprey/issues/765), [osprey#770](https://github.com/Nimblesite/osprey/issues/770)) and is deleted the release after both ship.
 
 ### Shipped runners [RUNNER-SHIPPED]
 
@@ -260,7 +266,7 @@ Schemata are an optimization with a proof obligation: with the switch unset the 
 
 ### Nothing escapes [SAFETY-CLEANUP]
 
-When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner). On Osprey 0.46.3 a child outlives a `SIGKILL`ed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), and the engine does not ship before that is fixed.
+When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner). On Osprey 0.46.3 a child outlives a `SIGKILL`ed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), so the process helper watches its parent and takes the command's process group with it ([RUNNER-COMMAND-EXEC]). The round trip kills the engine mid-run and finds no process left and the project untouched.
 
 ### Untrusted input [SAFETY-INPUT]
 
@@ -455,8 +461,8 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 
 | Need | State |
 | --- | --- |
-| Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the engine's first release |
-| Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.3 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Blocks [SAFETY-CLEANUP] |
+| Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Worked around by `mutantkit-exec` ([RUNNER-COMMAND-EXEC]) |
+| Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.3 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Worked around by `mutantkit-exec` ([RUNNER-COMMAND-EXEC]) |
 | Start a process from an argument list, in a folder, capturing output | Present (`runArgv`) |
 | Many child processes at once, from fibers | Present. Measured on 0.46.2: 16 fibers, ten minutes, 486,921 `runArgv` runs all correct, open handles flat, no child left |
 | Copy a directory tree | No builtin; written here over `listDir` and the byte file functions. Measured on 0.46.2: 10,000 files in 1.83 s against 1.96 s for `cp -R` |

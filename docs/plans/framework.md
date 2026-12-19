@@ -4,8 +4,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
-- [ ] **Blocker:** `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)). No engine code that starts a process before this: a deadline that cannot kill is not a deadline ([RUNNER-TIMEOUT])
-- [ ] **Blocker:** a child process dies with its killed parent in a released Osprey ([osprey#770](https://github.com/Nimblesite/osprey/issues/770), [SAFETY-CLEANUP])
+- [ ] `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)) and a child dies with its killed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)); then delete `mutantkit-exec` and kill from Osprey ([RUNNER-COMMAND-EXEC]). Worked around until then (787b8d1)
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
@@ -14,27 +13,28 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase 2: a walking skeleton, slow and correct
 
-The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Started: the parts that start no process are built now; the runner and everything that runs it wait for Phase 0.
+The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Running end to end; process kills go through `mutantkit-exec` until Phase 0 ships.
 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (9205dfc)
 - [ ] The same check on every configuration path, and on symlinks that resolve outside the root, by an end-to-end test per input ([SAFETY-INPUT]). Today a symlinked file is read wherever it points: discovery and the workspace copy need an entry kind that does not follow links ([osprey#493](https://github.com/Nimblesite/osprey/issues/493))
 - [x] Workspace copy, splice, restore ([EXEC-WORKSPACE]): byte-exact copy that skips version control and the run folder, the mutant written only into the copy and the original put back: workspace.ospml (211ef7b)
-- [ ] A test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])
-- [ ] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME]). Judgement done (deadline, capabilities, outcome mapping in `runner_command.ospml`); starting and killing wait for osprey#765 and #770
+- [x] A test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP]): round trip Step 10 (4071ea3)
+- [x] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME], [RUNNER-COMMAND-EXEC]): runner_command.ospml (b26f1fb)
 - [x] Discover and hash the files in scope; a generator reply read from a file, refused whole when it names a file it was not sent ([EXEC-PIPELINE], [MODEL-SOURCE-FILE], [SAFETY-INPUT]): discover.ospml (0614e80)
-- [ ] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE]). The stop rule is done (`baselineRefusal`); running the baseline waits for osprey#765 and #770
+- [x] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE]): run.ospml (b26f1fb)
 - [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (1c2a2ca)
 - [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
 - [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
 - [x] `mutantkit list` from arguments, proved in CI on the real tree-sitter generator's reply ([CLI-COMMANDS], [CLI-EXIT]): cli.ospml (c6be9d4)
 - [x] The `events` reporter writes the run folder; `mutantkit report` rebuilds the elements and terminal reports from it ([REPORT-EVENTS], [REPORT-FORMATS]): run_folder.ospml (0ffe3bc)
-- [ ] `mutantkit run` ([CLI-COMMANDS]); `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
+- [x] `mutantkit run` ([CLI-COMMANDS]): run.ospml, run_args.ospml (b26f1fb, 15c41b1)
+- [ ] `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
 - [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
 - [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (afc61f7)
 - [x] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]) (dddd98c); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR]) (673934c)
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE]). Waits for [osprey#775](https://github.com/Nimblesite/osprey/issues/775): no theorem can name a package's functions yet
-- [ ] The first end-to-end fixture: a project tested by a plain shell command, with a known set of survivors ([CONFORM-SUITE]). The fixture and its three survivors, proved by an independent oracle in CI, are in `tests/fixtures/conform/python` (36ed5eb); the engine reporting exactly that set waits for `mutantkit run`
+- [x] The first end-to-end fixture: a project tested by a plain shell command, with a known set of survivors ([CONFORM-SUITE]): `tests/fixtures/conform/python` (36ed5eb); `mutantkit run` reports exactly its survivors in CI (15c41b1)
 
 ## Phase 3: the tree-sitter generator and the Dart pack [GENERATOR-TREESITTER]
 
