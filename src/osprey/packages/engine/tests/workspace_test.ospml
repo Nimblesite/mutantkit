@@ -39,6 +39,23 @@ testWorkspaceCopy () =
     expect (isError (makeWorkspace("${wsBase ()}/no-such-project", "${wsBase ()}/scratch", 4, []))) true
     succeeds (removeTree (wsBase ()))
 
+// A scratch folder inside the project would copy the copy into the user's tree; only a skipped folder may hold it.
+testScratchInsideProject () =
+    project = freshProject ()
+    inside = ["${project}/scratch", "${project}/scratch/", "${project}/sub/scratch", project, "${project}/", "${project}/.gitx/s"]
+    forEachList inside (\s => expect (isError (makeWorkspace(project, s, 1, ["runs"]))) true)
+    forEachList ["scratch", "sub/scratch", ".gitx"] (\d => expect (isError (listDir "${project}/${d}")) true)
+    ok = makeWorkspace(project, "${project}/runs/scratch", 2, ["runs"]) ?: Workspace(root = "FAILED", worker = 0)
+    expect ok.root "${project}/runs/scratch/worker-2"
+    expect (isError (readFile "${ok.root}/runs/old.json")) true
+    expect (textOf "${ok.root}/a.src") "a.src = a + b\n"
+    vcs = makeWorkspace(project, "${project}/.git/mk", 3, []) ?: Workspace(root = "FAILED", worker = 0)
+    expect (textOf "${vcs.root}/sub/b.src") "sub/b.src = a + b\n"
+    succeeds (makeDir "${project}x")
+    expect (isError (makeWorkspace(project, "${project}x/scratch", 4, []))) false
+    succeeds (removeTree "${project}x")
+    succeeds (removeTree (wsBase ()))
+
 seenBy path ws = textOf "${ws.root}/${path}"
 
 // The run sees the mutated file; afterwards the copy holds the original again and the project never changed.

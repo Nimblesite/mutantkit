@@ -47,12 +47,44 @@ copyTree(from, to, skip) =
     use entries <- andThen (listDir from)
     copyEach(skip, to, entries)
 
+trimSlash path =
+    match endsWith(path, "/") && byteLength path > 1
+        true => trimSlash (substring(path, 0, wrapSub (byteLength path) 1) ?: path)
+        false => path
+
+// The first segment of `scratch` below `project`: "" when they are the same folder, None when it is outside.
+firstSegmentInside(project, scratch) =
+    p = trimSlash project
+    s = trimSlash scratch
+    match s == p
+        true => Some(value = "")
+        false =>
+            match startsWith(s, "${p}/")
+                true => Some(value = listGet (split(substring(s, wrapAdd (byteLength p) 1, byteLength s) ?: "", "/") ?: [""]) 0 ?: "")
+                false => None
+
+// A scratch folder inside the project would be copied into itself and write into the user's tree, unless a
+// folder the copy skips holds it [SAFETY-SOURCE-UNTOUCHED].
+scratchRefusal(project, scratch, skip) =
+    match firstSegmentInside(project, scratch)
+        Some top =>
+            match top != "" && isSkipped(skip, top)
+                true => None
+                false => Some(value = "scratch folder `${scratch}` is inside the project `${project}` and outside a skipped folder, so the copy would copy itself into the project [SAFETY-SOURCE-UNTOUCHED]")
+        _ => None
+
 // A fresh copy of the project for one worker; an old copy at the same place is removed first.
-makeWorkspace(project, scratch, worker, skip) =
+makeWorkspace(project, scratch, worker, extraSkip) =
+    skip = listConcat (neverCopied ()) extraSkip
+    match scratchRefusal(project, scratch, skip)
+        Some why => Error(message = why)
+        _ => freshCopy(project, scratch, worker, skip)
+
+freshCopy(project, scratch, worker, skip) =
     root = "${scratch}/worker-${worker}"
     use _ <- andThen (removeTree root)
     use _ <- andThen (makeDir scratch)
-    use _ <- andThen (copyTree(project, root, listConcat (neverCopied ()) skip))
+    use _ <- andThen (copyTree(project, root, skip))
     Success(value = Workspace(root = root, worker = worker))
 
 restoreAfter(path, original, outcome) =
