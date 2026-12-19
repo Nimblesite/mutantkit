@@ -117,7 +117,10 @@ impl GeneratorEngine {
         let pack = self.pack_for_file(file)?;
         let source = read_verified_source(root, file)?;
         let tree = parse_source(&pack.grammar, &source)?;
-        let mut directives = parse_suppressions(&source, &pack.comment_prefix)?;
+        let is_comment = |byte: usize| {
+            tree.root_node().descendant_for_byte_range(byte, byte + 1).is_some_and(|n| n.is_extra())
+        };
+        let mut directives = parse_suppressions(&source, &pack.comment_prefix, is_comment)?;
         let ranges = FileRanges {
             enclosing: collect_enclosing(&pack.enclosing_query, &tree, &source),
             arid: collect_rule_ranges(&pack.arid_rules, &tree, &source),

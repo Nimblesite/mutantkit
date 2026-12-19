@@ -44,36 +44,43 @@ fn parse_directive_body(rest: &str, comment_line: usize) -> Result<(String, Stri
     Ok((target.to_owned(), reason.to_owned()))
 }
 
-/// Extract all `mutantkit: ignore <target> -- <reason>` directives from a source file.
+fn directive_at<'a>(
+    line: &'a str,
+    line_start: usize,
+    comment_prefix: &str,
+    is_comment: &impl Fn(usize) -> bool,
+) -> Option<(usize, &'a str)> {
+    line.match_indices(comment_prefix)
+        .map(|(pos, _)| pos)
+        .find(|&pos| is_comment(line_start + pos))
+        .and_then(|pos| {
+            let comment = line[pos + comment_prefix.len()..].trim();
+            comment.strip_prefix(DIRECTIVE).map(|rest| (pos, rest))
+        })
+}
+
+/// Extract all `mutantkit: ignore <target> -- <reason>` directives from the comments of a file.
+/// `is_comment` says whether the byte at an offset lies in a comment, so text in strings is ignored.
 ///
 /// # Errors
 /// Returns an error naming the line number when a directive lacks a target or reason.
-pub fn parse_suppressions(source: &str, comment_prefix: &str) -> Result<Vec<Directive>, String> {
+pub fn parse_suppressions(
+    source: &str,
+    comment_prefix: &str,
+    is_comment: impl Fn(usize) -> bool,
+) -> Result<Vec<Directive>, String> {
     let lines: Vec<&str> = source.lines().collect();
     let mut directives = Vec::new();
-    for (idx, line) in lines.iter().enumerate() {
-        let Some(pos) = line.find(comment_prefix) else {
-            continue;
-        };
-        let comment = line[pos + comment_prefix.len()..].trim();
-        let Some(rest) = comment.strip_prefix(DIRECTIVE) else {
-            continue;
-        };
-        let comment_line = idx + 1;
-        let (target, reason) = parse_directive_body(rest, comment_line)?;
-        let before = line[..pos].trim();
-        let target_line = if before.is_empty() {
-            next_code_line(&lines, idx)
-        } else {
-            comment_line
-        };
-        directives.push(Directive {
-            comment_line,
-            target_line,
-            target,
-            reason,
-            matched: false,
-        });
+    let mut line_start = 0;
+    for (idx, raw_line) in source.split_inclusive('\n').enumerate() {
+        let line = lines.get(idx).copied().unwrap_or("");
+        if let Some((pos, rest)) = directive_at(line, line_start, comment_prefix, &is_comment) {
+            let (target, reason) = parse_directive_body(rest, idx + 1)?;
+            let on_own_line = line[..pos].trim().is_empty();
+            let target_line = if on_own_line { next_code_line(&lines, idx) } else { idx + 1 };
+            directives.push(Directive { comment_line: idx + 1, target_line, target, reason, matched: false });
+        }
+        line_start += raw_line.len();
     }
     Ok(directives)
 }

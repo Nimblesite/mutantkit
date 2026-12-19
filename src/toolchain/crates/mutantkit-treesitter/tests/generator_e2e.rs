@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use mutantkit_model::{
-    GenerateJob, GeneratorReply, GeneratorRequest, MODEL_VERSION, SkipReason, SourceFile, Twin,
+    GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, SkipReason, SourceFile, Twin,
     WeaveJob, decode_json_line, decode_tdbin, encode_json_line, encode_tdbin,
 };
 use mutantkit_treesitter::{GeneratorEngine, WireProtocol, load_pack, serve_stream};
@@ -346,10 +346,8 @@ fn refuses_bad_hash_escape_path_suppressions_and_bad_cli() {
     let _ = fs::remove_dir_all(&proj);
 }
 
-fn generated_ids(engine: &GeneratorEngine, label: &str, source: &str) -> Vec<(String, String, i64)> {
-    let Some(proj) = make_temp_project(label, &[("m.py", source)]) else {
-        return vec![];
-    };
+fn generate_one(engine: &GeneratorEngine, label: &str, source: &str) -> Option<Generation> {
+    let proj = make_temp_project(label, &[("m.py", source)])?;
     let job = GenerateJob {
         root: proj.to_string_lossy().into_owned(),
         files: vec![SourceFile { path: "m.py".to_owned(), content_hash: sha256_hex(source), language: "python".to_owned() }],
@@ -357,20 +355,52 @@ fn generated_ids(engine: &GeneratorEngine, label: &str, source: &str) -> Vec<(St
     };
     let reply = engine.generate(&job);
     let _ = fs::remove_dir_all(&proj);
-    let GeneratorReply::Generated(generated) = reply else {
-        return vec![];
+    match reply {
+        GeneratorReply::Generated(generated) => Some(generated),
+        _ => None,
+    }
+}
+
+fn generated_ids(engine: &GeneratorEngine, label: &str, source: &str) -> Vec<(String, String, i64)> {
+    generate_one(engine, label, source)
+        .map_or_else(Vec::new, |g| g.mutants.into_iter().map(|m| (m.original, m.id, m.span.start_line)).collect())
+}
+
+fn python_engine() -> Option<GeneratorEngine> {
+    load_pack(&python_pack_dir()).ok().map(|pack| GeneratorEngine::new(vec![pack]))
+}
+
+/// [FILTER-SUPPRESS] only a comment suppresses: a directive inside a string is text.
+#[test]
+fn suppression_only_from_comments() {
+    let Some(engine) = python_engine() else {
+        assert_eq!(0, 1, "python pack failed to load");
+        return;
     };
-    generated.mutants.into_iter().map(|m| (m.original, m.id, m.span.start_line)).collect()
+    let source = "a = 1 + 2; s = \"# mutantkit: ignore all -- in a string\"\nb = \"#\" + c  # mutantkit: ignore all -- a real comment\nd = 4 - 5\n";
+    let Some(generated) = generate_one(&engine, "suppress-strings", source) else {
+        assert_eq!(0, 1, "generation refused");
+        return;
+    };
+    let active: Vec<_> = generated.mutants.iter().map(|m| (m.original.as_str(), m.span.start_line)).collect();
+    assert_eq!(active, vec![("+", 1), ("-", 3)]);
+    let suppressed: Vec<_> = generated
+        .skipped
+        .iter()
+        .map(|s| (s.mutant.span.start_line, matches!(&s.reason, SkipReason::Suppressed(sup) if sup.reason == "a real comment")))
+        .collect();
+    assert_eq!(suppressed, vec![(2, true)]);
+    let only_string = "a = 1 + 2; s = \"# mutantkit: ignore all -- in a string\"\n";
+    assert!(generate_one(&engine, "suppress-only-string", only_string).is_some_and(|g| g.skipped.is_empty() && g.mutants.len() == 1));
 }
 
 /// [MODEL-MUTANT-ID] code moving up or down a file keeps its ids, at module level too.
 #[test]
 fn module_level_ids_survive_unrelated_edits() {
-    let Ok(pack) = load_pack(&python_pack_dir()) else {
+    let Some(engine) = python_engine() else {
         assert_eq!(0, 1, "python pack failed to load");
         return;
     };
-    let engine = GeneratorEngine::new(vec![pack]);
     let before = generated_ids(&engine, "ids-before", "x = 1 + 2\ndef f(a):\n    return a * 3\n");
     let after = generated_ids(&engine, "ids-after", "import os\n\nx = 1 + 2\ndef f(a):\n    return a * 3\ny = 4\nz = 5 % 6\n");
     assert_eq!(before.len(), 2);
