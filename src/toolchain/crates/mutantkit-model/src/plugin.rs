@@ -1,12 +1,14 @@
 //! Shared runtime for Rust generator program plugins (`[PROTOCOL-FRAMING]`, `[SAFETY-INPUT]`,
 //! `[MODEL-MUTANT-ID]`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::error::Error;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::process::ExitCode;
 
 use sha2::{Digest, Sha256};
 
@@ -38,6 +40,73 @@ pub fn parse_protocol_value(value: &str) -> Result<WireProtocol, String> {
         "tdbin" => Ok(WireProtocol::Tdbin),
         other => Err(format!("unknown protocol '{other}' (use json or tdbin)")),
     }
+}
+
+fn strip_protocol_arg(args: &[String]) -> Result<(WireProtocol, Vec<String>), String> {
+    let mut protocol = WireProtocol::Json;
+    let mut rest = Vec::with_capacity(args.len());
+    let mut idx = 0;
+    while idx < args.len() {
+        if args[idx] == "--protocol" {
+            let value = args
+                .get(idx + 1)
+                .ok_or_else(|| "--protocol expects json or tdbin".to_owned())?;
+            protocol = parse_protocol_value(value)?;
+            idx += 2;
+        } else {
+            rest.push(args[idx].clone());
+            idx += 1;
+        }
+    }
+    Ok((protocol, rest))
+}
+
+/// Standard `main` entry point for a generator program plugin: parses `--protocol`, delegates
+/// plugin-specific flags to `build`, and serves stdin/stdout (`[ARCH-PLUGIN-FORMS]`).
+pub fn run_plugin_main<G, F>(plugin_name: &str, build: F) -> ExitCode
+where
+    G: GeneratorPlugin,
+    F: FnOnce(&[String]) -> Result<G, String>,
+{
+    let args: Vec<String> = env::args().skip(1).collect();
+    let result = strip_protocol_arg(&args).and_then(|(protocol, rest)| {
+        let engine = build(&rest)?;
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        serve_stream(&engine, protocol, stdin.lock(), stdout.lock())
+    });
+    if let Err(msg) = result {
+        eprintln!("{plugin_name}: {msg}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// Canonicalize `job.root`, iterate over every `SourceFile`, and return a sorted `Generated`
+/// reply or `GeneratorRefused` on the first error (`[GENERATOR-CONTRACT]`, `[SAFETY-INPUT]`).
+pub fn run_generate_job<F>(job: &GenerateJob, mut on_file: F) -> GeneratorReply
+where
+    F: FnMut(
+        &Path,
+        &SourceFile,
+        &BTreeSet<&str>,
+        &mut Vec<Mutant>,
+        &mut Vec<Skipped>,
+    ) -> Result<(), String>,
+{
+    let root = match fs::canonicalize(&job.root) {
+        Ok(dir) => dir,
+        Err(err) => return GeneratorReply::GeneratorRefused(format!("invalid project root '{}': {err}", job.root)),
+    };
+    let enabled: BTreeSet<&str> = job.operator_ids.iter().map(String::as_str).collect();
+    let mut mutants = Vec::new();
+    let mut skipped = Vec::new();
+    for source_file in &job.files {
+        if let Err(reason) = on_file(&root, source_file, &enabled, &mut mutants, &mut skipped) {
+            return GeneratorReply::GeneratorRefused(reason);
+        }
+    }
+    GeneratorReply::Generated(sort_generation(mutants, skipped))
 }
 
 /// Contract implemented by any Rust generator program plugin (`[GENERATOR-CONTRACT]`).

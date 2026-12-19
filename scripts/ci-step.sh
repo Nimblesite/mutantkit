@@ -24,6 +24,8 @@ case "${1:-}" in
     ;;
   test-rust)
     mkdir -p "$coverage_dir"
+    MUTANTKIT_OSPREY=$(scripts/osprey-compiler.sh)
+    export MUTANTKIT_OSPREY
     (cd "$rust_dir" && cargo llvm-cov --locked --lcov --output-path "../../$coverage_dir/rust.lcov")
     ;;
   test-osprey)

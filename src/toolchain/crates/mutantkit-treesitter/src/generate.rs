@@ -1,17 +1,16 @@
 //! Generic AST walker, splice parser verification, filtering, and deterministic emission
 //! (`[GENERATOR-CONTRACT]`, `[GENERATOR-CAPS]`, `[SAFETY-INPUT]`, `[MODEL-MUTANT-ID]`).
 
-use std::collections::{BTreeMap, HashSet};
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use mutantkit_model::plugin::{
-    CandidateEdit, GeneratorPlugin, emit_candidates, read_verified_source, sort_generation,
+    CandidateEdit, GeneratorPlugin, emit_candidates, read_verified_source, run_generate_job,
 };
 use mutantkit_model::suppress::{ensure_all_matched, parse_suppressions};
 use mutantkit_model::{
-    GenerateJob, Generation, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, SkipReason,
-    Skipped, SourceFile, Twin,
+    GenerateJob, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, SkipReason, Skipped,
+    SourceFile, Twin,
 };
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Parser, Query, QueryCursor, Tree};
@@ -84,22 +83,9 @@ impl GeneratorEngine {
     /// Generate active and skipped mutants for every file in `job` (`[GENERATOR-CONTRACT]`).
     #[must_use]
     pub fn generate(&self, job: &GenerateJob) -> GeneratorReply {
-        match self.generate_checked(job) {
-            Ok(generation) => GeneratorReply::Generated(generation),
-            Err(reason) => GeneratorReply::GeneratorRefused(reason),
-        }
-    }
-
-    fn generate_checked(&self, job: &GenerateJob) -> Result<Generation, String> {
-        let root = fs::canonicalize(&job.root)
-            .map_err(|err| format!("invalid project root '{}': {err}", job.root))?;
-        let enabled: HashSet<&str> = job.operator_ids.iter().map(String::as_str).collect();
-        let mut mutants = Vec::new();
-        let mut skipped = Vec::new();
-        for source_file in &job.files {
-            self.process_file(&root, source_file, &enabled, &mut mutants, &mut skipped)?;
-        }
-        Ok(sort_generation(mutants, skipped))
+        run_generate_job(job, |root, file, enabled, mutants, skipped| {
+            self.process_file(root, file, enabled, mutants, skipped)
+        })
     }
 
     fn pack_for_file(&self, file: &SourceFile) -> Result<&LoadedPack, String> {
@@ -115,7 +101,7 @@ impl GeneratorEngine {
         &self,
         root: &Path,
         file: &SourceFile,
-        enabled: &HashSet<&str>,
+        enabled: &BTreeSet<&str>,
         mutants: &mut Vec<Mutant>,
         skipped: &mut Vec<Skipped>,
     ) -> Result<(), String> {
@@ -249,7 +235,7 @@ fn collect_candidates(
     pack: &LoadedPack,
     tree: &Tree,
     source: &str,
-    enabled: &HashSet<&str>,
+    enabled: &BTreeSet<&str>,
 ) -> Vec<CandidateEdit> {
     let mut out = Vec::new();
     let mut seen_edits = HashSet::new();

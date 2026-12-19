@@ -45,11 +45,14 @@ pub fn position_to_byte(line_starts: &[usize], line: usize, column: usize) -> Op
     start.checked_add(column)
 }
 
-fn read_position(node: &Value) -> Option<(usize, usize)> {
-    let pos = node.get("position")?;
-    let line = usize::try_from(pos.get("line")?.as_u64()?).ok()?;
-    let column = usize::try_from(pos.get("column")?.as_u64()?).ok()?;
+fn read_line_col(obj: &Value) -> Option<(usize, usize)> {
+    let line = usize::try_from(obj.get("line")?.as_u64()?).ok()?;
+    let column = usize::try_from(obj.get("column")?.as_u64()?).ok()?;
     Some((line, column))
+}
+
+fn read_position(node: &Value) -> Option<(usize, usize)> {
+    read_line_col(node.get("position")?)
 }
 
 fn is_injected_prelude(node: &Value) -> bool {
@@ -116,8 +119,7 @@ fn collect_comments(comments: &Value, line_starts: &[usize]) -> Vec<(usize, usiz
         .into_iter()
         .flatten()
         .filter_map(|item| {
-            let line = usize::try_from(item.get("line")?.as_u64()?).ok()?;
-            let col = usize::try_from(item.get("column")?.as_u64()?).ok()?;
+            let (line, col) = read_line_col(item)?;
             let text = item.get("text")?.as_str()?;
             let start = position_to_byte(line_starts, line, col)?;
             Some((start, start + text.len()))

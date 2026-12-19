@@ -2,16 +2,14 @@
 //! `[SAFETY-INPUT]`, `[MODEL-MUTANT-ID]`, `[FILTER-SUPPRESS]`).
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use mutantkit_model::plugin::{
-    CandidateEdit, GeneratorPlugin, emit_candidates, read_verified_source, sort_generation,
+    CandidateEdit, GeneratorPlugin, emit_candidates, read_verified_source, run_generate_job,
 };
 use mutantkit_model::suppress::{ensure_all_matched, parse_suppressions};
 use mutantkit_model::{
-    GenerateJob, Generation, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, Skipped,
-    SourceFile,
+    GenerateJob, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, Skipped, SourceFile,
 };
 
 use crate::ast::{BinarySite, line_start_offsets, parse_file_ast, position_to_byte};
@@ -89,22 +87,9 @@ impl OspreyAstEngine {
     /// Generate active and skipped mutants for every file in `job` (`[GENERATOR-CONTRACT]`).
     #[must_use]
     pub fn generate(&self, job: &GenerateJob) -> GeneratorReply {
-        match self.generate_checked(job) {
-            Ok(generation) => GeneratorReply::Generated(generation),
-            Err(reason) => GeneratorReply::GeneratorRefused(reason),
-        }
-    }
-
-    fn generate_checked(&self, job: &GenerateJob) -> Result<Generation, String> {
-        let root = fs::canonicalize(&job.root)
-            .map_err(|err| format!("invalid project root '{}': {err}", job.root))?;
-        let enabled: BTreeSet<&str> = job.operator_ids.iter().map(String::as_str).collect();
-        let mut mutants = Vec::new();
-        let mut skipped = Vec::new();
-        for source_file in &job.files {
-            self.process_file(&root, source_file, &enabled, &mut mutants, &mut skipped)?;
-        }
-        Ok(sort_generation(mutants, skipped))
+        run_generate_job(job, |root, file, enabled, mutants, skipped| {
+            self.process_file(root, file, enabled, mutants, skipped)
+        })
     }
 
     fn process_file(
