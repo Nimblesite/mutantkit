@@ -45,9 +45,9 @@ testLinkedSources () =
     base = wsBase ()
     reply = replyFile("links.json", generatedJson([plusAt("m1", "a.src", 8)], []))
     succeeds (writeFile("${base}/secret.src", "key = a + b\n"))
-    linkEach(project, [["${base}/secret.src", "notes.txt"]])
+    linkEach(project, [["${base}/secret.src", "notes.txt"], ["${base}/secret.src", "other\nlink.txt"]])
     expect ((listSrc(project, reply)).code) 0
-    targets = [["${base}/secret.src", "sub/out.src"], ["${project}/a.src", "again.src"], ["${project}/sub", "folder.src"], ["${base}/nothing", "dangling.src"]]
+    targets = [["${base}/secret.src", "sub/out.src"], ["${project}/a.src", "again.src"], ["${project}/sub", "folder.src"], ["${base}/nothing", "dangling.src"], ["${base}/secret.src", "evil\n.src"], ["${base}/secret.src", "a:b\nü.src"]]
     forEachList targets (\t => linkRefused(project, reply, listGet t 0 ?: "", listGet t 1 ?: ""))
     expectOneList(project, reply)
     expect ((listSrc("${base}/gone", reply)).code) 2
@@ -74,8 +74,9 @@ linkedReport project =
 // With `name` in the project as a link to `target`, `list` and `run` refuse it; then the link goes.
 linkRefused(project, reply, target, name) =
     linkEach(project, [[target, name]])
-    expect (outcomeText (listSrc(project, reply))) "2|mutantkit list: ${linkText name}"
-    expect (outcomeText (runCat(project, "${wsBase ()}/linked", reply, thenTest ["true"]))) "2|mutantkit run: ${linkText name}"
+    want = escapeTerminal (linkText name)
+    expect (outcomeText (listSrc(project, reply))) "2|mutantkit list: ${want}"
+    expect (outcomeText (runCat(project, "${wsBase ()}/linked", reply, thenTest ["true"]))) "2|mutantkit run: ${want}"
     noDir "${wsBase ()}/linked"
     succeeds (removeTree "${project}/${name}")
 

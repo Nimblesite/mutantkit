@@ -157,10 +157,24 @@ firstSegmentInside(outer, inner) =
 // system's `realpath` answers [DEPEND-OSPREY].
 canonical path = toolOutput("realpath", ["--", path])
 
-// Every link, never entering a version-control folder, which is never copied and may not be readable.
+// Every link, never entering a version-control folder, which is never copied and may not be readable. Each path is
+// framed as `<byte-length>:<bytes>\n` so names containing `\n` or `:` are never split (Osprey's `runStdout`
+// truncates at NUL so `-print0` cannot be read directly) [SAFETY-INPUT] [DEPEND-OSPREY].
 linkQuery () =
     pruned = foldList (neverCopied ()) ["(", "-false"] (\(acc, n) => listConcat acc ["-o", "-name", n])
-    listConcat pruned [")", "-prune", "-o", "-type", "l", "-print"]
+    listConcat pruned [")", "-prune", "-o", "-type", "l", "-exec", "perl", "-e", "for (@ARGV) { print length($_), ':', $_, \"\\n\" }", "{}", "+"]
+
+parseLinksFrom(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            rest = substring(text, i, n) ?: ""
+            colon = indexOf(rest, ":") ?: 0
+            len = parseInt (substring(rest, 0, colon) ?: "") ?: 0
+            start = wrapAdd (wrapAdd i colon) 1
+            end = min (wrapAdd start len) n
+            path = substring(text, start, end) ?: ""
+            parseLinksFrom(text, wrapAdd end 1, n, mapSet(acc, path, true))
 
 // A project's canonical root and the links in it, by canonical path.
 type Links =
@@ -172,7 +186,7 @@ type Links =
 projectLinks project =
     use real <- andThen (canonical project)
     use found <- andThen (toolOutput("find", listConcat [real] (linkQuery ())))
-    Success(value = Links(root = real, paths = foldList (split(found, "\n") ?: []) (Map ()) (\(m, p) => mapSet(m, p, true))))
+    Success(value = Links(root = real, paths = parseLinksFrom(found, 0, byteLength found, Map ())))
 
 // A copy of the project for one worker, in the new run folder, so nothing old is ever removed. The run folder is
 // outside the project by canonical path, so the copy never meets itself [SAFETY-SOURCE-UNTOUCHED].
