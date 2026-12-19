@@ -1,0 +1,30 @@
+# A tag vX.Y.Z on a commit CI passed becomes a GitHub release: the tagged source and generated notes. No build output
+# is attached [REPO-NO-ARTIFACTS].
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=completed" -q '[.workflow_runs[].conclusion] | index("success")')
+          [ "$passed" != null ] || { echo "::error::CI has not passed on $GITHUB_SHA"; exit 1; }
+      - name: Create it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

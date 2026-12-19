@@ -1,0 +1,106 @@
+# Mutation testing research
+
+What is known about mutation testing, and which decision in the [framework spec](framework.md) each finding drives. Every paper below has a DOI that resolves; cite a paper elsewhere by its key (`[Offutt1996]`).
+
+This file began as [dart_mutant's research note](https://github.com/Nimblesite/dart_mutant/blob/main/docs/specs/mutation-testing-research.md), which surveyed tools and chose AST-based mutation in Rust for one language. It keeps that note's tool survey, drops what was specific to Dart, and adds the scholarly work the note did not have.
+
+## The idea [RESEARCH-IDEA]
+
+A mutant is a program with one small syntactic change. A test suite **kills** a mutant when some test fails on it and passes on the original. The **mutation score** is the share of mutants killed. Coverage says a line ran; a mutation score says a wrong version of that line would have been noticed.
+
+| Key | Source | What it established |
+| --- | --- | --- |
+| DeMillo1978 | DeMillo, Lipton, Sayward. *Hints on Test Data Selection: Help for the Practicing Programmer.* Computer 11(4), 1978. [doi:10.1109/C-M.1978.218136](https://doi.org/10.1109/C-M.1978.218136) | The method, and its two assumptions: the *competent programmer* (real programs are a few small edits from correct) and the *coupling effect* (tests that catch simple faults catch complex ones) |
+| Hamlet1977 | Hamlet. *Testing Programs with the Aid of a Compiler.* IEEE TSE SE-3(4), 1977. [doi:10.1109/TSE.1977.231145](https://doi.org/10.1109/TSE.1977.231145) | The same idea, independently, as a compiler feature |
+| Budd1982 | Budd, Angluin. *Two Notions of Correctness and Their Relation to Testing.* Acta Informatica 18, 1982. [doi:10.1007/BF00625279](https://doi.org/10.1007/BF00625279) | Deciding whether a mutant is equivalent to the original is undecidable: no tool can remove every equivalent mutant |
+| Jia2011 | Jia, Harman. *An Analysis and Survey of the Development of Mutation Testing.* IEEE TSE 37(5), 2011. [doi:10.1109/TSE.2010.62](https://doi.org/10.1109/TSE.2010.62) | The standard survey: the vocabulary this spec uses, and the cost-reduction families *do fewer*, *do smarter*, *do faster* |
+| Papadakis2019 | Papadakis, Kintis, Zhang, Jia, Le Traon, Harman. *Mutation Testing Advances: An Analysis and Survey.* Advances in Computers 112, 2019. [doi:10.1016/bs.adcom.2018.03.015](https://doi.org/10.1016/bs.adcom.2018.03.015) | The survey of the following decade, and the reporting mistakes to avoid: a score is meaningless without saying how equivalent, duplicate and subsumed mutants were treated |
+
+## Is the score worth having? [RESEARCH-VALIDITY]
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Andrews2005 | Andrews, Briand, Labiche. *Is Mutation an Appropriate Tool for Testing Experiments?* ICSE 2005. [doi:10.1145/1062455.1062530](https://doi.org/10.1145/1062455.1062530) | Generated mutants behave like real faults, and unlike hand-seeded ones, when measuring test effectiveness | The premise |
+| Just2014 | Just, Jalali, Inozemtseva, Ernst, Holmes, Fraser. *Are Mutants a Valid Substitute for Real Faults in Software Testing?* FSE 2014. [doi:10.1145/2635868.2635929](https://doi.org/10.1145/2635868.2635929) | Mutant detection correlates with real-fault detection independently of coverage; 73% of real faults are coupled to mutants, and the rest point at missing operators | [OPERATOR-DEFAULT-SET], language packs |
+| Inozemtseva2014 | Inozemtseva, Holmes. *Coverage Is Not Strongly Correlated with Test Suite Effectiveness.* ICSE 2014. [doi:10.1145/2568225.2568271](https://doi.org/10.1145/2568225.2568271) | Once suite size is controlled, coverage predicts effectiveness weakly | Why a coverage gate is not enough |
+| Chekam2017 | Chekam, Papadakis, Le Traon, Harman. *An Empirical Study on Mutation, Statement and Branch Coverage Fault Revelation That Avoids the Unreliable Clean Program Assumption.* ICSE 2017. [doi:10.1109/ICSE.2017.61](https://doi.org/10.1109/ICSE.2017.61) | Strong mutation reveals faults far better than statement or branch coverage, but only at high scores | [SCORE-THRESHOLD]: a threshold is a ratchet toward high scores, not a pass mark at 50 |
+| Gopinath2014 | Gopinath, Jensen, Groce. *Mutations: How Close Are They to Real Faults?* ISSRE 2014. [doi:10.1109/ISSRE.2014.40](https://doi.org/10.1109/ISSRE.2014.40) | Real fixes are often larger than one token and differ by language | `LanguageSpecific` and `Learned` operator classes |
+| Petrovic2021 | Petrović, Ivanković, Fraser, Just. *Does Mutation Testing Improve Testing Practices?* ICSE 2021. [doi:10.1109/ICSE43902.2021.00087](https://doi.org/10.1109/ICSE43902.2021.00087) | Developers shown mutants write more tests over time, and those mutants are coupled to real faults | [SCOPE-DIFF], [REPORT-SURVIVOR] |
+
+## Which mutants? [RESEARCH-OPERATORS]
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Offutt1996 | Offutt, Lee, Rothermel, Untch, Zapf. *An Experimental Determination of Sufficient Mutant Operators.* ACM TOSEM 5(2), 1996. [doi:10.1145/227607.227610](https://doi.org/10.1145/227607.227610) | Five operators (absolute value, arithmetic, logical connector, relational, unary insertion) give almost the full score of all twenty-two | [OPERATOR-DEFAULT-SET] |
+| Ammann2014 | Ammann, Delamaro, Offutt. *Establishing Theoretical Minimal Sets of Mutants.* ICST 2014. [doi:10.1109/ICST.2014.13](https://doi.org/10.1109/ICST.2014.13) | Most mutants are *subsumed*: killed whenever some other mutant is. Redundant mutants inflate the score | [SCORE-SUBSUMED] |
+| Gopinath2016 | Gopinath, Alipour, Ahmed, Jensen, Groce. *On the Limits of Mutation Reduction Strategies.* ICSE 2016. [doi:10.1145/2884781.2884787](https://doi.org/10.1145/2884781.2884787) | No operator-selection strategy beats random sampling by much | [SCHED-SAMPLE]: seeded random sampling is a first-class mode |
+| Jia2009 | Jia, Harman. *Higher Order Mutation Testing.* Information and Software Technology 51(10), 2009. [doi:10.1016/j.infsof.2009.04.016](https://doi.org/10.1016/j.infsof.2009.04.016) | Combined mutants can be subtler than their parts | Out of scope for the first release ([MODEL-MUTANT] is first-order) |
+| Kintis2017 | Kintis, Papadakis, Papadopoulos, Valvis, Malevris, Le Traon. *How Effective Are Mutation Testing Tools?* Empirical Software Engineering 23, 2018. [doi:10.1007/s10664-017-9582-5](https://doi.org/10.1007/s10664-017-9582-5) | Tools for one language disagree with each other; none subsumes the rest | Stable operator ids and [CONFORM-SUITE], so two generators can be compared |
+| Kaufman2022 | Kaufman, Featherman, Alvin, Kurtz, Ammann, Just. *Prioritizing Mutants to Guide Mutation Testing.* ICSE 2022. [doi:10.1145/3510003.3510187](https://doi.org/10.1145/3510003.3510187) | Mutants differ greatly in how useful they are to a developer; usefulness can be predicted | [REPORT-SURVIVOR] ordering |
+
+## Equivalent mutants [RESEARCH-EQUIVALENCE]
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Papadakis2015 | Papadakis, Jia, Harman, Le Traon. *Trivial Compiler Equivalence.* ICSE 2015. [doi:10.1109/ICSE.2015.103](https://doi.org/10.1109/ICSE.2015.103) | Comparing optimized compiler output finds about 7% of mutants equivalent and 21% duplicated, for the price of a build | [EQUIV-TCE] |
+| Madeyski2014 | Madeyski, Orzeszyna, Torkar, Józala. *Overcoming the Equivalent Mutant Problem: A Systematic Literature Review and a Comparative Experiment of Second Order Mutation.* IEEE TSE 40(1), 2014. [doi:10.1109/TSE.2013.44](https://doi.org/10.1109/TSE.2013.44) | The review of detect, suggest and avoid techniques | [FILTER-SUPPRESS] |
+| Schuler2013 | Schuler, Zeller. *Covering and Uncovering Equivalent Mutants.* STVR 23(5), 2013. [doi:10.1002/stvr.1473](https://doi.org/10.1002/stvr.1473) | A mutant that changes coverage is very unlikely to be equivalent | A later ranking signal for [REPORT-SURVIVOR] |
+
+## Cost [RESEARCH-COST]
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Untch1993 | Untch, Offutt, Harrold. *Mutation Analysis Using Mutant Schemata.* ISSTA 1993. [doi:10.1145/154183.154265](https://doi.org/10.1145/154183.154265) | Compile every mutant into one program and select one at run time: one build for all mutants | [EXEC-SCHEMATA] |
+| Howden1982 | Howden. *Weak Mutation Testing and Completeness of Test Sets.* IEEE TSE SE-8(4), 1982. [doi:10.1109/TSE.1982.235571](https://doi.org/10.1109/TSE.1982.235571) | Judging a mutant by the state right after it, not by the final output, is cheaper and weaker | Not adopted: MutantKit reports strong mutation only |
+| Zhang2013 | Zhang, Marinov, Khurshid. *Faster Mutation Testing Inspired by Test Prioritization and Reduction.* ISSTA 2013. [doi:10.1145/2483760.2483782](https://doi.org/10.1145/2483760.2483782) | Run only the tests that reach a mutant, the likeliest killer first, and stop at the first failure | [SCHED-SELECT], [SCHED-ORDER] |
+| Just2014b | Just, Ernst, Fraser. *Efficient Mutation Analysis by Propagating and Partitioning Infected Execution States.* ISSTA 2014. [doi:10.1145/2610384.2610388](https://doi.org/10.1145/2610384.2610388) | A mutant whose changed expression never yields a different value cannot be killed by that test | A later optimization on [EXEC-SCHEMATA] |
+| Zhang2016 | Zhang, Wang, Zhang, Hao, Zang, Cheng, Zhang. *Predictive Mutation Testing.* ISSTA 2016. [doi:10.1145/2931037.2931038](https://doi.org/10.1145/2931037.2931038) | A classifier predicts kill or survive without running anything | Not adopted: a predicted verdict is not a verdict ([SCORE-HONEST]) |
+| Coles2016 | Coles, Laurent, Henard, Papadakis, Ventresque. *PIT: A Practical Mutation Testing Tool for Java.* ISSTA 2016. [doi:10.1145/2931037.2948707](https://doi.org/10.1145/2931037.2948707) | The engineering that made mutation testing routine: per-test coverage, worker processes, a small default operator set, a deadline derived from the baseline | [SCHED-SELECT], [RUNNER-TIMEOUT], [EXEC-WORKERS] |
+
+## At scale [RESEARCH-PRACTICE]
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Petrovic2018 | Petrović, Ivanković. *State of Mutation Testing at Google.* ICSE-SEIP 2018. [doi:10.1145/3183519.3183521](https://doi.org/10.1145/3183519.3183521) | Mutate only changed lines, at most one mutant per line, never *arid* code (logging and the like), and show survivors in code review | [SCOPE-DIFF], [FILTER-ARID], [SCHED-PER-LINE] |
+| Petrovic2022 | Petrović, Ivanković, Fraser, Just. *Practical Mutation Testing at Scale: A View from Google.* IEEE TSE 48(10), 2022. [doi:10.1109/TSE.2021.3107634](https://doi.org/10.1109/TSE.2021.3107634) | The same system across many languages and millions of mutants: suppression heuristics matter more than operator count | The generator and runner split, [FILTER-ARID] as generator data |
+
+## Since 2021: industry, language models and agents [RESEARCH-RECENT]
+
+Checked in December 2026. The [mutation-testing digest](https://mutating.tech/blog/the-mutation-testing-digest-for-july-2026/) tracks new work month by month.
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Beller2021 | Beller, Wong, Bader, Scott, Machalica, Chandra, Meijer. *What It Would Take to Use Mutation Testing in Industry: A Study at Facebook.* ICSE-SEIP 2021. [doi:10.1109/ICSE-SEIP52600.2021.00036](https://doi.org/10.1109/ICSE-SEIP52600.2021.00036) | Mutation patterns learned from past bug fixes gave few, realistic mutants; more than half survived the existing tests, and engineers judged many worth acting on | [GENERATOR-LEARNED] |
+| Sanchez2022 | Sánchez, Delgado-Pérez, Medina-Bulo, Segura. *Mutation Testing in the Wild: Findings from GitHub.* Empirical Software Engineering 27, 2022. [doi:10.1007/s10664-022-10177-8](https://doi.org/10.1007/s10664-022-10177-8) | How open-source projects really use mutation tools: who adopts them, how they are configured and how long they stay in use | [CONFIG-PRESET], [INCR-CACHE] |
+| Ojdanic2023a | Ojdanic, Soremekun, Degiovanni, Papadakis, Le Traon. *Mutation Testing in Evolving Systems: Studying the Relevance of Mutants to Code Evolution.* ACM TOSEM 32(1), 2023. [doi:10.1145/3530786](https://doi.org/10.1145/3530786) | Mutants on changed lines are not the only ones a commit makes relevant: a change can alter how mutants elsewhere behave | [SCOPE-DIFF] also re-runs cached mutants whose covering tests changed |
+| Ojdanic2023b | Ojdanic, Garg, Khanfir, Degiovanni, Papadakis, Le Traon. *Syntactic Versus Semantic Similarity of Artificial and Real Faults in Mutation Testing Studies.* IEEE TSE 49(7), 2023. [doi:10.1109/TSE.2023.3277564](https://doi.org/10.1109/TSE.2023.3277564) | Looking like a real fault is not the same as behaving like one; mutants should be judged by which tests they fail | Operators are compared by kill behaviour in [CONFORM-SUITE], not by resemblance |
+| Petrovic2023 | Petrović, Ivanković, Fraser, Just. *Please Fix This Mutant: How Do Developers Resolve Mutants Surfaced During Code Review?* ICSE-SEIP 2023. [doi:10.1109/ICSE-SEIP58684.2023.00019](https://doi.org/10.1109/ICSE-SEIP58684.2023.00019) | What developers do with a mutant shown in code review: write a test, change the code, or flag it as unhelpful, and what distinguishes the three | [REPORT-SURVIVOR], [FILTER-SUPPRESS] reasons are data |
+| Tufano2019 | Tufano, Watson, Bavota, Di Penta, White, Poshyvanyk. *Learning How to Mutate Source Code from Bug-Fixes.* ICSME 2019. [doi:10.1109/ICSME.2019.00046](https://doi.org/10.1109/ICSME.2019.00046) | A model trained on fixes, run backwards, produces mutants shaped like real bugs | [GENERATOR-LEARNED] |
+| Degiovanni2022 | Degiovanni, Papadakis. *µBert: Mutation Testing Using Pre-Trained Language Models.* ICSTW 2022. [doi:10.1109/ICSTW55395.2022.00039](https://doi.org/10.1109/ICSTW55395.2022.00039) | Masking a token and letting a code model fill it yields mutants rule sets miss | [GENERATOR-LEARNED] |
+| Tip2025 | Tip, Bell, Schäfer. *LLMorpheus: Mutation Testing Using Large Language Models.* IEEE TSE, 2025. [doi:10.1109/TSE.2025.3562025](https://doi.org/10.1109/TSE.2025.3562025) | A language model asked to fill a placeholder produces faults fixed operators cannot express; results vary with model and temperature, so runs are not repeatable | Learned mutants are recorded in full and replayed from the record ([GENERATOR-LEARNED]) |
+| Dakhel2024 | Dakhel, Nikanjam, Majdinasab, Khomh, Desmarais. *Effective Test Generation Using Pre-Trained Large Language Models and Mutation Testing.* Information and Software Technology 171, 2024. [doi:10.1016/j.infsof.2024.107468](https://doi.org/10.1016/j.infsof.2024.107468) | Feeding surviving mutants back into the prompt makes a model write tests that catch more faults | [REPORT-AGENT] |
+| Harman2025 | Harman, Ritchey, Harper, Sengupta, Mao, Gulati, Foster, Robert. *Mutation-Guided LLM-Based Test Generation at Meta.* FSE 2025. [doi:10.1145/3696630.3728544](https://doi.org/10.1145/3696630.3728544) | In production: generate a mutant for a specific concern, then a test that kills it; engineers accepted 73% of the tests, and many would have been discarded under a line-coverage criterion | [REPORT-AGENT]: the survivor is the unit of work handed to an agent |
+| Kushigian2024 | Kushigian, Kaufman, Featherman, Potter, Madadi, Just. *Equivalent Mutants in the Wild: Identifying and Efficiently Suppressing Equivalent Mutants for Java Programs.* ISSTA 2024. [doi:10.1145/3650212.3680310](https://doi.org/10.1145/3650212.3680310) | Equivalent mutants in real projects fall into a small number of recurring syntactic shapes that cheap static rules suppress | [FILTER-EQUIV-RULES] |
+| Tian2024 | Tian, Shu, Wang, Cao, Kamei, Chen. *Large Language Models for Equivalent Mutant Detection: How Far Are We?* ISSTA 2024. [doi:10.1145/3650212.3680395](https://doi.org/10.1145/3650212.3680395) | Language models beat earlier equivalence detectors on the benchmark of the day | [EQUIV-ADVICE] |
+| Shu2026 | Shu, Tian, Wang, Yu, Zhang, Cao, Chen, Kamei. *Large Language Models for Multi-Lingual Equivalent Mutant Detection: An Extended Empirical Study.* ACM TOSEM, 2026. [doi:10.1145/3861064](https://doi.org/10.1145/3861064) | The same across several languages | [EQUIV-ADVICE] |
+| Hu2026 | Hu, Yao, Wei, Gong, Sun. *RIP-Guided Graph Evidence for LLM-Based Equivalent Mutant Detection.* ACM TOSEM, 2026. [doi:10.1145/3827622](https://doi.org/10.1145/3827622) | Giving the model reach, infect and propagate evidence from control and data flow improves its verdicts | [EQUIV-ADVICE] takes evidence a generator supplies |
+| Tandon2026 | Tandon, Dündar, Gebru, Marinov, Lou, Wang. *Re-evaluating Detection of Equivalent Mutants Using LLMs: We Should Properly Measure How Far We Are.* Proc. ACM Softw. Eng. (ISSTA), 2026. [doi:10.1145/3832250](https://doi.org/10.1145/3832250) | On new datasets every studied model-based detector degrades substantially | [EQUIV-ADVICE]: a model's equivalence verdict never changes the score |
+
+## Tools surveyed [RESEARCH-TOOLS]
+
+| Tool | Languages | What MutantKit takes from it |
+| --- | --- | --- |
+| [PIT](https://pitest.org/) and its [design notes](https://github.com/hcoles/pitest/blob/master/so_you_want_to_build_mutation_testing_system.md) | JVM | Per-test coverage first, then only covering tests; a controller with worker processes; deadline from baseline time |
+| [Stryker](https://stryker-mutator.io/) | JS/TS, C#, Scala | The [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) report schema and its status names; mutant switching; incremental runs |
+| [cargo-mutants](https://mutants.rs/) | Rust | Never mutate the user's tree: work in copies; a baseline run before anything else |
+| [go-mutesting](https://github.com/zimmski/go-mutesting) | Go | Mutators as a small pluggable interface |
+| [universalmutator](https://github.com/agroce/universalmutator) | Any, by regular expression | One tool for many languages is wanted; rules over text produce invalid and misplaced mutants, so MutantKit's packs match syntax trees |
+| [mutation_test](https://pub.dev/packages/mutation_test) | Any, by XML text rules | The same lesson, and the starting point dart_mutant replaced |
+| [dart_mutant](https://github.com/Nimblesite/dart_mutant) | Dart | The tree-sitter generator, the operator list and the reports that MutantKit generalizes ([MIGRATE-DART-MUTANT]) |
+
+## What the research does not settle [RESEARCH-OPEN]
+
+- **A score is comparable only within one configuration.** Change the operators, the filters or the sampling and the number moves. A report therefore records all three ([REPORT-ELEMENTS]).
+- **Learned mutants** (from a language model or mined fixes) find faults fixed rules cannot express ([Tip2025], [Harman2025]) and are not repeatable. They enter as one more generator, marked `Learned`, off by default, recorded in full and counted apart ([GENERATOR-LEARNED]).
+- **Model-judged equivalence** looked solved in 2024 and did not hold up on new data in 2026 ([Tian2024], [Tandon2026]). It is advice for ordering survivors, never a verdict ([EQUIV-ADVICE]).
+- **Subsumption-corrected scores** need the full kill matrix, which costs every covering test for every mutant. It is offered as an opt-in mode, not the default ([SCORE-SUBSUMED]).

@@ -1,0 +1,6 @@
+# Deslop duplication gate (https://deslop.live/docs/for-ai/): `make _lint` fails above this ceiling, which only goes down.
+[threshold]
+max_duplication_percent = 3.0
+
+[defaults]
+exclude = ["target/**"]

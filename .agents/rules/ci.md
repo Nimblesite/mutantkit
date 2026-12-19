@@ -1,0 +1,17 @@
+---
+trigger: glob
+description: "CI, scripts and make targets"
+globs: ".github/**, Makefile, scripts/**"
+paths:
+  - ".github/**"
+  - "Makefile"
+  - "scripts/**"
+---
+
+# CI, scripts and make targets
+
+- ⏱️ [CI-PHASES] Phase 1 Build + Analyze + Cache → Phase 2 every suite in parallel with coverage, ≤ 15 min each → Phase 3 coverage gate. Whole run ≤ 20 min or investigate. `CI` is the one required check and needs every job
+- 🔐 Pin each action to a commit SHA with its version in a comment. Pull requests get `contents: read` only
+- Pin tools in one place, each download verified against its SHA-256
+- A gate is worth having only if it fails: each gate has failing cases in its tests
+- Maintenance targets start with `_` and carry a `##` line for `make _help`

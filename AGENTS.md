@@ -1,0 +1,46 @@
+# AGENTS.md 🧬
+
+**MutantKit:** a mutation testing framework for any language and any test tool. The engine is Osprey (ML flavor by default; another flavor where it is simpler). Languages are generators, test tools are runners, both behind one contract. [dart_mutant](https://github.com/Nimblesite/dart_mutant) and Osprey's own mutation testing are thin layers over it.
+
+⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
+
+**Stage:** specification only. ❌ engine code before [the plan](docs/plans/framework.md) says its phase has started.
+
+## 🎯 What this repository promises
+- 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
+- ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]). False positive or false negative = 🛑 stop and tell the user
+- 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves
+- 🧩 **One model.** [docs/models/mutation.td](docs/models/mutation.td) is the only definition of every type that crosses a role boundary ([MODEL-SOURCE]); code is generated from it
+
+## 🏗️ Workspace
+- 🎯 `make _help` first: `make _lint`, `make _ci`
+- 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the tree-sitter generator). Neither exists yet
+- 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
+- 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [DEPEND-OSPREY]. ❌ work around it silently
+- 🧾 Specs and plans: `docs/`. Spec IDs are hierarchical slugs, each defined once
+- 🚫📦 No build output in git
+
+## 📚 Osprey docs (read before writing Osprey)
+- 🤖 [For AI agents](https://www.ospreylang.dev/docs/for-ai/) · [llms.txt](https://www.ospreylang.dev/llms.txt)
+- 🎨 [Flavors](https://www.ospreylang.dev/docs/flavors/) · [effects](https://www.ospreylang.dev/docs/effects/) · [error handling](https://www.ospreylang.dev/docs/error-handling/) · [memory](https://www.ospreylang.dev/docs/memory/)
+- 🧪 [Testing](https://www.ospreylang.dev/docs/testing/) · [standard library](https://www.ospreylang.dev/docs/stdlib/) · [package manager](https://www.ospreylang.dev/docs/package-manager/)
+
+## 🔒 Safety
+- 1️⃣ Memory safety first, 0️⃣ tolerance. MutantKit runs other people's build commands and plugin programs: every path and message is untrusted ([SAFETY-INPUT])
+- 🛑 Osprey never panics, aborts or exits: `Result` or a handled effect ([FAILURE-EXPLICIT])
+- 🔒 What the proof kernel can prove is proved, and the proved share only goes up ([PROOF-ENGINE])
+
+## 🧪 Tests
+- ✅ End to end, many inputs, many assertions. Test before fix. ❌ weaken, skip or delete a test
+- 🎯 The oracle is a fixture project with a known set of surviving mutants ([CONFORM-SUITE]). MutantKit is run on itself and its score only goes up
+- 🚦 CI = Phase 1 Build + Analyze + Cache → Phase 2 parallel tests with coverage → Phase 3 coverage gate → one required `CI` check ([CI-PHASES])
+
+## ✍️ Code
+- 🐛 Duplication and dead code are bugs ([deslop](https://deslop.live/docs/for-ai/))
+- 📏 Files < 500 LOC, functions < 20 LOC. Pure functions, named constants, ❌ placeholders
+
+## 🤝 Workflow
+- 🏷️ TMC names = repo + harness + number (`MutantKitClaude1`)
+- 🚢 **One pusher:** only the holder of the TMC lock `captain:mutantkit` pushes; everyone else commits locally and sends it the SHA. ❌ subagents, linked worktrees, git hooks
+- 🤖 Legwork and read-only research → pi: ALWAYS `zai/glm-5.4`. You launched it, you own its output
+- 🙅 Never commit as co-author

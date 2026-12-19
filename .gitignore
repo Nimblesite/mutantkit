@@ -1,0 +1,15 @@
+# Agent and editor state
+.deslop/
+.commandtree/
+.too_many_cooks/
+.playwright-mcp/
+.DS_Store
+.env
+.env.*
+
+# Everything the build, the tests and the compiler write
+/target/
+__pycache__/
+.osprey/
+build/
+mutation-reports/

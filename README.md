@@ -1,0 +1,69 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="MutantKit logo: a mutant osprey with three glowing green eyes" height="200">
+</p>
+
+<h1 align="center">MutantKit</h1>
+
+<p align="center">
+  <b>Mutation testing for any language and any test tool.</b><br>
+  One engine, written in <a href="https://www.ospreylang.dev/">Osprey</a>. Languages and test tools plug in.
+</p>
+
+<p align="center">
+  <a href="docs/specs/framework.md"><b>Spec</b></a> ·
+  <a href="docs/specs/research.md">Research</a> ·
+  <a href="docs/models/mutation.td">Model</a> ·
+  <a href="docs/plans/framework.md">Plan</a>
+</p>
+
+<h2>What this is</h2>
+
+<p>Mutation testing changes your code in small ways, one at a time, and runs your tests against each change. A change your tests do not notice is a hole in your tests. Coverage tells you a line ran; a mutation score tells you a wrong version of that line would have been caught.</p>
+
+<p>Every mutation tool today is built for one language. MutantKit separates the three things such a tool does, so that each is written once:</p>
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>🧬 Generators</b><br>Know the syntax of a language and say where code could be wrong. A new language is a pack of tree-sitter queries, not a new tool.</td>
+    <td width="33%" valign="top"><b>🧪 Runners</b><br>Know how one kind of project is built and tested: <code>dart test</code>, <code>osprey test</code>, or any command.</td>
+    <td width="33%" valign="top"><b>⚙️ The engine</b><br>Knows neither. It schedules, isolates, times out, scores and reports, the same way for every language.</td>
+  </tr>
+</table>
+
+<p>A generator and a runner are chosen independently, so the same Dart generator tests a project run by the Dart SDK and a project compiled by Osprey's Dart flavor.</p>
+
+<h2>Status</h2>
+
+<p><b>Specification only. There is no code yet.</b> This repository holds the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>. The first release is blocked on one Osprey runtime feature, killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>).</p>
+
+<h2>Where it is going</h2>
+
+<table>
+  <tr><th>Project</th><th>Becomes</th></tr>
+  <tr><td><a href="https://github.com/Nimblesite/dart_mutant">dart_mutant</a></td><td>MutantKit's Dart preset under its own name: the tree-sitter generator with a Dart pack, and the <code>dart-test</code>, <code>flutter-test</code> or <code>osprey-test</code> runner</td></tr>
+  <tr><td><a href="https://github.com/Nimblesite/osprey">Osprey</a></td><td><code>osprey mutate</code>: a generator over the compiler's own syntax tree, covering every flavor, with the <code>osprey-test</code> runner</td></tr>
+  <tr><td>Your language</td><td>An operator pack and, if you want speed, a runner. Until then the <code>command</code> runner works with any test command</td></tr>
+</table>
+
+<h2>What it promises</h2>
+
+<ul>
+  <li><b>Your source tree is never written.</b> Mutants are applied in scratch copies.</li>
+  <li><b>A tooling failure is never a kill.</b> A crash, a full disk or a lost plugin is reported as an error and kept out of the score.</li>
+  <li><b>Runs are repeatable.</b> Sampling is seeded, order is fixed, and the report records every setting the score depends on.</li>
+  <li><b>Reports open in existing tools.</b> The canonical output is the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> schema.</li>
+  <li><b>Every design decision cites its evidence.</b> See <a href="docs/specs/research.md">the research</a>: 43 papers, from 1977 to 2026.</li>
+</ul>
+
+<h2>Working here</h2>
+
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
+  <tr><td><code>make _ci</code></td><td>Everything CI runs</td></tr>
+  <tr><td><code>make _help</code></td><td>Every target</td></tr>
+</table>
+
+<h2>Licence</h2>
+
+<p>MIT, © NIMBLESITE PTY LTD, Australia (<a href="LICENSE">LICENSE</a>). MutantKit is an independent project. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>

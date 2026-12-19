@@ -1,0 +1,464 @@
+# MutantKit framework
+
+MutantKit is a mutation testing framework for any programming language and any test tool. It is written in [Osprey](https://www.ospreylang.dev/). The engine knows nothing about a language: it schedules work, applies edits, enforces deadlines, computes the score and writes reports. Everything that knows a language or a test tool is a plugin behind one contract.
+
+The reasons for each decision are in [the research](research.md), cited by key.
+
+## Goals [GOALS-SCOPE]
+
+- **One engine, every language.** Adding a language is adding data (an operator pack) or one small program (a generator). Adding a test tool is adding a runner. Neither touches the engine.
+- **A verdict you can trust.** A survivor is a real hole in the tests, a kill is a real kill, and a failure of the tooling is never either ([SCORE-HONEST]).
+- **Fast enough to run on every pull request** ([SCOPE-DIFF], [SCHED-SELECT], [INCR-CACHE]).
+- **Never damages a project** ([SAFETY-SOURCE-UNTOUCHED]).
+- **dart_mutant and Osprey's own mutation testing are both thin layers over it** ([MIGRATE-DART-MUTANT], [MIGRATE-OSPREY]).
+
+### What it is not [GOALS-NON]
+
+- Not a test framework, a fuzzer or a coverage tool.
+- Not a code-quality score for people: the unit of output is the surviving mutant, with the test that should have caught it.
+- No weak mutation, no predicted verdicts, no higher-order mutants in the first release ([Howden1982], [Zhang2016], [Jia2009] in the research say why).
+
+## Architecture [ARCH-ROLES]
+
+Four roles. The engine is the only one that is not replaceable.
+
+```mermaid
+flowchart LR
+  subgraph engine [Engine, Osprey]
+    plan[Plan] --> schedule[Schedule] --> apply[Apply edit in a workspace copy] --> judge[Judge and score]
+  end
+  gen[Generators: where can this code be wrong?] -- mutants --> plan
+  apply -- run this workspace --> run[Runner: build it, test it]
+  run -- outcome --> judge
+  judge -- events --> rep[Reporters]
+```
+
+| Role | Knows | Does not know | Examples |
+| --- | --- | --- | --- |
+| **Engine** | The [model](../models/mutation.td), time, files, processes | Any language, any test tool | `mutantkit` |
+| **Generator** | The syntax of one or more languages | How the project is built or tested | `treesitter` with a Dart pack; `osprey` |
+| **Runner** | How to build and test one kind of project | What a mutant means | `dart-test`, `osprey-test`, `command` |
+| **Reporter** | An output format | Anything else | `elements-json`, `html`, `junit`, `markdown` |
+
+### Generator and runner are independent [ARCH-AXES]
+
+A project picks generators by the languages of its files and a runner by how it is tested. The two choices do not constrain each other. This is what lets one Dart generator serve both ways of running Dart:
+
+| Project | Generator | Runner |
+| --- | --- | --- |
+| Dart on the Dart SDK | `treesitter` + `dart` pack | `dart-test` |
+| Flutter app | `treesitter` + `dart` pack | `flutter-test` |
+| Dart compiled by Osprey (the Dart flavor) | `treesitter` + `dart` pack | `osprey-test` |
+| Osprey in any flavor | `osprey` | `osprey-test` |
+| A language nobody has written a runner for | its pack | `command` |
+
+A project may use several generators at once: one per language, plus a `Learned` one ([GENERATOR-LEARNED]).
+
+### Where a plugin runs [ARCH-PLUGIN-FORMS]
+
+A plugin has one of two forms, and the engine treats them alike:
+
+- **Linked.** An Osprey package the engine build depends on, exporting the functions of [PROTOCOL-MESSAGES] directly. The runners MutantKit ships are linked.
+- **Program.** Any executable, in any language, that speaks [PROTOCOL-FRAMING] on standard input and output. The tree-sitter generator is a program, written in Rust.
+
+## Model [MODEL-SOURCE]
+
+Every value that crosses a role boundary is declared once, in [docs/models/mutation.td](../models/mutation.td), in [typeDiagram](https://typediagram.dev/docs/language-reference.html). Osprey and Rust types and the tdbin codecs are generated from it. Hand-written copies are a defect.
+
+The model names no language and no tool. `language`, `generator` and operator ids are strings a plugin declares.
+
+### Span [MODEL-SPAN]
+
+Byte offsets into the file exactly as read, half-open. Lines and columns are for people and reports only; the engine applies edits by byte.
+
+### Source file [MODEL-SOURCE-FILE]
+
+Path under the project root with `/` separators, and the SHA-256 of its bytes. A generator replies about the bytes it was sent the hash of, or is refused.
+
+### Operator class [MODEL-OPERATOR-CLASS]
+
+The shared vocabulary for what an operator does. Reports and filters group by it, so `--operators relational` means the same thing in every language.
+
+### Operator [MODEL-OPERATOR]
+
+An operator id is `<pack>/<class>.<name>` and is never reused for a different change. `core/` ids mean the same edit in every language that has the construct. A pack's own namespace holds what only that language has.
+
+### Mutant [MODEL-MUTANT]
+
+One edit to one file. The engine verifies `original` against the bytes at `span` before applying anything; a mismatch is a `RuntimeError` for that mutant, never a silent skip.
+
+### Mutant identity [MODEL-MUTANT-ID]
+
+`id` is the first 16 hex digits of SHA-256 over: the file path, the operator id, `original`, `replacement`, the text of the enclosing declaration with whitespace runs collapsed, and the index of this occurrence within it. It does not include a line number. Code moving up or down a file keeps its ids, so cached verdicts and suppressions survive unrelated edits.
+
+### Skip reason [MODEL-SKIP]
+
+A mutant that is not run stays in the report with the reason. Nothing disappears.
+
+### Test, coverage, baseline [MODEL-TEST]
+
+A test id is whatever its runner needs to run that test alone. Only the runner interprets it.
+
+### Coverage [MODEL-COVERAGE]
+
+Line coverage of the unmutated project, with the tests that reached each line when the runner can tell ([RUNNER-CAP-PERTEST]).
+
+### Baseline [MODEL-BASELINE]
+
+The unmutated project, built and tested once in a workspace copy.
+
+### Status [MODEL-STATUS]
+
+The seven verdicts. Names match [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) so existing dashboards read MutantKit's output.
+
+### Result [MODEL-RESULT]
+
+A mutant, its status, how long it took and whether the verdict came from the cache.
+
+## Generators [GENERATOR-CONTRACT]
+
+A generator answers one question: given these files, where could the code be wrong, and what would the wrong version be?
+
+- It never writes a file and never runs a test.
+- It returns only mutants that still parse. A generator that cannot guarantee that says so in its conformance run and its mutants are build-checked first ([CONFORM-SUITE]).
+- It is deterministic: the same files and operators give the same mutants in the same order.
+- It marks arid and suppressed code itself, as `Skipped`, because only it understands the syntax ([FILTER-ARID], [FILTER-SUPPRESS]).
+
+### Capabilities [GENERATOR-CAPS]
+
+`GeneratorInfo` lists the languages, file suffixes and operators a generator offers and whether it can weave schemata ([EXEC-SCHEMATA]). The engine routes each file to the generators that claim its suffix.
+
+### The tree-sitter generator [GENERATOR-TREESITTER]
+
+One program serves every language that has a tree-sitter grammar. A language is a **pack**: data, not code.
+
+- A pack is a directory: the grammar, `operators.toml`, and tree-sitter query files.
+- Each operator is a query that captures a node, plus a replacement template over its captures. `core/relational.boundary` for Dart is a query matching a relational operator token and the table `<` → `<=`, `<=` → `<`, `>` → `>=`, `>=` → `>`.
+- Arid rules and suppression comments are queries too.
+- This is dart_mutant's parser and mutators, cut loose from Dart: the walker becomes generic, the Dart knowledge becomes the first pack.
+
+The generator is Rust, under `src/toolchain/`, because tree-sitter is a C and Rust library and Osprey has no binding to it. It is a program plugin ([ARCH-PLUGIN-FORMS]).
+
+### The Osprey generator [GENERATOR-OSPREY]
+
+Osprey's compiler already parses every flavor to one canonical tree and prints it (`osprey <file> --ast-json`). The Osprey generator lives in the Osprey repository, walks that tree, and maps each node back to its source span. One set of operators then covers the default, ML, Python, TypeScript and Dart flavors, and mutants are type-aware: an operator applies only where the replacement still type-checks.
+
+A Dart file can therefore be mutated by either generator. The tree-sitter pack works on any Dart; the Osprey generator works on Dart that Osprey compiles and knows its types. [CONFORM-SUITE] compares them on the same corpus.
+
+### Learned generators [GENERATOR-LEARNED]
+
+A generator may propose mutants from a language model or from mined bug fixes ([Tufano2019], [Degiovanni2022], [Tip2025], [Beller2021]). Its operators have class `Learned`, are off unless named, carry a `confidence`, and are reported in their own row and never mixed into the default score. Because a model does not give the same answer twice, the mutants of a learned generator are written to the run folder in full and a rerun replays that record instead of asking again. dart_mutant's AI suggester becomes one such generator, usable for any language. The engine never calls a model.
+
+### Default operator set [OPERATOR-DEFAULT-SET]
+
+On by default, in every language that has the construct ([Offutt1996], [Coles2016]):
+
+| Id | Change |
+| --- | --- |
+| `core/arithmetic.swap` | `+`↔`-`, `*`↔`/`, `%`→`*` |
+| `core/relational.boundary` | `<`↔`<=`, `>`↔`>=` |
+| `core/relational.negate` | `==`↔`!=`, `<`→`>=`, `>`→`<=`, `<=`→`>`, `>=`→`<` |
+| `core/logical.swap` | `&&`↔`\|\|` |
+| `core/unary.remove` | `!x`→`x`, `-x`→`x` |
+| `core/conditional.force` | a condition → `true`, → `false` |
+| `core/literal.boolean` | `true`↔`false` |
+| `core/return.default` | a returned value → the type's default, where the generator knows the type |
+| `core/call.remove` | a call statement whose result is unused → nothing |
+
+Off by default: every other relational replacement, assignment and bitwise swaps, string and numeric literal changes, statement deletion, and each pack's own operators unless the pack marks them default. `--operators all` turns everything on.
+
+### Arid code [FILTER-ARID]
+
+Code whose mutants nobody would write a test for: logging and tracing calls, assertions of internal invariants, generated files, `toString`-style debugging output. Each pack lists its arid rules as queries. An arid mutant is `Ignored` with the rule that matched ([Petrovic2018], [Petrovic2022]).
+
+### Suppression [FILTER-SUPPRESS]
+
+- A comment `mutantkit: ignore <operator id or class> -- <reason>` on or above a line suppresses matching mutants there. The reason is mandatory; a suppression without one is an error.
+- `mutantkit.suppress.toml` suppresses by mutant id, again with a reason, for mutants judged equivalent by a person.
+- A suppression that matches nothing is an error, so the list only shrinks.
+
+### Equivalence rules [FILTER-EQUIV-RULES]
+
+Equivalent mutants recur in a few syntactic shapes: a boundary change on a loop that exits by `break`, a change to a value that is overwritten before it is read, an operand swap on a commutative call ([Kushigian2024]). A pack lists such shapes as queries, and a match is `Ignored` as equivalent with the rule named. A rule must be sound for its language: its conformance run proves each rule on a corpus where the matched mutants are known equivalent.
+
+## Runners [RUNNER-CONTRACT]
+
+A runner answers one question: does this workspace build, and do these tests pass in it?
+
+- It is handed a workspace the engine has already prepared. It never edits source.
+- It runs only inside that workspace and writes only there.
+- It reports what happened ([RUNNER-OUTCOME]); the engine decides what that means.
+
+### Capabilities [RUNNER-CAPS]
+
+A runner declares what it can do. The engine uses the best strategy the capabilities allow and says in the report which one it used. A missing capability costs time, never correctness.
+
+### Per-test coverage [RUNNER-CAP-PERTEST]
+
+The runner can say which tests reached each line. With it the engine runs only those tests ([SCHED-SELECT]). Without it, line coverage still yields `NoCoverage`, and every test file that reaches the mutated file runs.
+
+### Test selection [RUNNER-CAP-SELECT]
+
+The runner can run a named subset of tests. Without it every mutant runs the whole suite.
+
+### Outcome [RUNNER-OUTCOME]
+
+`Passed`, `Failed`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `CompileError` and `RuntimeError`. A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed.
+
+### Deadline [RUNNER-TIMEOUT]
+
+A mutant's deadline is `baseline time of the selected tests × 1.5 + 5 s`, both configurable. Past it, the engine kills the runner's whole process tree and records `Timeout`. A timeout counts as detected, because a mutant that makes the program hang is a fault the suite would notice ([Coles2016]).
+
+Killing the tree is not optional: a test command is usually a shell that starts a compiler that starts a test binary. This needs `killProcess` in the Osprey runtime ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)), and the engine does not ship before it does.
+
+### The command runner [RUNNER-COMMAND]
+
+The runner for everything else: a build command and a test command from the configuration, exit code 0 means passed. It has no capabilities, so it is slow and exact. Any project that has a test command can be mutation tested on day one.
+
+### Shipped runners [RUNNER-SHIPPED]
+
+| Runner | Runs | Per-test coverage | Selection | Tells build from test |
+| --- | --- | --- | --- | --- |
+| `command` | Anything | No | No | Only with a separate build command |
+| `dart-test` | `dart test` | Yes, from the VM's coverage per test file | Yes | Yes |
+| `flutter-test` | `flutter test` | Yes | Yes | Yes |
+| `osprey-test` | `osprey test`, under GC, ARC or ownership | Per suite today; per case by one filtered run each | Yes (`--filter`) | Yes |
+
+`osprey-test` runs Dart-flavor projects exactly as it runs any other Osprey project.
+
+## Execution [EXEC-PIPELINE]
+
+One run, in order. Each step's output is the next step's input and is written to the run folder, so a run can be resumed and any step inspected.
+
+1. **Discover.** Read the configuration, list the files in scope, hash them.
+2. **Generate.** Ask each generator for mutants. Apply operator, scope and suppression filters.
+3. **Baseline.** Copy the project, build it, run every test, measure coverage. A red baseline stops the run: mutation testing a failing suite means nothing.
+4. **Plan.** Mark uncovered mutants `NoCoverage`, reuse cached verdicts, drop equivalents, sample, pick tests for each remaining mutant.
+5. **Run.** Workers take mutants from the plan.
+6. **Judge.** Map outcomes to statuses, compute the score.
+7. **Report.**
+
+### Workspaces [EXEC-WORKSPACE]
+
+Each worker owns one copy of the project in a scratch folder. To test a mutant it writes the mutated file there, calls the runner, and writes the original bytes back. Two workers never share a copy, so no file lock is needed and every worker can mutate the same file at once. Build caches inside a copy stay warm from one mutant to the next.
+
+Copies are made by the configured `copy` globs. Version-control folders and the run folder are never copied.
+
+### The user's tree is never written [SAFETY-SOURCE-UNTOUCHED]
+
+The engine opens the project read-only. It writes only under the scratch folder and the report folder. A crash, a kill signal or a power cut leaves the project exactly as it was. (dart_mutant mutates files in place and restores them afterwards; this rule replaces that.)
+
+### Workers [EXEC-WORKERS]
+
+`--jobs N` workers, each an Osprey fiber driving one runner process at a time. The default is half the cores, because each runner is usually parallel itself. A worker whose runner crashes twice running is retired and its mutant becomes `RuntimeError`.
+
+### Schemata [EXEC-SCHEMATA]
+
+When the generator can weave and the build is the slow part, the engine asks for one source per file with every mutant in it, each guarded by a switch: the mutant runs only when the environment variable the generator names holds its index. The workspace is built once, and each mutant is a test run with a different value. A mutant that would not compile alone is woven out and run the plain way ([Untch1993]).
+
+Schemata are an optimization with a proof obligation: with the switch unset the woven program must behave as the original, checked by running the baseline on it.
+
+### Nothing escapes [SAFETY-CLEANUP]
+
+When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner).
+
+### Untrusted input [SAFETY-INPUT]
+
+A configuration file, a plugin reply and a source file are all untrusted. A path in any of them that leaves the project root or the scratch folder is refused. Reports escape everything they print. Commands are run from an argument list, never through a shell, unless the configuration gives a shell command explicitly.
+
+## Scheduling [SCHED-SELECT]
+
+For each mutant, run only the tests that reach its line ([Zhang2013], [Coles2016]). No such test: `NoCoverage`, nothing runs.
+
+### Order [SCHED-ORDER]
+
+Within a mutant, tests that killed a neighbouring mutant in this run or the cached one go first, then the fastest first. Stop at the first failure. Across mutants, order is by file then offset, so output is stable.
+
+### Sampling [SCHED-SAMPLE]
+
+`--sample N` or `--sample P%` runs a random subset, stratified by file. The seed is printed and recorded; `--seed` replays the same subset ([Gopinath2016]). A sampled run's report says it is sampled and gives the interval on the score.
+
+### One per line [SCHED-PER-LINE]
+
+`--per-line 1` keeps at most one mutant per source line, chosen by a fixed operator priority. It is the default for diff-scoped runs, where a reviewer reads the survivors ([Petrovic2018]).
+
+### Diff scope [SCOPE-DIFF]
+
+`--since <ref>` mutates only lines changed since that commit. This is the mode for pull requests. Everything outside the diff is `Ignored` as out of scope and is not in the score. A change can also alter the fate of mutants elsewhere ([Ojdanic2023a]), so a cached mutant whose covering tests changed is re-run even when its own line did not.
+
+### File scope [SCOPE-FILES]
+
+`include` and `exclude` globs choose files. Tests, generated files and vendored code are excluded by each runner's and pack's defaults.
+
+## Equivalent mutants [EQUIV-TCE]
+
+When the runner can hash the built artifact, a mutant whose optimized build is byte-identical to the original's is `Ignored` as equivalent, and mutants identical to each other run once ([Papadakis2015]). No other mutant is ever declared equivalent by the engine; the rest is the user's call through [FILTER-SUPPRESS], because the question is undecidable ([Budd1982]).
+
+### Advice is not a verdict [EQUIV-ADVICE]
+
+A plugin may attach a likelihood that a survivor is equivalent, from a model or from reach, infect and propagate evidence ([Hu2026], [Shu2026]). The engine uses it only to order survivors in a report. It never changes a status or the score: model-based detectors that led their benchmark in 2024 degraded substantially on new data in 2026 ([Tandon2026]).
+
+## Incremental runs [INCR-CACHE]
+
+A verdict is reused when nothing that produced it has changed: the mutant id, the hash of its file, the hashes of the tests that ran, and the versions of the generator, the runner and the configuration. The cache is one file in the report folder, safe to keep in CI storage. `--no-cache` ignores it. A cached verdict is marked as cached in every report.
+
+## Score [SCORE-DEFINITION]
+
+- **detected** = killed + timeout
+- **mutation score** = detected ÷ (detected + survived + no coverage)
+- **covered score** = detected ÷ (detected + survived)
+
+Both are percentages, absent when the denominator is zero. Only the engine computes them.
+
+### What is not in the score [SCORE-INVALID]
+
+`CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed.
+
+### Tooling failures are never kills [SCORE-HONEST]
+
+A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong.
+
+### Threshold [SCORE-THRESHOLD]
+
+`--threshold N` fails the run below a mutation score of `N`. `--ratchet <file>` fails it below the score recorded in that file and raises the file when the score rises, so the score only goes up ([Chekam2017]).
+
+### Subsumption [SCORE-SUBSUMED]
+
+`--matrix` runs every covering test against every mutant instead of stopping at the first kill, records the full kill matrix, and also reports the score over non-subsumed mutants only ([Ammann2014]). It costs several times a normal run and is meant for studying a suite, not for every pull request.
+
+## Reports [REPORT-EVENTS]
+
+The engine emits the `Event` stream of the model. A reporter is a function of that stream. Every report can be rebuilt from the run folder with `mutantkit report`, without rerunning anything.
+
+### mutation-testing-elements JSON [REPORT-ELEMENTS]
+
+The canonical report: the [mutation-testing-elements schema](https://github.com/stryker-mutator/mutation-testing-elements/tree/master/packages/report-schema), so the Stryker dashboard and its HTML viewer open it unchanged. MutantKit adds, under the schema's extension points: the seed, the operator set, the filters, the strategy used and each plugin's version. A score without these cannot be compared with another ([Papadakis2019]).
+
+### Survivors first [REPORT-SURVIVOR]
+
+Every human-facing report leads with the survivors: file, line, the change as a diff, the tests that ran and passed, and which nearby mutants those tests did kill. Survivors are ordered by how actionable they are: covered before uncovered, default operators before others ([Kaufman2022]).
+
+### A survivor is a task [REPORT-AGENT]
+
+The `markdown` and `events` reporters give each survivor as a self-contained task: the file and span, the change as a diff, the tests that ran and passed, the nearest test file, and the one command that re-runs only that mutant (`mutantkit run --mutant <id>`). A person or a coding agent can write the missing test and confirm the kill without a full run. This is the loop that works in production ([Harman2025], [Dakhel2024]): tests written to kill named mutants are accepted by engineers and catch faults that coverage-driven tests miss.
+
+### Formats [REPORT-FORMATS]
+
+| Reporter | For |
+| --- | --- |
+| `elements-json` | Dashboards and other tools |
+| `html` | People; one self-contained file |
+| `junit` | CI systems: one test case per mutant, a survivor is a failure |
+| `markdown` | Pull-request comments and coding agents ([REPORT-AGENT]) |
+| `terminal` | Progress while running, the summary after |
+| `events` | Editors: the raw event stream, one JSON object per line |
+
+## Protocol [PROTOCOL-MESSAGES]
+
+The requests and replies of the model: `GeneratorRequest`/`GeneratorReply` and `RunnerRequest`/`RunnerReply`. One reply per request, in order. A linked plugin exports one function per request; a program plugin reads requests and writes replies.
+
+### Framing [PROTOCOL-FRAMING]
+
+A program plugin is started once and kept for the run. Messages are [tdbin](https://typediagram.dev/docs/tdbin.html) frames on standard input and output, generated from the model. Standard error is the plugin's log and is captured into the run folder. `--protocol json` switches to one JSON object per line, for writing and debugging a plugin; both encodings come from the same model and carry the same messages.
+
+This is the same arrangement Osprey uses for external emitters ([TARGET-EXTERNAL-EMITTER](https://github.com/Nimblesite/osprey/blob/main/docs/specs/compiler/Targets.md)).
+
+### Version [PROTOCOL-VERSION]
+
+The model has one integer version. Every plugin states the version it was generated from in its `Describe` reply. A mismatch is refused with a message naming both versions; nothing is guessed.
+
+### Failure [PROTOCOL-FAILURE]
+
+A plugin that exits, writes a malformed frame or misses a deadline is restarted once. A second failure ends the run with the plugin's name and its captured log. Neither produces a verdict.
+
+## Configuration [CONFIG-FILE]
+
+`mutantkit.toml` at the project root. Every key has a default from the runner or the pack, so a common project needs only two lines.
+
+```toml
+[project]
+runner = "dart-test"          # or flutter-test, osprey-test, command
+include = ["lib/**/*.dart"]
+
+[generators]
+treesitter = { packs = ["dart"] }
+
+[run]
+jobs = 4
+threshold = 80
+```
+
+### Presets [CONFIG-PRESET]
+
+A preset is a named, versioned configuration shipped by a package: `mutantkit --preset dart` is the three tables above. dart_mutant is, in the end, a preset and a name ([MIGRATE-DART-MUTANT]).
+
+## Command line [CLI-COMMANDS]
+
+| Command | Does |
+| --- | --- |
+| `mutantkit run` | The whole pipeline |
+| `mutantkit list` | Steps 1 and 2 only: print the mutants, run nothing |
+| `mutantkit report` | Rebuild reports from a run folder |
+| `mutantkit plugins` | Show each plugin's `Describe` reply |
+
+### Exit codes [CLI-EXIT]
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Ran, and the score met the threshold |
+| 1 | Ran, and the score is below the threshold or the ratchet |
+| 2 | Could not run: bad configuration, red baseline, plugin failure, too many `RuntimeError` |
+
+## Conformance [CONFORM-SUITE]
+
+MutantKit ships the run that checks a plugin from outside. A plugin is conformant when it passes.
+
+- **Generator:** over a corpus in its language, every mutant's `original` matches its span; every mutant parses; no two mutants are the same edit; two runs give identical output; arid and suppression rules fire where the corpus says; each `core/` operator makes exactly the edit its definition says.
+- **Runner:** over fixture projects, a green project is `Passed`; a project with one failing test is `Failed` naming it; a project that does not compile is `BuildFailed`; a hanging test is killed at its deadline with no process left; the workspace is the only folder written.
+- **End to end:** fixture projects with a known set of surviving mutants. The run must report exactly that set. This is dart_mutant's rule that its tests "must actually test tests", made a contract for every language.
+
+## Proofs [PROOF-ENGINE]
+
+What can be proved in Osprey's proof kernel is proved, and the proved share only goes up.
+
+- **Splice.** Applying a mutant changes exactly the bytes of its span, and writing the original back restores the file byte for byte.
+- **Score.** The arithmetic of [SCORE-DEFINITION]: the four counted statuses partition the valid mutants, both scores are within 0 and 100, and neither moves when an uncounted status is added.
+- **Mutant lifecycle.** A mutant reaches exactly one final status, and a tooling failure can never reach `Killed`.
+- **Selection.** The tests chosen for a mutant are exactly those whose coverage includes its line.
+
+## Migration [MIGRATE-DART-MUTANT]
+
+dart_mutant today is 5,100 lines of Rust that parse Dart, generate mutants, run `dart test`, and write reports. After the move:
+
+| dart_mutant today | Goes to |
+| --- | --- |
+| `parser/`, `mutators/` (tree-sitter walk, Dart operators) | The tree-sitter generator and the `dart` pack ([GENERATOR-TREESITTER]) |
+| `mutation/` (the `Mutation` type, operator enum, sampling) | The model; sampling becomes [SCHED-SAMPLE] |
+| `runner/` (in-place edit, per-file locks, `dart test`) | The engine's workspaces and the `dart-test` runner |
+| `report/` (HTML, Stryker JSON, AI markdown) | The reporters |
+| `ai/` | A learned generator ([GENERATOR-LEARNED]) |
+| `cli/`, the name, the website, Homebrew and Scoop | Stay: dart_mutant is the `dart` preset under its own name |
+
+Every dart_mutant flag keeps working or is rejected with the flag that replaces it. Its end-to-end fixtures become conformance fixtures, and must give the same survivors before and after.
+
+### Dart on Osprey [MIGRATE-DART-OSPREY]
+
+`dart_mutant --runner osprey-test` (or `runner = "osprey-test"` in the configuration) mutation tests a Dart-flavor Osprey project: same generator, same pack, same reports, tests run by `osprey test`. Nothing else changes, because of [ARCH-AXES].
+
+### Osprey [MIGRATE-OSPREY]
+
+Osprey's own mutation testing is the `osprey` preset: the Osprey generator ([GENERATOR-OSPREY]) and the `osprey-test` runner, run as `osprey mutate` from the toolchain. It replaces the hand-written single-edit negative controls where a generated mutant says the same thing, and gives every Osprey package a mutation score beside its coverage.
+
+## Requirements on Osprey [DEPEND-OSPREY]
+
+What the engine needs from the released compiler and runtime. Each gap is an issue on Osprey before it is a workaround here.
+
+| Need | State |
+| --- | --- |
+| Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the first release |
+| Start a process from an argument list, in a folder, capturing output | Present (`runArgv`) |
+| Many child processes at once, from fibers | Present; to be measured at 16 workers |
+| Copy a directory tree | No builtin: written here over `listDir` and the byte file functions, or requested upstream if too slow |
+| SHA-256 | To be confirmed in the released standard library |
+| Per-test coverage from `osprey test` | Missing: per suite only. `osprey-test` runs one filtered pass per case until it exists |
+| Osprey types and tdbin codecs generated from typeDiagram | typeDiagram emits Osprey types; an Osprey tdbin codec is to be confirmed |
