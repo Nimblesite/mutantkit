@@ -53,13 +53,21 @@ survivorRank(ops, r) =
         true => wrapAdd uncovered other
         false => -1
 
-passedBy status =
+// The tests that ran and passed for a survivor, and the tests that killed a mutant.
+passingIds status =
     match status
-        Survived t =>
-            match t.ids
-                [] => ""
-                _ => " (passed: ${escapeTerminal (joinWith(t.ids, ", "))})"
-        _ => ""
+        Survived t => t.ids
+        _ => []
+
+killerIds status =
+    match status
+        Killed t => t.ids
+        _ => []
+
+passedBy status =
+    match passingIds status
+        [] => ""
+        ids => " (passed: ${escapeTerminal (joinWith(ids, ", "))})"
 
 joinWith(items, sep) =
     match items
@@ -77,13 +85,44 @@ survivorLine r =
         false => "NO COVERAGE"
     "  ${label} ${editText m}${passedBy r.status}"
 
-lineIfRank(ops, rank, acc, r) =
+// A survivor shows at most this many mutants its passing tests did kill, nearest line first [REPORT-SURVIVOR].
+maxNearbyKills = 3
+
+sharesTest(passing, killers) =
+    foldList killers false (\(acc, k) => acc || foldList passing false (\(found, p) => found || p == k))
+
+killedNearby(r, other) =
+    other.mutant.file == r.mutant.file && sharesTest(passingIds r.status, killerIds other.status)
+
+lineDistance(r, other) =
+    gap = wrapSub other.mutant.span.startLine r.mutant.span.startLine
+    match gap < 0
+        true => wrapSub 0 gap
+        false => gap
+
+keepNearby(r, acc, other) =
+    match killedNearby(r, other) && listLength acc < maxNearbyKills
+        true => listAppend acc "    killed nearby by the same tests: ${editText other.mutant}"
+        false => acc
+
+survivorLines(results, r) =
+    nearest = listSortBy results (\(a, b) => wrapSub (lineDistance(r, a)) (lineDistance(r, b)))
+    listConcat [survivorLine r] (foldList nearest [] (\(acc, o) => keepNearby(r, acc, o)))
+
+lineIfRank(ops, results, rank, acc, r) =
     match survivorRank(ops, r) == rank
-        true => listAppend acc (survivorLine r)
+        true => listConcat acc (survivorLines(results, r))
         false => acc
 
 linesOfRank(ops, results, rank) =
-    foldList results [] (\(acc, r) => lineIfRank(ops, rank, acc, r))
+    foldList results [] (\(acc, r) => lineIfRank(ops, results, rank, acc, r))
+
+countSurvivor(ops, n, r) =
+    match survivorRank(ops, r) < 0
+        true => n
+        false => wrapAdd n 1
+
+survivorCount(ops, results) = foldList results 0 (\(n, r) => countSurvivor(ops, n, r))
 
 percentText p =
     match p
@@ -105,6 +144,6 @@ terminalReport events =
     s = scoreOf results
     head = match survivors
         [] => ["No survivors."]
-        _ => listConcat ["Survivors (${listLength survivors}):"] survivors
+        _ => listConcat ["Survivors (${survivorCount(ops, results)}):"] survivors
     tail = ["MutantKit: ${countsLine s}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
     joinWith(listConcat (listConcat head tail) (honestyLines s), "\n")

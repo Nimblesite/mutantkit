@@ -336,7 +336,7 @@ The canonical report: the [mutation-testing-elements schema](https://github.com/
 
 ### Survivors first [REPORT-SURVIVOR]
 
-Every human-facing report leads with the survivors: file, line, the change as a diff, the tests that ran and passed, and which nearby mutants those tests did kill. Survivors are ordered by how actionable they are: covered before uncovered, default operators before others ([Kaufman2022]).
+Every human-facing report leads with the survivors: file, line, the change as a diff, the tests that ran and passed, and which nearby mutants those tests did kill (in the same file, at most three, nearest line first). Survivors are ordered by how actionable they are: covered before uncovered, default operators before others ([Kaufman2022]).
 
 ### A survivor is a task [REPORT-AGENT]
 

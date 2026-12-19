@@ -18,16 +18,10 @@ terminalStream () =
 testTerminalReport () =
     text = terminalReport (terminalStream ())
     lines = split(text, "\n") ?: []
-    expect (listLength lines) 8
-    expect (listGet lines 0 ?: "") "Survivors (5):"
-    expect (listGet lines 1 ?: "") "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)"
-    expect (listGet lines 2 ?: "") "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\`"
-    expect (listGet lines 3 ?: "") "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)"
-    expect (listGet lines 4 ?: "") "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`"
-    expect (listGet lines 5 ?: "") "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`"
-    expect (listGet lines 6 ?: "") "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"
-    expect (startsWith(listGet lines 7 ?: "", "Mutation score 16.66666666666666")) true
-    expect (endsWith(listGet lines 7 ?: "", "% (covered 25.0%)")) true
+    expect (listLength lines) 9
+    expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
+    expect (startsWith(listGet lines 8 ?: "", "Mutation score 16.66666666666666")) true
+    expect (endsWith(listGet lines 8 ?: "", "% (covered 25.0%)")) true
     expect (escapeTerminal "\tü\r") "\\x09ü\\x0d"
 
 testTerminalEdges () =
@@ -38,3 +32,20 @@ testTerminalEdges () =
     expect (startsWith(dishonest, "No survivors.\nMutantKit: 2 mutants: 1 killed")) true
     expect (joinWith(["", "a", ""], "|")) "|a|"
     expect (joinWith([], "|")) ""
+
+// A mutant at `line` of `file`, `+` becomes `repl`, with `status`.
+lineResult(file, line, repl, status) =
+    sp = Span(startByte = line, endByte = wrapAdd line 1, startLine = line, startColumn = 1, endLine = line, endColumn = 2)
+    MutantFinished(_0 = resultFor(mutantWith("m${line}${repl}", file, sp, "+", repl, "core/arithmetic.add-sub"), status))
+
+killedBy ids = Killed(_0 = TestIds(ids = ids))
+
+// A survivor lists at most three mutants its passing tests killed in the same file, nearest line first
+// [REPORT-SURVIVOR]: other files, other tests, other survivors and untested mutants are never listed.
+testNearbyKills () =
+    a = "src/a.a"
+    stream = [lineResult(a, 10, "-", Survived(_0 = TestIds(ids = ["t1", "t2"]))), lineResult(a, 30, "*", killedBy ["t1"]), lineResult(a, 12, "/", killedBy ["t2"]), lineResult(a, 4, "%", killedBy ["t3", "t1"]), lineResult("src/b.a", 10, "*", killedBy ["t1"]), lineResult(a, 10, "/", killedBy ["t9"]), lineResult(a, 11, "*", Survived(_0 = TestIds(ids = ["t1"]))), lineResult(a, 9, "*", killedBy ["t1"]), lineResult(a, 20, "%", NoCoverage), lineResult(a, 13, "-", Timeout(_0 = Deadline(millis = 9)))]
+    lines = split(terminalReport stream, "\n") ?: []
+    expect (firstOf(lines, 10)) ["Survivors (3):", "  SURVIVED src/a.a:10:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t2)", "    killed nearby by the same tests: src/a.a:9:1 core/arithmetic.add-sub: `+` -> `*`", "    killed nearby by the same tests: src/a.a:12:1 core/arithmetic.add-sub: `+` -> `/`", "    killed nearby by the same tests: src/a.a:4:1 core/arithmetic.add-sub: `+` -> `%`", "  SURVIVED src/a.a:11:1 core/arithmetic.add-sub: `+` -> `*` (passed: t1)", "    killed nearby by the same tests: src/a.a:9:1 core/arithmetic.add-sub: `+` -> `*`", "    killed nearby by the same tests: src/a.a:4:1 core/arithmetic.add-sub: `+` -> `%`", "    killed nearby by the same tests: src/a.a:30:1 core/arithmetic.add-sub: `+` -> `*`", "  NO COVERAGE src/a.a:20:1 core/arithmetic.add-sub: `+` -> `%`"]
+    expect (startsWith(listGet lines 10 ?: "", "MutantKit: 10 mutants: 6 killed, 1 timeout, 2 survived, 1 no coverage")) true
+    expect (listLength lines) 12

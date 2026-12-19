@@ -15,16 +15,7 @@ testCommandRunner () =
     ok = Exited(code = 0)
     bad = Exited(code = 1)
     gone = Died(why = "no such command")
-    expect (judged(None, ok)) "survived"
-    expect (judged(None, bad)) "killed"
-    expect (judged(None, Exited(code = 137))) "killed"
-    expect (judged(None, gone)) "runtimeError"
-    expect (judged(Some(value = ok), ok)) "survived"
-    expect (judged(Some(value = ok), bad)) "killed"
-    expect (judged(Some(value = bad), ok)) "compileError"
-    expect (judged(Some(value = bad), bad)) "compileError"
-    expect (judged(Some(value = gone), bad)) "runtimeError"
-    expect (judged(Some(value = ok), gone)) "runtimeError"
+    expect [judged(None, ok), judged(None, bad), judged(None, Exited(code = 137)), judged(None, gone), judged(Some(value = ok), ok), judged(Some(value = ok), bad), judged(Some(value = bad), ok), judged(Some(value = bad), bad), judged(Some(value = gone), bad), judged(Some(value = ok), gone)] ["survived", "killed", "killed", "runtimeError", "survived", "killed", "compileError", "compileError", "runtimeError", "runtimeError"]
     expect (commandOutcome(Some(value = Exited(code = 2)), ok)) (BuildFailed(_0 = "the build command exited 2"))
     expect (statusKey (judgeRun(true, 6500, commandOutcome(None, ok)))) "timeout"
     expect (judgeRun(true, 6500, commandOutcome(Some(value = bad), bad))) (Timeout(_0 = Deadline(millis = 6500)))
