@@ -1,0 +1,19 @@
+// Executable entry point for the `mutantkit-ospreyast` program plugin [ARCH-PLUGIN-FORMS] [GENERATOR-OSPREY].
+
+serveStdin cfg =
+    match input ()
+        None => 0
+        Some line =>
+            match handleJsonLine(cfg, line)
+                SkipLine => serveStdin cfg
+                StopServing => 0
+                EmitReply text =>
+                    print text
+                    serveStdin cfg
+
+main () =
+    match parseCliArgs (args ())
+        Error msg =>
+            print "${generatorName ()}: ${msg}"
+            1
+        Success cfg => serveStdin cfg

@@ -44,11 +44,10 @@ flowchart LR
 
 Rust is banned from this repository, and so is any other compiled language in its place. The engine, every generator, every runner and every tool MutantKit ships is written in Osprey. Scripts that only drive the build (shell, Python in `scripts/`) are not product code and ship nothing.
 
-Four Rust crates exist under `src/toolchain/` from before this rule. They are legacy. Nothing is added to them; each is ported to Osprey and deleted, in this order:
+Three Rust crates remain under `src/toolchain/` from before this rule (`mutantkit-ospreyast` has been ported to `src/osprey/packages/generator-osprey` and deleted). They are legacy. Nothing is added to them; each is ported to Osprey and deleted, in this order:
 
 | Legacy crate | Becomes |
 | --- | --- |
-| `mutantkit-ospreyast` | An Osprey program over `osprey --ast-json` ([GENERATOR-OSPREY]). Nothing blocks it |
 | `mutantkit-treesitter` | An Osprey program that calls tree-sitter's C library through Osprey's foreign function interface ([GENERATOR-TREESITTER]); the packs stay data |
 | `mutantkit-model` | Deleted with the last Rust program: the Osprey model code generated from [docs/models/mutation.td](../models/mutation.td) is the only one |
 | `mutantkit-exec` | Osprey's own process builtins, when [osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787) and [#788](https://github.com/Nimblesite/osprey/issues/788) ship ([RUNNER-COMMAND-EXEC]) |
@@ -158,7 +157,7 @@ The generator is a program plugin ([ARCH-PLUGIN-FORMS]). Today it is legacy Rust
 
 Osprey's compiler already parses every flavor to one canonical tree and prints it (`osprey <file> --ast-json`). The long-term, type-aware Osprey generator will live in the Osprey repository, walk that tree, map each node back to its source span, and apply an operator only where the replacement still type-checks across the default, ML, Python, TypeScript and Dart flavors.
 
-Until the Osprey repository ships that type-aware generator, an interim program plugin (`mutantkit-ospreyast`, under `src/toolchain/crates/mutantkit-ospreyast`) lives in this repository ([ARCH-PLUGIN-FORMS]). It runs the pinned compiler with `--ast-json`, verifies that the exact source bytes at each `Binary` node's span match the operator before emitting a mutant (skipping nodes whose span is absent or does not match, never guessing), and obeys the same identity, suppression and input-safety rules as the tree-sitter generator ([MODEL-MUTANT-ID], [FILTER-SUPPRESS], [SAFETY-INPUT]).
+Until the Osprey repository ships that type-aware generator, an interim Osprey program plugin (`mutantkit-ospreyast`, under `src/osprey/packages/generator-osprey`) lives in this repository ([ARCH-PLUGIN-FORMS]). It runs the pinned compiler with `--ast-json`, verifies that the exact source bytes at each `Binary` node's span match the operator before emitting a mutant (skipping nodes whose span is absent or does not match, never guessing), and obeys the same identity, suppression and input-safety rules as the tree-sitter generator ([MODEL-MUTANT-ID], [FILTER-SUPPRESS], [SAFETY-INPUT]).
 
 A Dart file can therefore be mutated by either generator. The tree-sitter pack works on any Dart; the Osprey generator works on Dart that Osprey compiles and knows its types. [CONFORM-SUITE] compares them on the same corpus.
 

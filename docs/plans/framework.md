@@ -92,7 +92,7 @@ Done in the dart_mutant repository, by its own pull requests.
 
 The interim generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
 
-- [x] Interim Osprey AST generator program plugin (`src/toolchain/crates/mutantkit-ospreyast`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
+- [x] Interim Osprey AST generator program plugin (`mutantkit-ospreyast`, now in Osprey under `src/osprey/packages/generator-osprey`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
 - [ ] The type-aware Osprey generator in the Osprey repository over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
 - [ ] `osprey mutate` as the `osprey` preset ([MIGRATE-OSPREY], [CONFIG-PRESET])
 - [ ] Generator conformance per flavor, and the Dart flavor compared with the tree-sitter `dart` pack on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])

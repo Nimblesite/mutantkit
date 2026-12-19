@@ -1,0 +1,69 @@
+// Untrusted path refusal, symlink checks, and SHA-256/UTF-8 source reading [SAFETY-INPUT] [MODEL-SOURCE-FILE].
+
+type VerifiedSource =
+    absPath : string
+    source : string
+
+type CmdCapture =
+    exitCode : int
+    outText : string
+    errText : string
+
+runCapture(prog, argv) =
+    use proc <- andThen (runArgv(prog, argv, ""))
+    cap = CmdCapture(exitCode = runStatus proc ?: -1, outText = runStdout proc ?: "", errText = runStderr proc ?: "")
+    match runFree proc
+        _ => Success(value = cap)
+
+canonicalPath path =
+    use cap <- andThen (runCapture("realpath", ["--", path]))
+    match cap.exitCode == 0
+        true => Success(value = stripLineBreak cap.outText)
+        false => Error(message = trim cap.errText)
+
+canonicalRoot root =
+    match canonicalPath root
+        Error err => Error(message = "invalid project root '${root}': ${err}")
+        Success canon =>
+            match listDir canon
+                Error err => Error(message = "invalid project root '${root}': ${err}")
+                Success _ => Success(value = canon)
+
+hasDrivePrefix path =
+    byteLength path >= 2 && (byteAt path 1 ?: 0) == 58
+
+hasParentSegment path =
+    foldList (split(path, "/") ?: []) false (\(bad, seg) => bad || seg == "..")
+
+isSafeRelative rel =
+    rel != "" && !startsWith(rel, "/") && !contains(rel, "\\") && !hasDrivePrefix rel && !hasParentSegment rel
+
+safeJoin(canonRoot, rel) =
+    match isSafeRelative rel
+        false => Error(message = "path '${rel}' escapes project root")
+        true =>
+            joined = "${canonRoot}/${rel}"
+            match pathKind joined ?: "other"
+                "missing" => Error(message = "cannot open '${rel}': file does not exist")
+                "symlink" => Error(message = "path '${rel}' escapes project root via symlink")
+                "file" => verifyJoinedTarget(canonRoot, rel, joined)
+                _ => Error(message = "cannot read '${rel}': not a readable regular file")
+
+verifyJoinedTarget(canonRoot, rel, joined) =
+    use canon <- andThen (mapErr(canonicalPath joined, \err => "cannot open '${rel}': ${err}"))
+    match startsWith(canon, "${canonRoot}/")
+        true => Success(value = canon)
+        false => Error(message = "path '${rel}' escapes project root via symlink")
+
+readVerifiedSource(absPath, file) =
+    use size <- andThen (mapErr(fileSize absPath, \err => "cannot read '${file.path}': ${err}"))
+    use bytes <- andThen (mapErr(readFileBytes(absPath, 0, size), \err => "cannot read '${file.path}': ${err}"))
+    actualHash = sha256Bytes bytes
+    match actualHash == file.contentHash
+        false => Error(message = "content hash mismatch for '${file.path}': expected ${file.contentHash}, got ${actualHash}")
+        true =>
+            match checkUtf8Bytes bytes == 0
+                false => Error(message = "'${file.path}' is not valid UTF-8")
+                true =>
+                    use text <- andThen (mapErr(readFile absPath, \err => "cannot read '${file.path}': ${err}"))
+                    Success(value = VerifiedSource(absPath = absPath, source = text))

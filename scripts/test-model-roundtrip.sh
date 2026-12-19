@@ -152,8 +152,8 @@ for _ in $(seq 1 30); do kill -0 "$gc" 2> /dev/null || break; sleep 0.1; done
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "the killed run changed the project"; exit 1; }
 
 echo "==> Step 10: Osprey AST generator + conformance fixture driven directly by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
-cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-ospreyast
-ospreyast_bin="$PWD/src/toolchain/target/debug/mutantkit-ospreyast${exe}"
+"$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
+ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
 osprey_conform=tests/fixtures/conform/osprey
 osprey_before=$(git status --porcelain -- "$osprey_conform")
 "$work/mutantkit${exe}" list "$osprey_conform/project" osprey-ml .ospml --source src --exec "$exec_bin" --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null

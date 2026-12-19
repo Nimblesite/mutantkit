@@ -53,7 +53,7 @@ Survivors (8):
 MutantKit: 41 mutants in 3 files: 24 killed, 0 timeout, 8 survived, 0 no coverage, 1 compile error, 0 runtime error, 8 ignored
 Mutation score 75.0% (covered 75.0%)</code></pre>
 
-<p><code>--build</code> must be the real compiler, so a mutant that does not compile is a compile error and never a kill. For Osprey code the generator is <code>mutantkit-ospreyast --compiler osprey</code>. <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> prints a finished run again.</p>
+<p><code>--build</code> must be the real compiler, so a mutant that does not compile is a compile error and never a kill. For Osprey code the generator is <code>mutantkit-ospreyast --compiler osprey</code> (built from <code>src/osprey/packages/generator-osprey/cli</code>). <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> prints a finished run again.</p>
 
 <h2>Where it is going</h2>
 
@@ -64,7 +64,7 @@ Mutation score 75.0% (covered 75.0%)</code></pre>
   <tr><td>Your language</td><td>An operator pack and, if you want speed, a runner. Until then the <code>command</code> runner works with any test command</td></tr>
 </table>
 
-<p><b>MutantKit is written in Osprey. Rust is banned.</b> The Rust still under <code>src/toolchain/</code> (two generators, the model crate and the process helper) is legacy from before that rule: nothing is added to it, and each crate is being ported to Osprey and deleted. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
+<p><b>MutantKit is written in Osprey. Rust is banned.</b> The Rust still under <code>src/toolchain/</code> (the tree-sitter generator, the model crate and the process helper) is legacy from before that rule: nothing is added to it, and each crate is being ported to Osprey and deleted. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
 
 <h2>What it promises</h2>
 

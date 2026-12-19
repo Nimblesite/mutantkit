@@ -1,0 +1,169 @@
+// Inline comment suppression parsing and matching [FILTER-SUPPRESS].
+
+type ByteRange =
+    lo : int
+    hi : int
+
+type SourceLine =
+    text : string
+    lineStart : int
+
+type Directive =
+    commentLine : int
+    targetLine : int
+    target : string
+    reason : string
+    matched : bool
+
+type ParsedDirective =
+    slashPos : int
+    parsedTarget : string
+    parsedReason : string
+
+type SuppressionHit =
+    directives : List<Directive>
+    suppression : Option<Suppression>
+
+stripLineBreak text =
+    n = byteLength text
+    match n > 0
+        false => text
+        true =>
+            last = byteAt text (wrapSub n 1) ?: 0
+            match last == 10 || last == 13
+                true => stripLineBreak (substring(text, 0, wrapSub n 1) ?: "")
+                false => text
+
+splitLinesAcc(source, lineStarts, idx, total, srcLen, acc) =
+    match idx >= total
+        true => acc
+        false =>
+            start = listGet lineStarts idx ?: srcLen
+            match start >= srcLen
+                true => acc
+                false =>
+                    endPos = listGet lineStarts (wrapAdd idx 1) ?: srcLen
+                    raw = substring(source, start, endPos) ?: ""
+                    entry = SourceLine(text = stripLineBreak raw, lineStart = start)
+                    splitLinesAcc(source, lineStarts, wrapAdd idx 1, total, srcLen, listAppend acc entry)
+
+splitSourceLines(source, lineStarts) =
+    splitLinesAcc(source, lineStarts, 0, listLength lineStarts, byteLength source, [])
+
+inAnyRange(ranges, bytePos) =
+    foldList ranges false (\(hit, r) => hit || (r.lo <= bytePos && bytePos < r.hi))
+
+findCommentSlash(line, lineStart, fromPos, ranges) =
+    lineLen = byteLength line
+    match fromPos >= lineLen
+        true => None
+        false =>
+            tail = substring(line, fromPos, lineLen) ?: ""
+            match indexOf(tail, "//")
+                Error _ => None
+                Success rel =>
+                    pos = wrapAdd fromPos rel
+                    match inAnyRange(ranges, wrapAdd lineStart pos)
+                        true => Some(value = pos)
+                        false => findCommentSlash(line, lineStart, wrapAdd pos 2, ranges)
+
+parseDirectiveBody(rest, commentLine) =
+    match indexOf(rest, "--")
+        Error _ => Error(message = "line ${commentLine}: suppression missing mandatory `-- <reason>`")
+        Success sep =>
+            target = trim (substring(rest, 0, sep) ?: "")
+            reason = trim (substring(rest, wrapAdd sep 2, byteLength rest) ?: "")
+            match target == "" || reason == ""
+                true => Error(message = "line ${commentLine}: suppression requires both target and `-- <reason>`")
+                false => Success(value = ParsedDirective(slashPos = 0, parsedTarget = target, parsedReason = reason))
+
+extractDirectiveRest comment =
+    prefix = "mutantkit: ignore"
+    pLen = byteLength prefix
+    match startsWith(comment, prefix)
+        false => None
+        true =>
+            rest = substring(comment, pLen, byteLength comment) ?: ""
+            match rest == "" || isAsciiSpace (byteAt rest 0 ?: 0)
+                true => Some(value = rest)
+                false => None
+
+directiveAt(line, lineStart, ranges, lineNo) =
+    match findCommentSlash(line, lineStart, 0, ranges)
+        None => Success(value = None)
+        Some pos =>
+            comment = trim (substring(line, wrapAdd pos 2, byteLength line) ?: "")
+            match extractDirectiveRest comment
+                None => Success(value = None)
+                Some rest =>
+                    use parsed <- andThen (parseDirectiveBody(rest, lineNo))
+                    Success(value = Some(value = ParsedDirective(slashPos = pos, parsedTarget = parsed.parsedTarget, parsedReason = parsed.parsedReason)))
+
+sourceLineAt(sourceLines, idx) =
+    listGet sourceLines idx ?: SourceLine(text = "", lineStart = 0)
+
+nextCodeLineAt(sourceLines, idx, total, fallback, ranges) =
+    match idx >= total
+        true => fallback
+        false =>
+            sl = sourceLineAt(sourceLines, idx)
+            trimmed = trimStart sl.text
+            match trimmed == "" || startsWith(trimmed, "//")
+                true => nextCodeLineAt(sourceLines, wrapAdd idx 1, total, fallback, ranges)
+                false =>
+                    indent = wrapSub (byteLength sl.text) (byteLength trimmed)
+                    match inAnyRange(ranges, wrapAdd sl.lineStart indent)
+                        true => nextCodeLineAt(sourceLines, wrapAdd idx 1, total, fallback, ranges)
+                        false => wrapAdd idx 1
+
+resolveTargetLine(sourceLines, idx, pos, ranges) =
+    sl = sourceLineAt(sourceLines, idx)
+    lineNo = wrapAdd idx 1
+    before = trim (substring(sl.text, 0, pos) ?: "")
+    match before == ""
+        true => nextCodeLineAt(sourceLines, wrapAdd idx 1, listLength sourceLines, lineNo, ranges)
+        false => lineNo
+
+parseSuppressionsAcc(sourceLines, idx, total, ranges, acc) =
+    match idx >= total
+        true => Success(value = acc)
+        false =>
+            sl = sourceLineAt(sourceLines, idx)
+            lineNo = wrapAdd idx 1
+            use found <- andThen (directiveAt(sl.text, sl.lineStart, ranges, lineNo))
+            nextAcc = match found
+                None => acc
+                Some pd =>
+                    tLine = resolveTargetLine(sourceLines, idx, pd.slashPos, ranges)
+                    listAppend acc (Directive(commentLine = lineNo, targetLine = tLine, target = pd.parsedTarget, reason = pd.parsedReason, matched = false))
+            parseSuppressionsAcc(sourceLines, wrapAdd idx 1, total, ranges, nextAcc)
+
+parseSuppressions(source, lineStarts, commentRanges) =
+    sourceLines = splitSourceLines(source, lineStarts)
+    parseSuppressionsAcc(sourceLines, 0, listLength sourceLines, commentRanges, [])
+
+directiveMatches(dir, startLine, endLine, operatorId, slug) =
+    inLines = dir.targetLine >= startLine && dir.targetLine <= endLine
+    lc = toLowerCase dir.target
+    inLines && (dir.target == operatorId || lc == slug || lc == "all")
+
+matchSuppressionAcc(remaining, startLine, endLine, operatorId, slug, seen) =
+    match remaining
+        [] => SuppressionHit(directives = seen, suppression = None)
+        [head, ...tail] =>
+            match directiveMatches(head, startLine, endLine, operatorId, slug)
+                true =>
+                    updated = Directive(commentLine = head.commentLine, targetLine = head.targetLine, target = head.target, reason = head.reason, matched = true)
+                    SuppressionHit(directives = listConcat (listAppend seen updated) tail, suppression = Some(value = Suppression(reason = head.reason, by = "comment")))
+                false => matchSuppressionAcc(tail, startLine, endLine, operatorId, slug, listAppend seen head)
+
+matchSuppression(directives, startLine, endLine, operatorId, category) =
+    matchSuppressionAcc(directives, startLine, endLine, operatorId, classSlug category, [])
+
+ensureAllMatched(filePath, directives) =
+    match directives
+        [] => Success(value = 0)
+        [head, ...tail] =>
+            match head.matched
+                false => Error(message = "${filePath}:${head.commentLine}: unused suppression for '${head.target}'")
+                true => ensureAllMatched(filePath, tail)

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rust_dir=src/toolchain
-osprey_packages=(src/osprey/packages/model src/osprey/packages/engine)
+osprey_packages=(src/osprey/packages/model src/osprey/packages/engine src/osprey/packages/generator-osprey)
 coverage_dir=target/coverage
 
 py() {
@@ -19,18 +19,18 @@ case "${1:-}" in
   build)
     (cd "$rust_dir" && cargo clippy --locked --all-targets -- -D warnings)
     osprey=$(scripts/osprey-compiler.sh)
-    for p in "${osprey_packages[@]}" src/osprey/packages/engine/cli; do "$osprey" "$p" --warnings-as-errors; done
-    "$osprey" fmt --check src/osprey/packages/engine
+    for p in "${osprey_packages[@]}" src/osprey/packages/engine/cli src/osprey/packages/generator-osprey/cli; do "$osprey" "$p" --warnings-as-errors; done
+    "$osprey" fmt --check src/osprey/packages/engine src/osprey/packages/generator-osprey
     ;;
   test-rust)
     mkdir -p "$coverage_dir"
-    MUTANTKIT_OSPREY=$(scripts/osprey-compiler.sh)
-    export MUTANTKIT_OSPREY
     (cd "$rust_dir" && cargo llvm-cov --locked --lcov --output-path "../../$coverage_dir/rust.lcov")
     ;;
   test-osprey)
     mkdir -p "$coverage_dir"
     osprey=$(scripts/osprey-compiler.sh)
+    MUTANTKIT_OSPREY="$osprey"
+    export MUTANTKIT_OSPREY
     # `mutantkit run` tests start real processes under the helper that kills them [RUNNER-COMMAND-EXEC].
     (cd "$rust_dir" && cargo build --locked --quiet -p mutantkit-exec)
     MUTANTKIT_EXEC="$PWD/$rust_dir/target/debug/mutantkit-exec$( [ "${OS:-}" = Windows_NT ] && echo .exe || true )"
