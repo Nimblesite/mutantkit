@@ -132,26 +132,41 @@ makeWorkspace(project, scratch, worker, extraSkip) =
     use _ <- andThen (copyInto(links.root, root, CopyRule(skip = listConcat (neverCopied ()) extraSkip, links = links.paths)))
     Success(value = Workspace(root = root, worker = worker))
 
-// One mutant's edit of a workspace file: where, its original bytes, and the mutated text.
+// A workspace file must be its own canonical path under the workspace root, so a link planted in the copy by a
+// build or test command can never make the engine read or write outside the copy [SAFETY-SOURCE-UNTOUCHED]
+// [SAFETY-INPUT].
+plainWorkspacePath(root, rel) =
+    use realRoot <- andThen (canonical root)
+    expected = "${realRoot}/${rel}"
+    match (canonical expected ?: "") == expected
+        true => Success(value = expected)
+        false => Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
+
+// One mutant's edit of a workspace file: where, its relative path, its original bytes, and the mutated text.
 type Edit =
     path : string
+    rel : string
     original : string
     mutated : string
 
 // The edit a mutant makes in the workspace, or why it cannot be made: then it never runs [MODEL-MUTANT]
-// [SAFETY-INPUT].
+// [SAFETY-INPUT] [SAFETY-SOURCE-UNTOUCHED].
 editIn(ws, mutant) =
     use rel <- andThen (checkedPath mutant.file)
-    path = "${ws.root}/${rel}"
-    use original <- andThen (readFile path)
+    use realPath <- andThen (plainWorkspacePath(ws.root, rel))
+    use original <- andThen (readFile realPath)
     use mutated <- andThen (applyMutant(original, mutant))
-    Success(value = Edit(path = path, original = original, mutated = mutated))
+    Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated))
+
+restoreEdit(root, edit) =
+    use realPath <- andThen (plainWorkspacePath(root, edit.rel))
+    writeFile(realPath, edit.original)
 
 // Write the edit into the copy, run, then put the original bytes back whatever the run did. A copy that cannot be put
 // back no longer matches the project for any later mutant, so that stops the run [EXEC-WORKSPACE] [SCORE-HONEST].
 withEdit(ws, edit, run) =
     use _ <- andThen (writeFile(edit.path, edit.mutated))
     outcome = run ws
-    match writeFile(edit.path, edit.original)
+    match restoreEdit(ws.root, edit)
         Success _ => Success(value = outcome)
         Error why => Error(message = "could not restore ${edit.path}, so the workspace no longer matches the project: ${why}")

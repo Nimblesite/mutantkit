@@ -212,6 +212,39 @@ testRelativeAndExecutable () =
     expect (fileMode "${project}/test.sh" ?: 0) 420
     cleanBase ()
 
+// Run `mutants` with a build script that plants a link in the worker copy.
+runPlanted(project, name, mutants, buildArgs, testArgs) =
+    cmd = listConcat (listConcat ["--build", "sh", "-c"] buildArgs) (listConcat ["--test"] testArgs)
+    runWith(project, name, mutants, [], listConcat (fast ()) cmd)
+
+checkPlantedRuntime(project, name, mutants, buildArgs, testArgs) =
+    failsWith(runPlanted(project, name, mutants, buildArgs, testArgs), "RUN FAILED: 1 of 1 mutants are RuntimeError")
+
+// A build or test command planting a link in the worker copy can never make the engine write into the user's tree
+// or through any link: a pre-existing link is a RuntimeError, and a link planted mid-run refuses restore and stops
+// the run [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] [SCORE-HONEST].
+checkPlantedLinks(project, base) =
+    seen1 = "${base}/plant-file.log"
+    watchCmd = ["sh", "-c", "cat \"$1\" >> \"$2\"; grep -q 'a + b' calc.src", "_", "${project}/calc.src"]
+    checkPlantedRuntime(project, "plant-file", oneMutant (), ["ln -sf \"$1\" calc.src", "_", "${project}/calc.src"], listAppend watchCmd seen1)
+    expect [has(textOf "${base}/plant-file/${elementsFileName ()}", "is a link or missing"), has(textOf seen1, "a - b")] [true, false]
+    seen2 = "${base}/plant-mid.log"
+    out2 = runPlanted(project, "plant-mid", [calcEdit("s", 27, 31, "keep", "kept"), killer ()], ["grep -q kept calc.src && ln -sf \"$1\" calc.src; exit 0", "_", "${project}/calc.src"], listAppend watchCmd seen2)
+    failsWith(out2, "could not restore ${base}/plant-mid/workspace/worker-0/calc.src")
+    expect [has(out2.text, "is a link or missing"), has(textOf seen2, "a - b")] [true, false]
+    expectIncomplete("${base}/plant-mid", "0 of 2")
+    checkPlantedLinkKinds(project, base)
+
+checkPlantedLinkKinds(project, base) =
+    succeeds (makeDir "${project}/sub")
+    succeeds (writeFile("${project}/sub/inner.src", "x = a + b\n"))
+    checkPlantedRuntime(project, "plant-dir", [edit("subk", "sub/inner.src", 6, 7, "+", "-")], ["rm -rf sub && ln -s \"$1\" sub", "_", "${project}/sub"], ["sh", "-c", "grep -q 'a + b' sub/inner.src"])
+    expect (textOf "${project}/sub/inner.src") "x = a + b\n"
+    dangling = "${base}/must-not-exist.src"
+    checkPlantedRuntime(project, "plant-dang", oneMutant (), ["ln -sf \"$1\" calc.src", "_", dangling], ["true"])
+    expect (isError (readFile dangling)) true
+    checkPlantedRuntime(project, "plant-int", oneMutant (), ["ln -sf 'data é.src' calc.src"], ["true"])
+
 // Every link in the project is a link in the copy, whatever it points to: a file or a folder of the project, a file
 // outside it, nothing at all. The test command sees them, and what they point to is never changed [SAFETY-INPUT].
 testLinksKept () =
@@ -225,4 +258,6 @@ testLinksKept () =
     expectOneKilled out
     expect [textOf "${base}/outside.txt", textOf "${project}/mirror", textOf "${project}/calc.src"] ["theirs", calcText (), calcText ()]
     noWorkspace "${base}/links"
+    checkPlantedLinks(project, base)
+    expect (textOf "${project}/calc.src") (calcText ())
     cleanBase ()
