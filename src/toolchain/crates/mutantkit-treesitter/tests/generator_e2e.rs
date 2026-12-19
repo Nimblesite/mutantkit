@@ -345,3 +345,41 @@ fn refuses_bad_hash_escape_path_suppressions_and_bad_cli() {
 
     let _ = fs::remove_dir_all(&proj);
 }
+
+fn generated_ids(engine: &GeneratorEngine, label: &str, source: &str) -> Vec<(String, String, i64)> {
+    let Some(proj) = make_temp_project(label, &[("m.py", source)]) else {
+        return vec![];
+    };
+    let job = GenerateJob {
+        root: proj.to_string_lossy().into_owned(),
+        files: vec![SourceFile { path: "m.py".to_owned(), content_hash: sha256_hex(source), language: "python".to_owned() }],
+        operator_ids: vec!["core/arithmetic.swap".to_owned()],
+    };
+    let reply = engine.generate(&job);
+    let _ = fs::remove_dir_all(&proj);
+    let GeneratorReply::Generated(generated) = reply else {
+        return vec![];
+    };
+    generated.mutants.into_iter().map(|m| (m.original, m.id, m.span.start_line)).collect()
+}
+
+/// [MODEL-MUTANT-ID] code moving up or down a file keeps its ids, at module level too.
+#[test]
+fn module_level_ids_survive_unrelated_edits() {
+    let Ok(pack) = load_pack(&python_pack_dir()) else {
+        assert_eq!(0, 1, "python pack failed to load");
+        return;
+    };
+    let engine = GeneratorEngine::new(vec![pack]);
+    let before = generated_ids(&engine, "ids-before", "x = 1 + 2\ndef f(a):\n    return a * 3\n");
+    let after = generated_ids(&engine, "ids-after", "import os\n\nx = 1 + 2\ndef f(a):\n    return a * 3\ny = 4\nz = 5 % 6\n");
+    assert_eq!(before.len(), 2);
+    assert_eq!(after.len(), 3);
+    for ((orig_b, id_b, line_b), (orig_a, id_a, line_a)) in before.iter().zip(&after) {
+        assert_eq!(orig_b, orig_a);
+        assert_eq!(id_b, id_a, "id of `{orig_b}` changed after an unrelated edit");
+        assert_eq!(line_a - line_b, 2, "the edit moved `{orig_b}` down two lines");
+    }
+    let distinct: HashSet<_> = after.iter().map(|(_, id, _)| id).collect();
+    assert_eq!(distinct.len(), 3);
+}
