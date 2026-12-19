@@ -503,3 +503,62 @@ time.sleep(0.15)
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Double-forked `setsid()` daemons whose intermediate parent exits immediately (<50 ms poll),
+/// reparenting the leaf to PID 1 with a dead `pgid`, are still discovered and killed on macOS
+/// via `KERN_PROCARGS2` env-token matching (and on Linux via `PR_SET_CHILD_SUBREAPER`)
+/// (`[SAFETY-CLEANUP]`, `[RUNNER-COMMAND-EXEC]`).
+#[cfg(unix)]
+#[test]
+fn double_fork_setsid_daemons_are_killed_on_deadline() {
+    let dir = temp_dir("double-fork");
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let (st3, d1_file, d2_file) = (path("s3.json"), dir.join("d1.pid"), dir.join("d2.pid"));
+    let script3 = r#"
+import os, sys, time
+p1 = os.fork()
+if p1 == 0:
+    os.setsid()
+    p2 = os.fork()
+    if p2 == 0:
+        open(sys.argv[1], "w").write(str(os.getpid()))
+        time.sleep(30)
+        os._exit(0)
+    os._exit(0)
+os.waitpid(p1, 0)
+p3 = os.fork()
+if p3 == 0:
+    os.setsid()
+    p4 = os.fork()
+    if p4 == 0:
+        open(sys.argv[2], "w").write(str(os.getpid()))
+        os.execv(sys.executable, [sys.executable, "-c", "import time; time.sleep(30)"])
+    os._exit(0)
+os.waitpid(p3, 0)
+time.sleep(30)
+"#;
+    let args3 = vec![
+        "--deadline-ms".into(), "300".into(),
+        "--status".into(), st3.clone(),
+        "--".into(), "python3".into(), "-c".into(), script3.into(),
+        d1_file.to_string_lossy().into_owned(),
+        d2_file.to_string_lossy().into_owned(),
+    ];
+    let out3 = run_piped_with_guard(&args3, Duration::from_secs(4));
+    let (d1, d2) = (wait_for_pid_file(&d1_file), wait_for_pid_file(&d2_file));
+    let (d1_dead, d2_dead) = (
+        d1 > 0 && wait_until_dead(d1, Duration::from_secs(2)),
+        d2 > 0 && wait_until_dead(d2, Duration::from_secs(2)),
+    );
+    for pid in [d1, d2] {
+        if pid > 0 && pid_alive(pid) {
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+    }
+    assert!(out3.is_some(), "helper hung on double-fork setsid daemon");
+    assert_eq!(read_status(Path::new(&st3)), CommandEnd::TimedOut(Deadline { millis: 300 }));
+    assert!(d1_dead, "double-fork setsid daemon {d1} survived deadline");
+    assert!(d2_dead, "double-fork setsid exec'd daemon {d2} survived deadline");
+
+    let _ = fs::remove_dir_all(&dir);
+}
