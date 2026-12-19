@@ -1,0 +1,53 @@
+// The run folder [REPORT-EVENTS] [REPORT-FORMATS]: the `events` reporter writes one JSON event per line, and every
+// other report is rebuilt from that file by `mutantkit report`, without rerunning anything.
+
+eventsFileName () = "events.jsonl"
+
+elementsFileName () = "mutation-report.json"
+
+encodeEach(events, acc) =
+    match events
+        [] => Success(value = acc)
+        [head, ...tail] =>
+            use line <- andThen (encodeEvent head)
+            encodeEach(tail, listAppend acc line)
+
+// The `events` reporter: one JSON object per line, in order.
+eventsText events =
+    use lines <- andThen (encodeEach(events, []))
+    Success(value = joinWith(lines, "\n"))
+
+decodeEach(lines, n, acc) =
+    match lines
+        [] => Success(value = acc)
+        [head, ...tail] =>
+            match head == "" || head == "\r"
+                true => decodeEach(tail, wrapAdd n 1, acc)
+                false =>
+                    match decodeEvent head
+                        Success e => decodeEach(tail, wrapAdd n 1, listAppend acc e)
+                        Error why => Error(message = "${eventsFileName ()} line ${n}: ${why}")
+
+readEvents folder =
+    use text <- andThen (readFile "${folder}/${eventsFileName ()}")
+    use lines <- andThen (split(text, "\n"))
+    decodeEach(lines, 1, [])
+
+// A report shows a file's source only from inside the project root [SAFETY-INPUT].
+sourceUnder(root, path) =
+    match checkedPath path
+        Success rel => readFile "${root}/${rel}" ?: ""
+        Error _ => ""
+
+rootOf events =
+    match foldList events None (\(acc, e) => startInto(acc, e))
+        Some s => s.root
+        _ => ""
+
+// Write the elements report beside the events and return the terminal report.
+rebuildReports folder =
+    use events <- andThen (readEvents folder)
+    root = rootOf events
+    use json <- andThen (elementsJson(events, \p => sourceUnder(root, p)))
+    use _ <- andThen (writeFile("${folder}/${elementsFileName ()}", json))
+    Success(value = events)

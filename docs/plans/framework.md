@@ -28,6 +28,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
 - [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
 - [x] `mutantkit list` from arguments, proved in CI on the real tree-sitter generator's reply ([CLI-COMMANDS], [CLI-EXIT]): cli.ospml (c6be9d4)
+- [x] The `events` reporter writes the run folder; `mutantkit report` rebuilds the elements and terminal reports from it ([REPORT-EVENTS], [REPORT-FORMATS]): run_folder.ospml (SHA_RUNF)
 - [ ] `mutantkit run` ([CLI-COMMANDS]); `mutantkit.toml` replaces the arguments ([CONFIG-FILE])
 - [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
 - [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (afc61f7)

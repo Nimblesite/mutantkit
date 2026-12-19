@@ -12,10 +12,8 @@ hostileResult () =
     MutantFinished(_0 = resultFor(m, Survived(_0 = TestIds(ids = []))))
 
 terminalStream () =
-    gen = GeneratorInfo(name = "gen-a", version = "1", modelVersion = 2, languages = [], suffixes = [], operators = [reportOp, rareOp], schemata = false)
-    run = RunnerInfo(name = "run-b", version = "1", modelVersion = 2, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = false)
     add = "core/arithmetic.add-sub"
-    [RunStarted(_0 = RunStart(root = "/w", generators = [gen], runner = run)), opResult("n1", add, NoCoverage), opResult("s2", "core/x.rare", Survived(_0 = TestIds(ids = ["t2"]))), opResult("s1", add, Survived(_0 = TestIds(ids = ["t1", "t\n9"]))), opResult("n2", "core/x.rare", NoCoverage), opResult("k1", add, Killed(_0 = TestIds(ids = ["t1"]))), hostileResult ()]
+    [runStartWith("/w", [reportOp, rareOp]), opResult("n1", add, NoCoverage), opResult("s2", "core/x.rare", Survived(_0 = TestIds(ids = ["t2"]))), opResult("s1", add, Survived(_0 = TestIds(ids = ["t1", "t\n9"]))), opResult("n2", "core/x.rare", NoCoverage), opResult("k1", add, Killed(_0 = TestIds(ids = ["t1"]))), hostileResult ()]
 
 testTerminalReport () =
     text = terminalReport (terminalStream ())

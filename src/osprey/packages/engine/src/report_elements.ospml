@@ -59,6 +59,8 @@ listedInto(acc, e) =
         MutantsListed l => listConcat acc l.files
         _ => acc
 
+finishedOf events = foldList events [] (\(acc, e) => finishedInto(acc, e))
+
 startInto(acc, e) =
     match e
         RunStarted s => Some(value = s)
@@ -101,7 +103,7 @@ runConfig start =
         _ => []
 
 elementsReport(events, sourceOf) =
-    results = foldList events [] (\(acc, e) => finishedInto(acc, e))
+    results = finishedOf events
     files = mapList (reportFiles(events, results)) (\f => fileEntry(sourceOf, results, f))
     thresholds = JsonObject [JsonMember "high" (JsonInt 80), JsonMember "low" (JsonInt 60)]
     head = [JsonMember "schemaVersion" (JsonString (elementsSchemaVersion ())), JsonMember "thresholds" thresholds, JsonMember "files" (JsonObject files), JsonMember "framework" (JsonObject [JsonMember "name" (JsonString "MutantKit")])]

@@ -1,0 +1,37 @@
+// End-to-end run folder: the events reporter's file rebuilds every other report [REPORT-EVENTS] [REPORT-FORMATS]
+// [CLI-COMMANDS] [SAFETY-INPUT].
+
+folderStream project =
+    files = [SourceFile(path = "a.src", contentHash = "h", language = "alpha"), SourceFile(path = "../escape.src", contentHash = "h", language = "alpha")]
+    [runStartWith(project, [reportOp]), MutantsListed(_0 = Listing(total = 2, toRun = 2, files = files)), MutantFinished(_0 = resultFor(editAt("m1", "a.src", spanAt(8, 9), "+", "-"), Survived(_0 = TestIds(ids = ["t1"])))), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), Killed(_0 = TestIds(ids = ["t1"]))))]
+
+writeRunFolder(name, text) =
+    folder = "${wsBase ()}/${name}"
+    succeeds (makeDir folder)
+    succeeds (writeFile("${folder}/${eventsFileName ()}", text))
+    folder
+
+testRunFolderReport () =
+    project = freshProject ()
+    stream = folderStream project
+    text = eventsText stream ?: "ENCODE FAILED"
+    expect (listLength (split(text, "\n") ?: [])) 4
+    folder = writeRunFolder("run1", "${text}\n\n")
+    expect (readEvents folder ?: []) stream
+    out = cliMain ["report", folder]
+    expect out.code 0
+    expect (startsWith(out.text, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")) true
+    json = readFile "${folder}/${elementsFileName ()}" ?: ""
+    expect (has(json, "\"a.src\":{\"language\":\"alpha\",\"source\":\"a.src = a + b\\n\"")) true
+    expect (has(json, "\"../escape.src\":{\"language\":\"alpha\",\"source\":\"\"")) true
+    expect (has(json, "\"projectRoot\":\"${project}\"")) true
+    crlf = writeRunFolder("run2", joinWith(split(text, "\n") ?: [], "\r\n"))
+    expect ((cliMain ["report", crlf]).code) 0
+    bad = writeRunFolder("run3", "${text}\n{\"Nope\":1}")
+    expect (cliMain ["report", bad]) (CliOutcome(code = 2, text = "mutantkit report: events.jsonl line 5: unknown Event variant"))
+    expect ((cliMain ["report", "${wsBase ()}/absent"]).code) 2
+    crash = MutantFinished(_0 = resultFor(editAt("m3", "a.src", spanAt(8, 9), "+", "/"), RuntimeError(_0 = "lost")))
+    dishonest = writeRunFolder("run4", eventsText (listAppend stream crash) ?: "")
+    expect ((cliMain ["report", dishonest]).code) 2
+    expect (eventsText []) (Success(value = ""))
+    succeeds (removeTree (wsBase ()))

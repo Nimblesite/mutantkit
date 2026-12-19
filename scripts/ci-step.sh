@@ -20,6 +20,7 @@ case "${1:-}" in
     (cd "$rust_dir" && cargo clippy --locked --all-targets -- -D warnings)
     osprey=$(scripts/osprey-compiler.sh)
     for p in "${osprey_packages[@]}" src/osprey/packages/engine/cli; do "$osprey" "$p" --warnings-as-errors; done
+    "$osprey" fmt --check src/osprey/packages/engine
     ;;
   test-rust)
     mkdir -p "$coverage_dir"

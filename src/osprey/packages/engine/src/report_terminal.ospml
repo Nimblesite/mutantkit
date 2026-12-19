@@ -99,7 +99,7 @@ honestyLines s =
         false => ["RUN FAILED: ${s.runtimeErrors} of ${totalOf s} mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]"]
 
 terminalReport events =
-    results = foldList events [] (\(acc, e) => finishedInto(acc, e))
+    results = finishedOf events
     ops = defaultOps (foldList events None (\(acc, e) => startInto(acc, e)))
     survivors = foldList [0, 1, 2, 3] [] (\(acc, rank) => listConcat acc (linesOfRank(ops, results, rank)))
     s = scoreOf results

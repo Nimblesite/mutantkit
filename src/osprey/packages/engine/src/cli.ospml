@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>..."
+usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit report <run-folder>"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -27,8 +27,15 @@ listOutcome(root, reply, language, suffixes) =
         Success text => CliOutcome(code = exitMet (), text = text)
         Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit list: ${escapeTerminal why}")
 
-// Exit 0 with the listing, or 2 with the reason it could not run.
+// The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
+reportOutcome folder =
+    match rebuildReports folder
+        Success events => CliOutcome(code = runExit(scoreOf (finishedOf events), None), text = terminalReport events)
+        Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit report: ${escapeTerminal why}")
+
+// Exit 0 with the output, or 2 with the reason it could not run.
 cliMain argv =
     match argv
         ["list", root, reply, language, first, ...rest] => listOutcome(root, reply, language, listConcat [first] rest)
+        ["report", folder] => reportOutcome folder
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
