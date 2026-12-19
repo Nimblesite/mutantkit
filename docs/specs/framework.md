@@ -89,7 +89,7 @@ One edit to one file. The engine verifies `original` against the bytes at `span`
 
 ### Mutant identity [MODEL-MUTANT-ID]
 
-`id` is the first 16 hex digits of SHA-256 over: the file path, the operator id, `original`, `replacement`, the text of the enclosing declaration with whitespace runs collapsed, and the index of this occurrence within it. It does not include a line number. Code moving up or down a file keeps its ids, so cached verdicts and suppressions survive unrelated edits.
+`id` is the first 16 lower-case hex digits of SHA-256 over six fields, in order: the file path, the operator id, `original`, `replacement`, the text of the enclosing declaration, and the 0-based decimal index of this occurrence within it. Each field is its UTF-8 byte length in decimal, `:`, its bytes, then `\n`, so no field can run into the next. In the declaration every run of space, tab, `\n` and `\r` becomes one space, and runs at either end are dropped. [tests/conformance/mutant-id-vectors.json](../../tests/conformance/mutant-id-vectors.json) holds inputs and ids every implementation must reproduce. It does not include a line number. Code moving up or down a file keeps its ids, so cached verdicts and suppressions survive unrelated edits.
 
 ### Skip reason [MODEL-SKIP]
 
