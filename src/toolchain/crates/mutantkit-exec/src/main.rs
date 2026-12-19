@@ -10,7 +10,7 @@ use std::env;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -25,44 +25,62 @@ pub(crate) fn next_sleep(deadline: Option<Instant>) -> Option<Duration> {
 }
 
 /// Parsed CLI invocation for `mutantkit-exec`.
+#[derive(Default)]
 struct Config {
     deadline_ms: u64,
-    status_path: PathBuf,
-    program: String,
-    args: Vec<String>,
+    status_path: Option<PathBuf>,
+    stdin_path: Option<PathBuf>,
+    stdout_path: Option<PathBuf>,
 }
+
+const USAGE: &str = "usage: mutantkit-exec --deadline-ms <N> --status <file> [--stdin <file>] [--stdout <new-file>] -- <program> [args...]";
 
 fn parse_deadline(raw: &str) -> Result<u64, String> {
     raw.parse::<u64>()
         .map_err(|_| format!("invalid --deadline-ms '{raw}'"))
 }
 
-fn parse_args(cli: &[String]) -> Result<Config, String> {
-    let mut deadline_ms = 0u64;
-    let mut status_path: Option<PathBuf> = None;
+/// Stores the value of one option; the options before `--`.
+fn set_option(cfg: &mut Config, flag: &str, raw: Option<&String>) -> Result<(), String> {
+    let value = raw.ok_or_else(|| format!("{flag} expects a value"))?;
+    match flag {
+        "--deadline-ms" => cfg.deadline_ms = parse_deadline(value)?,
+        "--status" => cfg.status_path = Some(PathBuf::from(value)),
+        "--stdin" => cfg.stdin_path = Some(PathBuf::from(value)),
+        "--stdout" => cfg.stdout_path = Some(PathBuf::from(value)),
+        other => return Err(format!("unknown argument '{other}'")),
+    }
+    Ok(())
+}
+
+/// The options, then the program and its arguments after `--`.
+fn parse_args(cli: &[String]) -> Result<(Config, &[String]), String> {
+    let mut cfg = Config::default();
     let mut idx = 0;
     while idx < cli.len() {
-        match cli[idx].as_str() {
-            "--deadline-ms" => {
-                let raw = cli.get(idx + 1).ok_or("--deadline-ms expects milliseconds")?;
-                deadline_ms = parse_deadline(raw)?;
-                idx += 2;
-            }
-            "--status" => {
-                let raw = cli.get(idx + 1).ok_or("--status expects a file path")?;
-                status_path = Some(PathBuf::from(raw));
-                idx += 2;
-            }
-            "--" => {
-                let program = cli.get(idx + 1).ok_or("missing program after --")?.clone();
-                let args = cli[idx + 2..].to_vec();
-                let status_path = status_path.ok_or("--status <file> is required")?;
-                return Ok(Config { deadline_ms, status_path, program, args });
-            }
-            other => return Err(format!("unknown argument '{other}'")),
+        if cli[idx] == "--" {
+            return Ok((cfg, &cli[idx + 1..]));
         }
+        set_option(&mut cfg, &cli[idx], cli.get(idx + 1))?;
+        idx += 2;
     }
-    Err("usage: mutantkit-exec --deadline-ms <N> --status <file> -- <program> [args...]".to_owned())
+    Err(USAGE.to_owned())
+}
+
+/// The command with its input read from `--stdin` and its output written to a new `--stdout` file: an existing
+/// file or a link is refused, so a reply never overwrites anything (`[SAFETY-INPUT]`).
+fn command(cfg: &Config, program: &str, args: &[String]) -> Result<Command, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    if let Some(path) = &cfg.stdin_path {
+        let file = fs::File::open(path).map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))?;
+        cmd.stdin(file);
+    }
+    if let Some(path) = &cfg.stdout_path {
+        let file = fs::OpenOptions::new().write(true).create_new(true).open(path);
+        cmd.stdout(file.map_err(|err| format!("cannot create --stdout {}: {err}", path.display()))?);
+    }
+    Ok(cmd)
 }
 
 pub(crate) fn escape_json(text: &str) -> String {
@@ -112,14 +130,16 @@ fn write_status(path: &Path, json: &str) -> std::io::Result<()> {
     writeln!(file, "{json}")
 }
 
-fn run(argv: &[String]) -> Result<(), String> {
-    let cfg = parse_args(argv)?;
+fn run(cli: &[String]) -> Result<(), String> {
+    let (cfg, rest) = parse_args(cli)?;
+    let (program, args) = rest.split_first().ok_or("missing program after --")?;
+    let status_path = cfg.status_path.as_deref().ok_or("--status <file> is required")?;
+    let cmd = command(&cfg, program, args)?;
     #[cfg(unix)]
-    let json = unix::execute(&cfg.program, &cfg.args, cfg.deadline_ms);
+    let json = unix::execute(cmd, program, cfg.deadline_ms);
     #[cfg(windows)]
-    let json = windows::execute(&cfg.program, &cfg.args, cfg.deadline_ms);
-    write_status(&cfg.status_path, &json)
-        .map_err(|err| format!("cannot write status {}: {err}", cfg.status_path.display()))
+    let json = windows::execute(cmd, program, cfg.deadline_ms);
+    write_status(status_path, &json).map_err(|err| format!("cannot write status {}: {err}", status_path.display()))
 }
 
 fn main() -> ExitCode {

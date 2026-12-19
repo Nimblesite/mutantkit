@@ -72,10 +72,10 @@ fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String 
     }
 }
 
-pub(crate) fn execute(program: &str, args: &[String], deadline_ms: u64) -> String {
+pub(crate) fn execute(mut cmd: Command, program: &str, deadline_ms: u64) -> String {
     install_signal_handlers();
     let initial_ppid = parent_id();
-    let mut child = match Command::new(program).args(args).process_group(0).spawn() {
+    let mut child = match cmd.process_group(0).spawn() {
         Ok(child) => child,
         Err(err) => return died_json(&format!("spawn '{program}': {err}")),
     };

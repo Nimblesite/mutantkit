@@ -199,10 +199,51 @@ fn usage_errors_and_unwritable_status_exit_2() {
         &["--status", &st_s, "--"],
         &["--deadline-ms", "10", "--", "true"],
         &["--unknown"],
+        &["--unknown", "value", "--", "true"],
         &["--deadline-ms", "10", "--status", "/nonexistent-mk-dir-xyz/status.json", "--", "sh", "-c", "exit 0"],
     ];
     for args in bad_cases {
         assert_eq!(run_exec(args), 2, "expected exit 2 for {args:?}");
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A plugin program is driven through files: its requests are read from `--stdin`, its replies land in a new
+/// `--stdout` file, under the same deadline (`[PROTOCOL-FRAMING]`, `[SAFETY-CLEANUP]`, `[SAFETY-INPUT]`).
+#[cfg(unix)]
+#[test]
+fn stdin_and_stdout_files_carry_a_plugin_conversation() {
+    let dir = temp_dir("io");
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let (st, input, out) = (path("s.json"), path("in.txt"), path("out.txt"));
+    assert!(fs::write(&input, "one\ntwo é\n").is_ok());
+    let upper = "tr a-z A-Z; echo done";
+    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st, "--stdin", &input, "--stdout", &out, "--", "sh", "-c", upper]), 0);
+    assert_eq!(read_status(Path::new(&st)), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(fs::read_to_string(&out).unwrap_or_default(), "ONE\nTWO é\ndone\n");
+    // The reply file is new each time: an existing file or a link is never written through.
+    assert!(fs::write(path("victim.txt"), "keep").is_ok());
+    assert!(std::os::unix::fs::symlink(path("victim.txt"), path("link.txt")).is_ok());
+    for taken in [&out, &path("link.txt")] {
+        assert_eq!(run_exec(&["--status", &st, "--stdin", &input, "--stdout", taken, "--", "cat"]), 2, "{taken}");
+    }
+    assert_eq!(fs::read_to_string(path("victim.txt")).unwrap_or_default(), "keep");
+    assert_eq!(fs::read_to_string(&out).unwrap_or_default(), "ONE\nTWO é\ndone\n");
+    // A missing request file, and options without a value, are usage errors.
+    let bad: &[&[&str]] = &[
+        &["--status", &st, "--stdin", &path("absent.txt"), "--", "cat"],
+        &["--status", &st, "--stdin"],
+        &["--status", &st, "--stdout"],
+    ];
+    for args in bad {
+        assert_eq!(run_exec(args), 2, "expected exit 2 for {args:?}");
+    }
+    // Only stdin: output is inherited. A plugin that hangs on its input is killed at the deadline.
+    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st, "--stdin", &input, "--", "sh", "-c", "cat > /dev/null"]), 0);
+    assert_eq!(read_status(Path::new(&st)), CommandEnd::Exited(ExitCode { code: 0 }));
+    let slow = path("slow.txt");
+    assert_eq!(run_exec(&["--deadline-ms", "300", "--status", &st, "--stdout", &slow, "--", "sh", "-c", "echo started; sleep 30"]), 0);
+    assert_eq!(read_status(Path::new(&st)), CommandEnd::TimedOut(Deadline { millis: 300 }));
+    assert_eq!(fs::read_to_string(&slow).unwrap_or_default(), "started\n");
     let _ = fs::remove_dir_all(&dir);
 }
