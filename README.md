@@ -35,7 +35,7 @@
 
 <h2>Status</h2>
 
-<p><b>Mutants are generated and listed; nothing is run yet.</b> The tree-sitter generator mutates Python and Dart (<code>packs/</code>). The Osprey engine checks the generator's reply, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, scores results, and rebuilds the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> and terminal reports from a run's event log (<code>mutantkit report</code>). Running tests is blocked on two Osprey runtime features: killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>), and a child process dying with a killed parent (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>). Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
+<p><b>Mutants are generated, listed and reported; nothing is run yet.</b> The tree-sitter generator mutates Python and Dart (<code>packs/python</code> and <code>packs/dart</code>, covering every operator <code>dart_mutant</code> ships plus arid, equivalence and comment-suppression filters). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, scores and judges command-runner outcomes, and rebuilds the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (validated in CI against the pinned schema) and terminal reports from a run's event log (<code>mutantkit report</code>). Running tests is blocked on two Osprey runtime features: killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>), and a child process dying with a killed parent (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>). Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
 
 <h2>Where it is going</h2>
 
@@ -60,7 +60,7 @@
 
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
-  <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
+  <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, neutrality, pins, duplication, the pinned elements schema, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
   <tr><td><code>make _models</code></td><td>Regenerate the Rust and Osprey model code from <code>docs/models/mutation.td</code></td></tr>
   <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
   <tr><td><code>make _help</code></td><td>Every target</td></tr>
@@ -68,7 +68,7 @@
 
 <h2>Licence</h2>
 
-<p>MutantKit is an independent project. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
+<p>MutantKit is an independent project. Portions of the tree-sitter generator and Dart pack are migrated from <a href="https://github.com/Nimblesite/dart_mutant">dart_mutant</a>; see <a href="NOTICE.md">NOTICE.md</a> for third-party and migrated attributions. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
 
 <hr>
 <p align="center">

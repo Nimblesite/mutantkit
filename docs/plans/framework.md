@@ -41,7 +41,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET]): `packs/dart/` (73283de)
 - [x] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT]): `NOTICE.md` (73283de)
 - [x] Generator conformance over a Dart corpus ([CONFORM-SUITE]): `packs/dart/conformance/` + `dart_conformance_e2e.rs` (55d4d39)
-- [ ] A second pack in an unrelated language (Python or Go), written only as data. If it needs a change to the generator's code, the pack format is wrong: fix the format. Today a grammar is chosen in code (`grammar_by_name` knows only `python`), so this proves adding a language is adding data ([GOALS-SCOPE], [GENERATOR-TREESITTER], [ARCH-AXES])
+- [x] A second pack in an unrelated language (`packs/dart` beside `packs/python`), written only as data; `generator_source_names_no_language_outside_grammar_table` proves no language name exists in the generator outside the one compiled-in `grammar_by_name` table (grammars stay compiled in rather than loaded from pack data so a pack cannot execute native code, [SAFETY-INPUT]) ([GOALS-SCOPE], [GENERATOR-TREESITTER], [ARCH-AXES]) (73283de, 0187750)
 
 ## Phase 4: fast [SCHED-SELECT]
 
