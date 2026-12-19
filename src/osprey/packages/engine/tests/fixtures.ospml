@@ -35,3 +35,6 @@ keepUnder(n, acc, x) =
 
 // The first `n` items, so one structural `expect` checks a whole block of report lines.
 firstOf(items, n) = foldList items [] (\(acc, x) => keepUnder(n, acc, x))
+
+// The RunFinished event that ends `events`, with the score of its results.
+runFinishedFor events = RunFinished(_0 = RunEnd(score = scoreOf (finishedOf events), wallMillis = 1))

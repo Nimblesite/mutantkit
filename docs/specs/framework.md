@@ -316,7 +316,7 @@ Both are percentages, absent when the denominator is zero. Only the engine compu
 
 ### Tooling failures are never kills [SCORE-HONEST]
 
-A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong.
+A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong. A run whose events end without `RunFinished` stopped or was killed: its reports say it is incomplete and how many mutants have a verdict, and it fails whatever the partial score.
 
 ### Threshold [SCORE-THRESHOLD]
 

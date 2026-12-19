@@ -33,9 +33,15 @@ listOutcome(root, reply, language, suffixes) =
         Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit list: ${escapeTerminal why}")
 
 // The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
+// A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
+reportExit events =
+    match isComplete events
+        true => runExit(scoreOf (finishedOf events), None)
+        false => exitCouldNotRun ()
+
 reportOutcome folder =
     match rebuildReports folder
-        Success events => CliOutcome(code = runExit(scoreOf (finishedOf events), None), text = terminalReport events)
+        Success events => CliOutcome(code = reportExit events, text = terminalReport events)
         Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit report: ${escapeTerminal why}")
 
 // Exit 0 with the output, or 2 with the reason it could not run.

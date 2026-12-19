@@ -137,6 +137,24 @@ honestyLines s =
         true => []
         false => ["RUN FAILED: ${s.runtimeErrors} of ${totalOf s} mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]"]
 
+endedInto(acc, e) =
+    match e
+        RunFinished _ => true
+        _ => acc
+
+// A run folder without RunFinished is a run that stopped or was killed: its score covers only part of the run.
+isComplete events = foldList events false (\(acc, e) => endedInto(acc, e))
+
+toRunInto(acc, e) =
+    match e
+        MutantsListed l => "${l.toRun}"
+        _ => acc
+
+incompleteLines(events, results) =
+    match isComplete events
+        true => []
+        false => ["RUN INCOMPLETE: no RunFinished event, so ${listLength results} of ${foldList events "an unknown number of" (\(acc, e) => toRunInto(acc, e))} mutants to run have a verdict and the score is partial [SCORE-HONEST]"]
+
 terminalReport events =
     results = finishedOf events
     ops = defaultOps (foldList events None (\(acc, e) => startInto(acc, e)))
@@ -146,4 +164,4 @@ terminalReport events =
         [] => ["No survivors."]
         _ => listConcat ["Survivors (${survivorCount(ops, results)}):"] survivors
     tail = ["MutantKit: ${countsLine s}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
-    joinWith(listConcat (listConcat head tail) (honestyLines s), "\n")
+    joinWith(listConcat (listConcat (listConcat head tail) (honestyLines s)) (incompleteLines(events, results)), "\n")

@@ -16,7 +16,7 @@ terminalStream () =
     [runStartWith("/w", [reportOp, rareOp]), opResult("n1", add, NoCoverage), opResult("s2", "core/x.rare", Survived(_0 = TestIds(ids = ["t2"]))), opResult("s1", add, Survived(_0 = TestIds(ids = ["t1", "t\n9"]))), opResult("n2", "core/x.rare", NoCoverage), opResult("k1", add, Killed(_0 = TestIds(ids = ["t1"]))), hostileResult ()]
 
 testTerminalReport () =
-    text = terminalReport (terminalStream ())
+    text = terminalReport (listAppend (terminalStream ()) (runFinishedFor (terminalStream ())))
     lines = split(text, "\n") ?: []
     expect (listLength lines) 9
     expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
@@ -25,9 +25,10 @@ testTerminalReport () =
     expect (escapeTerminal "\tü\r") "\\x09ü\\x0d"
 
 testTerminalEdges () =
-    expect (terminalReport []) "No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)"
+    expect (terminalReport []) "No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)\nRUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]"
     crash = opResult("r", "core/x.rare", RuntimeError(_0 = "disk full"))
-    dishonest = terminalReport [crash, opResult("k", "core/x.rare", Killed(_0 = TestIds(ids = [])))]
+    crashed = [crash, opResult("k", "core/x.rare", Killed(_0 = TestIds(ids = [])))]
+    dishonest = terminalReport (listAppend crashed (runFinishedFor crashed))
     expect (endsWith(dishonest, "RUN FAILED: 1 of 2 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")) true
     expect (startsWith(dishonest, "No survivors.\nMutantKit: 2 mutants: 1 killed")) true
     expect (joinWith(["", "a", ""], "|")) "|a|"
@@ -45,7 +46,7 @@ killedBy ids = Killed(_0 = TestIds(ids = ids))
 testNearbyKills () =
     a = "src/a.a"
     stream = [lineResult(a, 10, "-", Survived(_0 = TestIds(ids = ["t1", "t2"]))), lineResult(a, 30, "*", killedBy ["t1"]), lineResult(a, 12, "/", killedBy ["t2"]), lineResult(a, 4, "%", killedBy ["t3", "t1"]), lineResult("src/b.a", 10, "*", killedBy ["t1"]), lineResult(a, 10, "/", killedBy ["t9"]), lineResult(a, 11, "*", Survived(_0 = TestIds(ids = ["t1"]))), lineResult(a, 9, "*", killedBy ["t1"]), lineResult(a, 20, "%", NoCoverage), lineResult(a, 13, "-", Timeout(_0 = Deadline(millis = 9)))]
-    lines = split(terminalReport stream, "\n") ?: []
+    lines = split(terminalReport (listAppend stream (runFinishedFor stream)), "\n") ?: []
     expect (firstOf(lines, 10)) ["Survivors (3):", "  SURVIVED src/a.a:10:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t2)", "    killed nearby by the same tests: src/a.a:9:1 core/arithmetic.add-sub: `+` -> `*`", "    killed nearby by the same tests: src/a.a:12:1 core/arithmetic.add-sub: `+` -> `/`", "    killed nearby by the same tests: src/a.a:4:1 core/arithmetic.add-sub: `+` -> `%`", "  SURVIVED src/a.a:11:1 core/arithmetic.add-sub: `+` -> `*` (passed: t1)", "    killed nearby by the same tests: src/a.a:9:1 core/arithmetic.add-sub: `+` -> `*`", "    killed nearby by the same tests: src/a.a:4:1 core/arithmetic.add-sub: `+` -> `%`", "    killed nearby by the same tests: src/a.a:30:1 core/arithmetic.add-sub: `+` -> `*`", "  NO COVERAGE src/a.a:20:1 core/arithmetic.add-sub: `+` -> `%`"]
     expect (startsWith(listGet lines 10 ?: "", "MutantKit: 10 mutants: 6 killed, 1 timeout, 2 survived, 1 no coverage")) true
     expect (listLength lines) 12

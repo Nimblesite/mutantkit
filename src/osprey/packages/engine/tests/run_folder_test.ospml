@@ -19,13 +19,21 @@ testRunFolderReport () =
     folder = writeRunFolder("run1", "${text}\n\n")
     expect (readEvents folder ?: []) stream
     out = cliMain ["report", folder]
-    expect out.code 0
+    expect out.code 2
     expect (startsWith(out.text, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")) true
+    expect (endsWith(out.text, "\nRUN INCOMPLETE: no RunFinished event, so 2 of 2 mutants to run have a verdict and the score is partial [SCORE-HONEST]")) true
+    complete = writeRunFolder("run0", eventsText (listAppend stream (runFinishedFor stream)) ?: "")
+    done = cliMain ["report", complete]
+    expect done.code 0
+    expect (has(done.text, "RUN INCOMPLETE")) false
+    short = writeRunFolder("run5", eventsText [runStartWith(project, [reportOp]), MutantsListed(_0 = Listing(total = 9, toRun = 7, files = []))] ?: "")
+    expect (endsWith((cliMain ["report", short]).text, "RUN INCOMPLETE: no RunFinished event, so 0 of 7 mutants to run have a verdict and the score is partial [SCORE-HONEST]")) true
+    expect (endsWith((cliMain ["report", writeRunFolder("run6", "")]).text, "RUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]")) true
     json = readFile "${folder}/${elementsFileName ()}" ?: ""
     expect (has(json, "\"a.src\":{\"language\":\"alpha\",\"source\":\"a.src = a + b\\n\"")) true
     expect (has(json, "\"../escape.src\":{\"language\":\"alpha\",\"source\":\"\"")) true
     expect (has(json, "\"projectRoot\":\"${project}\"")) true
-    crlf = writeRunFolder("run2", joinWith(split(text, "\n") ?: [], "\r\n"))
+    crlf = writeRunFolder("run2", joinWith(split(eventsText (listAppend stream (runFinishedFor stream)) ?: "", "\n") ?: [], "\r\n"))
     expect ((cliMain ["report", crlf]).code) 0
     bad = writeRunFolder("run3", "${text}\n{\"Nope\":1}")
     expect (cliMain ["report", bad]) (CliOutcome(code = 2, text = "mutantkit report: events.jsonl line 5: unknown Event variant"))
