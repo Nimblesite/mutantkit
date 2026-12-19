@@ -3,7 +3,7 @@
 SHELL = bash
 .DEFAULT_GOAL = _help
 
-.PHONY: _help _lint _models _build _test_rust _test_osprey _test_roundtrip _coverage _ci
+.PHONY: _help _lint _proofs _models _build _test_rust _test_osprey _test_roundtrip _coverage _ci
 
 ## _help: List the targets.
 _help:
@@ -12,6 +12,10 @@ _help:
 ## _lint: Links, spec IDs, model, neutrality, pins, duplication, shell, Python and workflows.
 _lint:
 	scripts/lint.sh
+
+## _proofs: Phase 1. Every theorem in proofs/ checked by the pinned Lean; a false one must be refused [PROOF-ENGINE].
+_proofs:
+	scripts/check-proofs.sh
 
 ## _models: Regenerate the Osprey and Rust model code from docs/models/mutation.td [MODEL-SOURCE].
 _models:
@@ -38,4 +42,4 @@ _coverage:
 	scripts/ci-step.sh coverage
 
 ## _ci: Everything CI runs, in order.
-_ci: _lint _build _test_rust _test_osprey _test_roundtrip _coverage
+_ci: _lint _proofs _build _test_rust _test_osprey _test_roundtrip _coverage

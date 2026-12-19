@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: fetch-pinned.sh <url> <sha256> <dir>. Downloads a .tar.gz release archive, refuses it unless its SHA-256 is
+# Usage: fetch-pinned.sh <url> <sha256> <dir>. Downloads a release archive (.tar.gz or .tar.zst), refuses it unless its SHA-256 is
 # the pinned one, and unpacks it into <dir> once; a later call finds <dir> and downloads nothing. Every pinned tool
 # MutantKit installs comes through here (.agents/rules/ci.md).
 set -euo pipefail
@@ -19,5 +19,5 @@ else
 fi
 [ "$got" = "$want" ] || { echo "$url SHA-256 is $got, expected $want" >&2; exit 1; }
 mkdir -p "$part"
-tar -xzf "$fetch/archive" -C "$part"
+tar -xf "$fetch/archive" -C "$part"
 mv "$part" "$dir"

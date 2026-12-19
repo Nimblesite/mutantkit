@@ -31,7 +31,7 @@
 ## 🔒 Safety
 - 1️⃣ Memory safety first, 0️⃣ tolerance. MutantKit runs other people's build commands and plugin programs: every path and message is untrusted ([SAFETY-INPUT])
 - 🛑 Osprey never panics, aborts or exits: `Result` or a handled effect ([FAILURE-EXPLICIT])
-- 🔒 **Formal verification first ([PROOF-ENGINE]).** Anything a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures`) can state MUST be stated that way, before a test. The proved share only goes up. The released compiler cannot check it yet → an osprey issue with the repro, a row in [DEPEND-OSPREY], and an end-to-end test pinning the same property until it ships. ❌ a verdict, score, deadline or splice rule with neither
+- 🔒 **Formal verification first ([PROOF-ENGINE]).** Anything a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures`) can state MUST be stated that way, before a test. Theorems live in `proofs/` (`make _proofs`); a changed formula changes its theorem in the same commit. The proved share only goes up. The released compiler cannot check it yet → an osprey issue with the repro, a row in [DEPEND-OSPREY], and an end-to-end test pinning the same property until it ships. ❌ a verdict, score, deadline or splice rule with neither
 
 ## 🧪 Tests
 - ✅ End to end, many inputs, many assertions. Test before fix. ❌ weaken, skip or delete a test
