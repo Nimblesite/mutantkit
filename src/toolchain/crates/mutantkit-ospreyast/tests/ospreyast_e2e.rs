@@ -282,8 +282,10 @@ fn flavors_json_tdbin_operators_utf8_and_id_stability() {
     assert_eq!(ext_ops["core/arithmetic.extended"], BTreeSet::from([("+", "*"), ("-", "*"), ("*", "+"), ("%", "/")]));
     assert_eq!(ext_ops["core/relational.flip"], BTreeSet::from([("<", ">"), (">", "<"), ("<=", ">="), (">=", "<=")]));
 
-    // [MODEL-MUTANT-ID]: line shift + new declaration above keeps all mutant IDs identical.
-    let shifted = format!("\n\nfn added(z: int) -> int = z\n\n{DEFAULT_OSP}");
+    // [MODEL-MUTANT-ID]: line shift, new declaration above, and unrelated comments between/after
+    // declarations keep all mutant IDs identical.
+    let commented = DEFAULT_OSP.replace("\nfn cmp", "\n// unrelated comment before cmp   \n// second comment\nfn cmp");
+    let shifted = format!("\n\nfn added(z: int) -> int = z\n\n{commented}\n// trailing eof comment\n");
     assert!(fs::write(proj.path().join("default.osp"), &shifted).is_ok());
     let shifted_rep = call_ospreyast(
         &compiler,

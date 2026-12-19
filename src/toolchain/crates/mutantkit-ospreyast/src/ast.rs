@@ -77,7 +77,28 @@ fn walk_binaries(node: &Value, out: &mut Vec<BinarySite>) {
     }
 }
 
-fn collect_enclosing(program: &Value, source: &str, line_starts: &[usize]) -> Vec<(usize, usize)> {
+fn trim_trailing_comments(
+    source: &str,
+    start: usize,
+    mut end: usize,
+    comments: &[(usize, usize)],
+) -> usize {
+    loop {
+        end = start + source[start..end].trim_end().len();
+        let Some(&(cs, _)) = comments.iter().find(|&&(cs, ce)| cs >= start && cs < end && end <= ce)
+        else {
+            return end;
+        };
+        end = cs;
+    }
+}
+
+fn collect_enclosing(
+    program: &Value,
+    source: &str,
+    line_starts: &[usize],
+    comments: &[(usize, usize)],
+) -> Vec<(usize, usize)> {
     let mut decl_starts: Vec<usize> = program
         .get("statements")
         .and_then(Value::as_array)
@@ -94,8 +115,7 @@ fn collect_enclosing(program: &Value, source: &str, line_starts: &[usize]) -> Ve
         .enumerate()
         .map(|(idx, &start)| {
             let raw_end = decl_starts.get(idx + 1).copied().unwrap_or(source.len());
-            let trimmed_len = source[start..raw_end].trim_end().len();
-            (start, start + trimmed_len)
+            (start, trim_trailing_comments(source, start, raw_end, comments))
         })
         .collect()
 }
@@ -149,9 +169,9 @@ pub fn parse_file_ast(
     walk_binaries(program, &mut binaries);
     binaries.sort();
     binaries.dedup();
-    let enclosing = collect_enclosing(program, source, line_starts);
     let comment_ranges = root
         .get("comments")
         .map_or_else(Vec::new, |c| collect_comments(c, line_starts));
+    let enclosing = collect_enclosing(program, source, line_starts, &comment_ranges);
     Ok(ParsedAst { binaries, enclosing, comment_ranges })
 }
