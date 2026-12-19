@@ -14,4 +14,5 @@ paths:
 - 🔐 Pin each action to a commit SHA with its version in a comment. Pull requests get `contents: read` only
 - Pin tools in one place, each download verified against its SHA-256
 - A gate is worth having only if it fails: each gate has failing cases in its tests
+- 🏷️ [RELEASE-VERSION] One version: the workspace version in `src/toolchain/Cargo.toml`, which every build reports. A release bumps it in its PR, and `release.yml` refuses a tag that is not `v` plus it
 - Maintenance targets start with `_` and carry a `##` line for `make _help`
