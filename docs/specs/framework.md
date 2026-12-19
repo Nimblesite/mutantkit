@@ -308,12 +308,12 @@ Within a mutant, tests that killed a neighbouring mutant in this run or the cach
 
 `include` and `exclude` globs choose files. Tests, generated files and vendored code are excluded by each runner's and pack's defaults.
 
-Until [CONFIG-FILE] lands, `mutantkit list` and `mutantkit run` accept repeatable or comma-separated `--source <path-or-glob>` and `--exclude <path-or-glob>` flags:
+Until [CONFIG-FILE] lands, `mutantkit list` and `mutantkit run` accept repeatable `--source <path-or-glob>` and `--exclude <path-or-glob>` flags (never split on commas, so paths containing commas work verbatim):
 
 - A plain entry (containing neither `*` nor `?`) matches that exact project-relative file or any file beneath that directory (`path == p` or `path` starts with `p/`).
-- A glob entry matches `/`-separated path segments: `**` matches zero or more segments, `*` matches zero or more bytes within one segment, and `?` matches one UTF-8 character within one segment.
+- A glob entry matches `/`-separated path segments: `**` matches zero or more segments, `*` matches zero or more UTF-8 characters within one segment, and `?` matches one UTF-8 character within one segment.
 - When `--source` is given, only files matching at least one `--source` entry are eligible; `--exclude` always wins over `--source`.
-- Every `--source` and `--exclude` entry is untrusted input ([SAFETY-INPUT]): empty entries, backslashes, absolute paths, drive prefixes, and `.`, `..` or empty segments are refused before walking; a `--source` whose literal prefix crosses a symlink is refused before reading; discovery never descends into symlinks.
+- Every `--source` and `--exclude` entry is untrusted input ([SAFETY-INPUT]): empty entries, backslashes, absolute paths, drive prefixes, and `.`, `..` or empty segments are refused before walking; empty suffixes (e.g. `""` or `".py,"`) are also refused before walking; a `--source` whose literal prefix crosses a symlink is refused before reading; discovery never descends into symlinks.
 - Selecting zero files is an error (exit 2, [CLI-EXIT]), never an empty green run.
 - Both `mutantkit list` and the terminal report state how many files were selected.
 

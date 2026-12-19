@@ -144,7 +144,7 @@ scopeProject () =
     project = freshProject ()
     forEachList ["lib", "lib/sub", "lib/gen", "lib/🧬", "lib2", "bin", "test", "test/nested", "pkg", "pkg/test"] (\d => succeeds (makeDir "${project}/${d}"))
     forEachList (copiedFiles ()) (\f => succeeds (removeTree "${project}/${f}"))
-    files = [["lib/a.src", "x = a + b\n"], ["lib/sub/b.src", "y = a + b\n"], ["lib/gen/c.g.src", "g = a + b\n"], ["lib/ü.src", "u = a + b\n"], ["lib/日.src", "j = a + b\n"], ["lib/🧬.src", "e = a + b\n"], ["lib/🧬/d.src", "d = a + b\n"], ["lib2/sibling.src", "s = a + b\n"], ["bin/cli.src", "c = a + b\n"], ["root_test.src", "r = a + b\n"], ["test/a_test.src", "t = a + b\n"], ["test/nested/b_test.src", "n = a + b\n"], ["pkg/test/c.src", "p = a + b\n"], [".git/ignored.src", "z = a + b\n"]]
+    files = [["lib/a.src", "x = a + b\n"], ["lib/a,b.src", "k = a + b\n"], ["lib/sub/b.src", "y = a + b\n"], ["lib/gen/c.g.src", "g = a + b\n"], ["lib/ü.src", "u = a + b\n"], ["lib/日.src", "j = a + b\n"], ["lib/🧬.src", "e = a + b\n"], ["lib/🧬/d.src", "d = a + b\n"], ["lib2/sibling.src", "s = a + b\n"], ["bin/cli.src", "c = a + b\n"], ["root_test.src", "r = a + b\n"], ["test/a_test.src", "t = a + b\n"], ["test/nested/b_test.src", "n = a + b\n"], ["pkg/test/c.src", "p = a + b\n"], [".git/ignored.src", "z = a + b\n"]]
     writeFiles(project, files)
     project
 
@@ -166,25 +166,28 @@ checkScopeRefused(project, base, tag, reply, flags, needle) =
     checkListAndRunFail(project, base, "ref-${tag}", listConcat ["--exec", helperForTests ()] flags, ["cat", reply], needle)
 
 checkBadScopeFlag(project, base, reply, flag, badPats) =
-    forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] (\i => checkScopeRefused(project, base, "bad-${flag}-${i}", reply, [flag, listGet badPats i ?: ""], "[SAFETY-INPUT]"))
+    forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] (\i => checkScopeRefused(project, base, "bad-${flag}-${i}", reply, [flag, listGet badPats i ?: ""], "[SAFETY-INPUT]"))
 
 // `--source` and `--exclude` choose source files generically on `list` and `run`, refuse untrusted paths and links,
-// refuse selecting zero files, and report the selected file count [SCOPE-FILES] [SAFETY-INPUT] [CLI-EXIT].
+// refuse selecting zero files or empty suffixes, and report the selected file count [SCOPE-FILES] [SAFETY-INPUT] [CLI-EXIT].
 testFileScopeDiscovery () =
     project = scopeProject ()
     base = wsBase ()
     reply = replyFile("scope-empty.json", generatedJson([], []))
     gen = "${base}/capture.sh"
     succeeds (writeFile(gen, "cat > \"$1\"\ncat \"$2\"\n"))
-    libCore = ["lib/a.src", "lib/sub/b.src", "lib/ü.src", "lib/日.src", "lib/🧬.src", "lib/🧬/d.src"]
+    libCore = ["lib/a,b.src", "lib/a.src", "lib/sub/b.src", "lib/ü.src", "lib/日.src", "lib/🧬.src", "lib/🧬/d.src"]
     libAll = listSort (listConcat ["lib/gen/c.g.src"] libCore)
     libAndBin = listSort (listConcat ["bin/cli.src"] libCore)
-    cases = [sc("lib", ["--source", "lib"], libAll), sc("lib-ex", ["--source", "lib", "--exclude", "**/gen/**", "--exclude", "**/*.g.src"], libCore), sc("comma", ["--source", "lib,bin", "--exclude", "**/*.g.src"], libAndBin), sc("repeat", ["--source", "lib", "--source", "bin", "--exclude", "**/gen/**"], libAndBin), sc("glob", ["--source", "lib/**/*.src", "--exclude", "**/*.g.src"], libCore), sc("qmark", ["--source", "lib/?.src"], ["lib/a.src", "lib/ü.src", "lib/日.src", "lib/🧬.src"]), sc("starq", ["--source", "lib/*?/d.src"], ["lib/🧬/d.src"]), sc("one", ["--source", "lib/a.src"], ["lib/a.src"]), sc("exonly", ["--exclude", "**/test/**,**/*_test.src,lib/gen,lib2"], libAndBin)]
+    cases = [sc("lib", ["--source", "lib"], libAll), sc("lib-ex", ["--source", "lib", "--exclude", "**/gen/**", "--exclude", "**/*.g.src"], libCore), sc("comma-file", ["--source", "lib/a,b.src"], ["lib/a,b.src"]), sc("repeat", ["--source", "lib", "--source", "bin", "--exclude", "**/gen/**"], libAndBin), sc("glob", ["--source", "lib/**/*.src", "--exclude", "**/*.g.src"], libCore), sc("qmark", ["--source", "lib/?.src"], ["lib/a.src", "lib/ü.src", "lib/日.src", "lib/🧬.src"]), sc("starq", ["--source", "lib/*?/d.src"], ["lib/🧬/d.src"]), sc("one", ["--source", "lib/a.src"], ["lib/a.src"]), sc("exonly", ["--exclude", "**/test/**", "--exclude", "**/*_test.src", "--exclude", "lib/gen", "--exclude", "lib2"], libAndBin)]
     forEachList cases (\c => checkScopeCase(project, base, gen, reply, c))
     emptyCases = [["--source", "missing"], ["--source", "lib/a.src", "--exclude", "lib/a.src"], ["--source", "lib", "--exclude", "lib/**/*.src"], ["--exclude", "**/*.src"], ["--source", "lib/*??/d.src"]]
     forEachList [0, 1, 2, 3, 4] (\i => checkScopeRefused(project, base, "empty${i}", reply, listGet emptyCases i ?: [], "[SCOPE-FILES]"))
     failsWith(listWith(project, "alpha", ".zzz", reply), "[SCOPE-FILES]")
-    badPats = ["..", "../lib", "lib/../test", "/etc", "C:/x", "lib\\a", "", "lib,", ",lib", "./lib", "lib//a", "lib/"]
+    forEachList ["", ".src,", ",.src", ".src,,.txt"] (\badSfx => failsWith(listWith(project, "alpha", badSfx, reply), "suffixes must not be empty [SCOPE-FILES]"))
+    failsWith(cliMain (listConcat ["run", project, "${base}/empty-sfx", "alpha", ".src,", "--exec", helperForTests (), "--generator", "cat", reply] (thenTest ["true"])), "suffixes must not be empty [SCOPE-FILES]")
+    noDir "${base}/empty-sfx"
+    badPats = ["..", "../lib", "lib/../test", "/etc", "C:/x", "lib\\a", "", "./lib", "lib//a", "lib/"]
     forEachList ["--source", "--exclude"] (\flag => checkBadScopeFlag(project, base, reply, flag, badPats))
     outside = freshDir "${base}/outside"
     succeeds (writeFile("${outside}/out.src", "o = a + b\n"))
@@ -196,7 +199,7 @@ testFileScopeDiscovery () =
     succeeds (removeTree "${project}/lib/bad.src")
     runReply = replyFile("scope-run.json", generatedJson([editAt("m1", "lib/a.src", spanAt(6, 7), "+", "-")], []))
     reqRun = "${base}/req-run.json"
-    runCmd = ["--exec", helperForTests (), "--jobs", "1", "--source", "lib", "--exclude", "**/*.g.src,lib/sub,lib/ü.src,lib/日.src,lib/🧬.src,lib/🧬", "--generator", "sh", gen, reqRun, runReply]
+    runCmd = ["--exec", helperForTests (), "--jobs", "1", "--source", "lib", "--exclude", "**/*.g.src", "--exclude", "lib/a,b.src", "--exclude", "lib/sub", "--exclude", "lib/ü.src", "--exclude", "lib/日.src", "--exclude", "lib/🧬.src", "--exclude", "lib/🧬", "--generator", "sh", gen, reqRun, runReply]
     ran = cliMain (listConcat (listConcat ["run", project, "${base}/scoped-run", "alpha", ".src"] runCmd) (thenTest ["sh", "-c", "test -f test/a_test.src && grep -q 'a + b' lib/a.src"]))
     expect ran.code 0
     expect (requestPaths reqRun) ["lib/a.src"]

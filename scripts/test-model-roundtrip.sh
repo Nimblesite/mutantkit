@@ -47,9 +47,13 @@ treesitter_bin="$PWD/src/toolchain/target/debug/mutantkit-treesitter${exe}"
 for lang in python dart; do
   fixture="tests/fixtures/list/$lang"
   suffix=$([ "$lang" = python ] && echo .py || echo .dart)
-  source_arg=$([ "$lang" = python ] && echo main.py,pkg || echo lib)
+  if [ "$lang" = python ]; then
+    source_args=(--source main.py --source pkg)
+  else
+    source_args=(--source lib)
+  fi
   "$work/mutantkit${exe}" list "$fixture/project" "$lang" "$suffix" \
-    --source "$source_arg" --exec "$exec_bin" --generator "$treesitter_bin" --pack "packs/$lang" | tr -d '\r' > "$work/$lang-list.txt"
+    "${source_args[@]}" --exec "$exec_bin" --generator "$treesitter_bin" --pack "packs/$lang" | tr -d '\r' > "$work/$lang-list.txt"
   diff -u "$fixture/expected.txt" "$work/$lang-list.txt"
 done
 
