@@ -7,11 +7,11 @@ Usage: check-neutral.py [file...]. With no files, checks every tracked file unde
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from repo_files import tracked
+
 NEUTRAL_ROOTS = ("docs/models", "src/osprey/packages/model", "src/osprey/packages/engine")
 COMMENT = {".td": "#", ".toml": "#", ".osp": "//", ".ospml": "//"}
 """How a line comment starts, per extension. A neutral file of another kind fails until its rule is added here."""
@@ -76,13 +76,8 @@ def findings(path: Path) -> list[str]:
     return found
 
 
-def tracked() -> list[Path]:
-    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *NEUTRAL_ROOTS], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [ROOT / name for name in listed.splitlines() if (ROOT / name).is_file()]
-
-
 def main(argv: list[str]) -> int:
-    files = [Path(a) for a in argv] or tracked()
+    files = [Path(a) for a in argv] or tracked(*NEUTRAL_ROOTS)
     found = [f for path in files for f in findings(path)]
     print("\n".join(found) or f"{len(files)} neutral files: no language or test tool named")
     return 1 if found else 0
