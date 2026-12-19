@@ -1,6 +1,6 @@
 # Plans
 
-The backlog `/factory` and `/choose-work-item` read ([PLAN-MAP]). A plan holds only what is left: tick an item `- [x]` with its SHA when it is done; `/verify-release` deletes it once a release proves it, and deletes a plan whose last item went.
+The backlog `/factory` reads ([PLAN-MAP]). A plan holds only what is left: tick an item `- [x]` with its SHA when it is done; `/release` deletes it once a release proves it, and deletes a plan whose last item went.
 
 | Plan | What is left |
 | --- | --- |
@@ -20,6 +20,6 @@ Workstreams in rank order. `hard` mode takes the highest one with unclaimed work
 
 `easy` mode takes these first.
 
-- A newer paper or tool release the research lacks (`/refresh-research`)
-- A spec section without a test plan item, or a plan item without a spec ID (`/spec-check`)
-- A typeDiagram, tool or action pin behind its latest release (`/upgrade-packages`)
+- A newer paper or tool release the research lacks (`/update-docs`)
+- A spec section without a test plan item, or a plan item without a spec ID (`/update-docs`)
+- A typeDiagram, tool or action pin behind its latest release

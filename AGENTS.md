@@ -14,7 +14,7 @@
 
 ## 🏗️ Workspace
 - 🎯 `make _help` first: `make _lint`, `make _ci`
-- 🛠️ **Skills** live in `.agents/skills/<name>/SKILL.md` (`.claude/skills` links to them; `make _lint` fails on a missing link). The loop: `/factory <hours> easy|hard` → `/choose-work-item` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` → `/release-review` → `/verify-release`. Upkeep: `/spec-check`, `/code-dedup`, `/refresh-research`, `/bump-osprey`, `/upgrade-packages`
+- 🛠️ **Skills** (`.agents/skills`, linked from `.claude/skills`): `/factory` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` (runs `/release-review`, then verifies and closes issues). Upkeep: `/update-docs` (docs, specs, model, research), `/code-dedup`
 - 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
 - 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the tree-sitter generator). Neither exists yet
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
