@@ -26,15 +26,18 @@ lockEventsScript () = "if ! grep -q 'limit = 10' calc.src; then\n  printf '%s\\n
 loadScript () = "if grep -q 'limit = 10' calc.src; then\n  [ \"$2\" = unstable ] && [ -f \"$1/ran\" ] && exit 1\nelse\n  touch \"$1/ran\"\n  if mkdir \"$1/busy\" 2>/dev/null; then\n    sleep 0.4\n    rmdir \"$1/busy\"\n  else\n    sleep 30\n  fi\nfi\ngrep -q 'a + b' calc.src\n"
 
 // Fails (or hangs when $3=hang) when more than $2 live copies run at once in shared dir $1; passes within $2 copies.
-conflictScript () = "who=$(basename \"$PWD\")\nmkdir -p \"$1\"\nprintf '%s' \"$$\" > \"$1/$who\"\ntrap 'rm -f \"$1/$who\"' EXIT\nsleep 0.2\nn=0\nfor f in \"$1\"/*; do\n  p=$(cat \"$f\" 2>/dev/null)\n  [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && n=$((n + 1))\ndone\nsleep 0.15\nif [ \"$n\" -gt \"$2\" ]; then\n  [ \"$3\" = hang ] && sleep 30\n  exit 1\nfi\ngrep -q 'a + b' calc.src\n"
+conflictScript () = "who=$(basename \"$PWD\")\ndir=\"$1/mut\"\ngrep -q 'limit = 10' calc.src && dir=\"$1/base\"\nmkdir -p \"$dir\"\nprintf '%s' \"$$\" > \"$dir/$who\"\ntrap 'rm -f \"$dir/$who\"' EXIT\nsleep 0.2\nn=0\nfor f in \"$dir\"/*; do\n  p=$(cat \"$f\" 2>/dev/null)\n  [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && n=$((n + 1))\ndone\nsleep 0.15\nif [ \"$n\" -gt \"$2\" ]; then\n  [ \"$3\" = hang ] && sleep 30\n  exit 1\nfi\ngrep -q 'a + b' calc.src\n"
 
 // Worker 1 is slower (0.3s) than unloaded worker 0 (~10ms); logs every mutant execution to $1 so we verify loaded
 // deadlines prevent a false timeout on worker 1 without needing an alone retry.
 slowLoadScript () = "who=$(basename \"$PWD\")\nif ! grep -q 'limit = 10' calc.src; then echo \"$who\" >> \"$1\"; fi\n[ \"$who\" = worker-1 ] && sleep 0.3\ngrep -q 'a + b' calc.src\n"
 
+// First build in a fresh copy is cold (0.35s, creates .warm); subsequent builds are warm (<10ms). Logs mutant builds.
+coldBuildScript () = "kind=warm\nif [ ! -f .warm ]; then\n  kind=cold\n  sleep 0.35\n  touch .warm\nfi\nif ! grep -q 'limit = 10' calc.src; then echo \"$kind\" >> \"$1\"; fi\n"
+
 workerProject () =
     project = shellProject ()
-    writeFiles(project, [["par.sh", parallelScript ()], ["crash.sh", crashScript ()], ["interleaved.sh", interleavedCrashScript ()], ["lockevents.sh", lockEventsScript ()], ["load.sh", loadScript ()], ["conflict.sh", conflictScript ()], ["slowload.sh", slowLoadScript ()]])
+    writeFiles(project, [["par.sh", parallelScript ()], ["crash.sh", crashScript ()], ["interleaved.sh", interleavedCrashScript ()], ["lockevents.sh", lockEventsScript ()], ["load.sh", loadScript ()], ["conflict.sh", conflictScript ()], ["slowload.sh", slowLoadScript ()], ["coldbuild.sh", coldBuildScript ()]])
     project
 
 taggedMutants () =
@@ -215,4 +218,9 @@ testRunLoadedBaselineAndHalving () =
     expect [loaded.code, count(textOf runsLog, "worker-")] [0, 2]
     expect (eventSignature "${base}/slow2") ["m0:survived", "m1:survived"]
     noWorkspace "${base}/slow2"
+    // Side-by-side baseline warms every extra worker copy before mutant dispatch, so no mutant hits a cold build.
+    coldLog = "${base}/coldbuild.log"
+    warm4 = runWith(project, "warm4", taggedMutants (), [], ["--exec", helperForTests (), "--jobs", "4", "--deadline-factor", "150", "--deadline-slack", "100", "--build", "sh", "coldbuild.sh", coldLog, "--test", "sh", "-c", "grep -q 'a + b' calc.src"])
+    expect [warm4.code, count(textOf coldLog, "cold"), count(textOf coldLog, "warm")] [0, 0, 4]
+    expectRunClean("${base}/warm4", allSurvived ())
     finishCalcTest project

@@ -325,6 +325,16 @@ theorem loaded_deadline_ge_every (factor slack : Nat) (times : List Nat) (t : Na
     deadline factor slack t ≤ deadline factor slack (maxLoaded times) :=
   deadline_mono factor slack t (maxLoaded times) (maxLoaded_ge_mem times t h)
 
+/-- Combined with `longerDeadlines`, the pool's deadlines are never shorter than either the initial baseline
+or any loaded worker copy's deadline (even after halving warms a copy) [EXEC-LOAD]. -/
+theorem pool_deadline_ge_initial_and_loaded (factor slack init : Nat) (times : List Nat) (t : Nat) (h : t ∈ times) :
+    deadline factor slack init ≤ aloneDeadline (deadline factor slack init) (deadline factor slack (maxLoaded times)) ∧
+      deadline factor slack t ≤ aloneDeadline (deadline factor slack init) (deadline factor slack (maxLoaded times)) := by
+  have h1 := alone_deadline_never_shorter (deadline factor slack init) (deadline factor slack (maxLoaded times))
+  have h2 := loaded_deadline_ge_every factor slack times t h
+  unfold aloneDeadline at h1 ⊢
+  omega
+
 /-! ## File times in the worker copy [EXEC-WORKSPACE] -/
 
 /-- `nextFileSecond` in `workspace.ospml`: every mutant write and restore advances the file's modification time

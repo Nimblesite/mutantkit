@@ -100,5 +100,5 @@ provePool(a, ctx, slots, requested, trying) =
             active = firstOf(slots, trying)
             results = runLoadedBaseline(ctx, a.baselineMillis, active, trying)
             match allGreen results
-                true => ProvedPool(slots = active, deadlines = deadlinesFrom(a.rule, slowestLoaded results), note = downgradeNote(trying, requested))
+                true => ProvedPool(slots = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested))
                 false => provePool(a, ctx, slots, requested, intDiv trying 2)
