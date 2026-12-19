@@ -49,19 +49,20 @@ byteOr(bytes, i) = listGet bytes i ?: 0
 
 isCont b = b >= 128 && b <= 191
 
+isContAt(bytes, i) = isCont (byteOr(bytes, i))
+
 validUtf82(bytes, i, n, b0) =
-    b0 >= 194 && b0 <= 223 && wrapAdd i 1 < n && isCont (byteOr(bytes, wrapAdd i 1))
+    b0 >= 194 && b0 <= 223 && wrapAdd i 1 < n && isContAt(bytes, wrapAdd i 1)
 
 validUtf83(bytes, i, n, b0) =
     b1 = byteOr(bytes, wrapAdd i 1)
-    b0 >= 224 && b0 <= 239 && wrapAdd i 2 < n && isCont b1 && isCont (byteOr(bytes, wrapAdd i 2)) && (b0 != 224 || b1 >= 160) && (b0 != 237 || b1 <= 159)
+    b0 >= 224 && b0 <= 239 && wrapAdd i 2 < n && isCont b1 && isContAt(bytes, wrapAdd i 2) && (b0 != 224 || b1 >= 160) && (b0 != 237 || b1 <= 159)
 
 validUtf84(bytes, i, n, b0) =
     b1 = byteOr(bytes, wrapAdd i 1)
-    b0 >= 240 && b0 <= 244 && wrapAdd i 3 < n && isCont b1 && isCont (byteOr(bytes, wrapAdd i 2)) && isCont (byteOr(bytes, wrapAdd i 3)) && (b0 != 240 || b1 >= 144) && (b0 != 244 || b1 <= 143)
+    b0 >= 240 && b0 <= 244 && wrapAdd i 3 < n && isCont b1 && isContAt(bytes, wrapAdd i 2) && isContAt(bytes, wrapAdd i 3) && (b0 != 240 || b1 >= 144) && (b0 != 244 || b1 <= 143)
 
-utf8Next(bytes, i, n) =
-    b0 = listGet bytes i ?: 256
+utf8Next(bytes, i, n, b0) =
     match b0 < 128
         true => wrapAdd i 1
         false =>
@@ -75,25 +76,33 @@ utf8Next(bytes, i, n) =
                                 true => wrapAdd i 4
                                 false => -1
 
-isValidUtf8From(bytes, i, n) =
+// Single-pass validation of selected source bytes: 0 = valid UTF-8 without NUL, -1 = invalid UTF-8, -2 = valid UTF-8
+// containing a NUL byte (`readFile` cannot splice NUL-containing files) [SAFETY-INPUT] [REPORT-ELEMENTS].
+scanSourceBytes(bytes, i, n, sawNul) =
     match i >= n
-        true => true
+        true =>
+            match sawNul
+                true => -2
+                false => 0
         false =>
-            next = utf8Next(bytes, i, n)
+            b0 = listGet bytes i ?: 256
+            next = utf8Next(bytes, i, n, b0)
             match next < 0
-                true => false
-                false => isValidUtf8From(bytes, next, n)
+                true => -1
+                false => scanSourceBytes(bytes, next, n, sawNul || b0 == 0)
 
-// Every selected source file must be valid UTF-8 so spans, splicing and elements-json never fail [SAFETY-INPUT]
-// [REPORT-ELEMENTS].
-isValidUtf8 bytes = isValidUtf8From(bytes, 0, listLength bytes)
+sourceBytesError(rel, code) =
+    match code == -2
+        true => Error(message = "source file `${rel}` contains a NUL byte, so it cannot be spliced [SAFETY-INPUT]")
+        false => Error(message = "source file `${rel}` is not valid UTF-8 [SAFETY-INPUT]")
 
 hashedFile(root, language, rel) =
     path = "${root}/${rel}"
     use size <- andThen (fileSize path)
     use bytes <- andThen (readFileBytes(path, 0, size))
-    match isValidUtf8 bytes
-        false => Error(message = "source file `${rel}` is not valid UTF-8 [SAFETY-INPUT]")
+    code = scanSourceBytes(bytes, 0, listLength bytes, false)
+    match code == 0
+        false => sourceBytesError(rel, code)
         true => Success(value = SourceFile(path = rel, contentHash = sha256Bytes bytes, language = language))
 
 hashEach(root, language, paths) =

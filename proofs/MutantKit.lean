@@ -678,4 +678,203 @@ theorem only_regular_readable (e : RunFolderEntry) :
     isPlainExisting e = true ↔ e = .regular := by
   cases e <;> simp [isPlainExisting]
 
+/-! ## Source-file byte validation at discovery [SAFETY-INPUT] [REPORT-ELEMENTS] -/
+
+def isContByte (b : Nat) : Bool := 128 ≤ b && b ≤ 191
+
+/-- `utf8Next` in `discover.ospml`: consumes one valid UTF-8 code point (returning its lead byte and remaining
+bytes), or `none` on any invalid UTF-8 sequence. -/
+def utf8Step : List Nat → Option (Nat × List Nat)
+  | [] => none
+  | b0 :: rest =>
+    if b0 < 128 then some (b0, rest)
+    else if 194 ≤ b0 && b0 ≤ 223 then
+      match rest with
+      | b1 :: tail => if isContByte b1 then some (b0, tail) else none
+      | _ => none
+    else if 224 ≤ b0 && b0 ≤ 239 then
+      match rest with
+      | b1 :: b2 :: tail =>
+        if isContByte b1 && isContByte b2 && (b0 != 224 || 160 ≤ b1) && (b0 != 237 || b1 ≤ 159) then
+          some (b0, tail)
+        else none
+      | _ => none
+    else if 240 ≤ b0 && b0 ≤ 244 then
+      match rest with
+      | b1 :: b2 :: b3 :: tail =>
+        if isContByte b1 && isContByte b2 && isContByte b3 && (b0 != 240 || 144 ≤ b1) && (b0 != 244 || b1 ≤ 143) then
+          some (b0, tail)
+        else none
+      | _ => none
+    else none
+
+private theorem utf8Step_shorter (bs tail : List Nat) (b0 : Nat) (h : utf8Step bs = some (b0, tail)) :
+    tail.length < bs.length := by
+  cases bs with
+  | nil => simp [utf8Step] at h
+  | cons x rest =>
+    simp only [utf8Step] at h
+    split at h
+    · cases h; simp
+    · split at h
+      · cases rest with
+        | nil => cases h
+        | cons b1 tl =>
+          dsimp only at h; split at h
+          · cases h; simp; omega
+          · cases h
+      · split at h
+        · cases rest with
+          | nil => cases h
+          | cons b1 r1 =>
+            cases r1 with
+            | nil => cases h
+            | cons b2 tl =>
+              dsimp only at h; split at h
+              · cases h; simp; omega
+              · cases h
+        · split at h
+          · cases rest with
+            | nil => cases h
+            | cons b1 r1 =>
+              cases r1 with
+              | nil => cases h
+              | cons b2 r2 =>
+                cases r2 with
+                | nil => cases h
+                | cons b3 tl =>
+                  dsimp only at h; split at h
+                  · cases h; simp; omega
+                  · cases h
+          · cases h
+
+private theorem utf8Step_nul_in_tail (bs tail : List Nat) (b0 : Nat)
+    (hstep : utf8Step bs = some (b0, tail)) (h0 : 0 ∈ bs) :
+    b0 = 0 ∨ 0 ∈ tail := by
+  cases bs with
+  | nil => cases h0
+  | cons x rest =>
+    simp only [utf8Step] at hstep
+    split at hstep
+    · cases hstep
+      rcases List.mem_cons.mp h0 with rfl | ht
+      · exact Or.inl rfl
+      · exact Or.inr ht
+    · split at hstep
+      · cases rest with
+        | nil => cases hstep
+        | cons b1 tl =>
+          dsimp only at hstep; split at hstep
+          · rename_i hc
+            cases hstep
+            rcases List.mem_cons.mp h0 with rfl | h1
+            · omega
+            · rcases List.mem_cons.mp h1 with rfl | ht
+              · simp [isContByte] at hc
+              · exact Or.inr ht
+          · cases hstep
+      · split at hstep
+        · cases rest with
+          | nil => cases hstep
+          | cons b1 r1 =>
+            cases r1 with
+            | nil => cases hstep
+            | cons b2 tl =>
+              dsimp only at hstep; split at hstep
+              · rename_i hc
+                cases hstep
+                rcases List.mem_cons.mp h0 with rfl | h1
+                · omega
+                · rcases List.mem_cons.mp h1 with rfl | h2
+                  · simp [isContByte] at hc
+                  · rcases List.mem_cons.mp h2 with rfl | ht
+                    · simp [isContByte] at hc
+                    · exact Or.inr ht
+              · cases hstep
+        · split at hstep
+          · cases rest with
+            | nil => cases hstep
+            | cons b1 r1 =>
+              cases r1 with
+              | nil => cases hstep
+              | cons b2 r2 =>
+                cases r2 with
+                | nil => cases hstep
+                | cons b3 tl =>
+                  dsimp only at hstep; split at hstep
+                  · rename_i hc
+                    cases hstep
+                    rcases List.mem_cons.mp h0 with rfl | h1
+                    · omega
+                    · rcases List.mem_cons.mp h1 with rfl | h2
+                      · simp [isContByte] at hc
+                      · rcases List.mem_cons.mp h2 with rfl | h3
+                        · simp [isContByte] at hc
+                        · rcases List.mem_cons.mp h3 with rfl | ht
+                          · simp [isContByte] at hc
+                          · exact Or.inr ht
+                  · cases hstep
+          · cases hstep
+
+/-- `scanSourceBytes` in `discover.ospml`: `0` = valid UTF-8 without NUL, `-1` = invalid UTF-8, `-2` = valid UTF-8
+containing a NUL byte (`readFile` cannot splice NUL-containing files). -/
+def scanSourceBytes (bs : List Nat) (sawNul : Bool) : Int :=
+  match bs with
+  | [] => if sawNul then -2 else 0
+  | b :: rest =>
+    match h : utf8Step (b :: rest) with
+    | none => -1
+    | some (b0, tail) =>
+      have : tail.length < (b :: rest).length := utf8Step_shorter (b :: rest) tail b0 h
+      scanSourceBytes tail (sawNul || b0 == 0)
+termination_by bs.length
+
+private theorem scanSourceBytes_sawNul_never_zero (bs : List Nat) :
+    scanSourceBytes bs true ≠ 0 := by
+  unfold scanSourceBytes
+  split
+  · decide
+  · rename_i b rest
+    split
+    · decide
+    · rename_i b0 tail h
+      have : tail.length < (b :: rest).length := utf8Step_shorter (b :: rest) tail b0 h
+      simpa using scanSourceBytes_sawNul_never_zero tail
+termination_by bs.length
+
+/-- No file containing a NUL byte (`0x00`) is ever accepted as valid source bytes at discovery [SAFETY-INPUT]. -/
+theorem nul_byte_never_accepted (bs : List Nat) (sawNul : Bool) (h0 : 0 ∈ bs) :
+    scanSourceBytes bs sawNul ≠ 0 := by
+  unfold scanSourceBytes
+  split
+  · cases h0
+  · rename_i b rest
+    split
+    · decide
+    · rename_i b0 tail h
+      have : tail.length < (b :: rest).length := utf8Step_shorter (b :: rest) tail b0 h
+      rcases utf8Step_nul_in_tail (b :: rest) tail b0 h h0 with rfl | htail
+      · simpa using scanSourceBytes_sawNul_never_zero tail
+      · exact nul_byte_never_accepted tail (sawNul || b0 == 0) htail
+termination_by bs.length
+
+/-- Every non-NUL ASCII byte sequence is accepted at discovery. -/
+theorem valid_ascii_non_nul_accepted (bs : List Nat) (h : ∀ b ∈ bs, 1 ≤ b ∧ b < 128) :
+    scanSourceBytes bs false = 0 := by
+  induction bs with
+  | nil => simp [scanSourceBytes]
+  | cons b0 rest ih =>
+    have hb0 := h b0 (List.mem_cons_self ..)
+    have hstep : utf8Step (b0 :: rest) = some (b0, rest) := by
+      simp [utf8Step, hb0.2]
+    have hne : (b0 == 0) = false := beq_false_of_ne (by omega)
+    unfold scanSourceBytes
+    dsimp only
+    split
+    · rename_i hnone; rw [hstep] at hnone; cases hnone
+    · rename_i b1 tl hsome
+      rw [hstep] at hsome; cases hsome
+      simp only [Bool.false_or, hne]
+      exact ih (fun b hb => h b (List.mem_cons_of_mem b0 hb))
+
 end MutantKit

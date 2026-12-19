@@ -31,17 +31,37 @@ testCliList () =
     expect (outcomeText (listWith(project, "alpha", ".txt", reply))) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
     expectOneList(project, one)
     expect ((listWith(project, "beta", ".doc,.txt", replyFile("e.json", generatedJson([], [])))).text) "0 mutants in 2 files, 0 to run"
-    // M5: non-UTF-8 source files (binary or Latin-1) are refused at discovery naming the file [SAFETY-INPUT].
+    // M5 + N4: non-UTF-8 and NUL-containing source files are refused at discovery naming the file [SAFETY-INPUT].
     failsWith(listWith(project, "alpha", ".bin", reply), "source file `sub/blob.bin` is not valid UTF-8 [SAFETY-INPUT]")
-    expect (writeFileBytes("${project}/latin1.bad", [35, 32, 99, 97, 102, 233, 10])) (Success(value = 7))
-    failsWith(listWith(project, "alpha", ".bad", reply), "source file `latin1.bad` is not valid UTF-8 [SAFETY-INPUT]")
-    failsWith(cliMain (listConcat ["run", project, "${wsBase ()}/nonutf8", "alpha", ".bad", "--exec", helperForTests (), "--generator", "cat", reply] (thenTest ["true"])), "source file `latin1.bad` is not valid UTF-8 [SAFETY-INPUT]")
-    noDir "${wsBase ()}/nonutf8"
+    checkBadSourceBytes(project, reply)
     expect ((listSrc("${project}/gone", reply)).code) 2
     expect ((listSrc(project, "${project}/absent.json")).code) 2
     usage = "2|${usageText ()}"
     forEachList [[], ["list"], ["list", project, "alpha"], ["run", project, "alpha", ".src"], ["LIST", project, "alpha", ".src"], ["report"], ["report", "a", "b"]] (\a => expect (outcomeText (cliMain a)) usage)
     cleanBase ()
+
+type BadBytesCase =
+    file : string
+    suffix : string
+    bytes : List<int>
+    reason : string
+
+checkRefusedSourceFile(project, reply, c) =
+    needle = "source file `${c.file}` ${c.reason} [SAFETY-INPUT]"
+    expect (writeFileBytes("${project}/${c.file}", c.bytes)) (Success(value = listLength c.bytes))
+    failsWith(listWith(project, "alpha", c.suffix, reply), needle)
+    outDir = "${wsBase ()}/bad-${c.file}"
+    failsWith(cliMain (listConcat ["run", project, outDir, "alpha", c.suffix, "--exec", helperForTests (), "--threshold", "100", "--generator", "cat", reply] (thenTest ["true"])), needle)
+    noDir outDir
+
+checkBadSourceBytes(project, reply) =
+    badUtf8 = "is not valid UTF-8"
+    cases = [BadBytesCase(file = "latin1.bad", suffix = ".bad", bytes = [35, 32, 99, 97, 102, 233, 10], reason = badUtf8), BadBytesCase(file = "overlong.ov", suffix = ".ov", bytes = [192, 128, 10], reason = badUtf8), BadBytesCase(file = "surr.sr", suffix = ".sr", bytes = [237, 160, 128, 10], reason = badUtf8), BadBytesCase(file = "trunc.tr", suffix = ".tr", bytes = [226, 130], reason = badUtf8), BadBytesCase(file = "high.hi", suffix = ".hi", bytes = [244, 144, 128, 128, 10], reason = badUtf8), BadBytesCase(file = "nul.nul", suffix = ".nul", bytes = [121, 32, 61, 32, 49, 10, 35, 32, 0, 99, 10], reason = "contains a NUL byte, so it cannot be spliced")]
+    forEachList cases (\c => checkRefusedSourceFile(project, reply, c))
+    // N4 repro: a NUL byte in a second source file beside a valid file must fail at discovery, never hide a survivor.
+    nulReply = replyFile("nul-mix.json", generatedJson([plusAt("k1", "a.src", 8), editAt("s1", "nul.nul", spanAt(4, 5), "1", "2")], []))
+    failsWith(cliMain (listConcat ["run", project, "${wsBase ()}/nul-mix", "alpha", ".src,.nul", "--exec", helperForTests (), "--threshold", "100", "--generator", "cat", nulReply] (thenTest ["grep", "-q", "a + b", "a.src"])), "source file `nul.nul` contains a NUL byte")
+    noDir "${wsBase ()}/nul-mix"
 
 linkText path = "source file `${path}` is a link, so it could be a file outside the project root or a second name for one inside [SAFETY-INPUT]"
 
