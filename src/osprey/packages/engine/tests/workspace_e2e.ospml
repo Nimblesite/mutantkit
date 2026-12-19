@@ -103,3 +103,59 @@ testWorkspaceDriftDetection () =
     checkDriftStops(project, base, "drift-del-other", "grep -q drft calc.src && rm -f 'data é.src'; exit 0", "is a link or missing")
     expect (textOf "${project}/data é.src") (dataText ())
     finishCalcTest project
+
+seedLeftoverWorkspace folder =
+    succeeds (makeDir "${folder}/workspace")
+    succeeds (makeDir "${folder}/workspace/worker-0")
+    succeeds (writeFile("${folder}/workspace/worker-0/stale.txt", "x"))
+
+checkCleanupAfterRunAndReport(project, base) =
+    // Read-only nested dir created by a test must still be removed so workspace/ never lingers [SAFETY-CLEANUP].
+    roOut = runSingleJob(project, "ro-ws", [killer ()], ["true"], ["sh", "-c", "mkdir -p ro/sub && printf x > ro/sub/f && chmod 000 ro/sub ro; grep -q 'a + b' calc.src"])
+    expectOneKilled roOut
+    noWorkspace "${base}/ro-ws"
+    // Stale workspace/ left by a killed engine is removed on the next `mutantkit report`.
+    stream = startAndListing(project, 1, 1, [SourceFile(path = "calc.src", contentHash = "h", language = "alpha")])
+    killed = writeRunFolder("killed-ws", eventsText stream ?: "")
+    seedLeftoverWorkspace killed
+    failsWith(cliMain ["report", killed], "RUN INCOMPLETE")
+    noWorkspace killed
+    // When workspace/ genuinely cannot be removed (unwritable run folder), `report` surfaces the error with exit 2.
+    stuck = writeRunFolder("stuck-ws", finishedText stream)
+    seedLeftoverWorkspace stuck
+    succeeds (toolOutput("chmod", ["a-w", stuck]))
+    stuckRep = cliMain ["report", stuck]
+    succeeds (toolOutput("chmod", ["u+w", stuck]))
+    failsWith(stuckRep, "could not remove scratch workspace")
+    expect (has(stuckRep.text, "[SAFETY-CLEANUP]")) true
+
+uniEdit(id, file) = edit(id, file, 6, 7, "+", "-")
+
+shellBytes fmt = toolOutput("sh", ["-c", "printf '${fmt}\\n'"]) ?: ""
+
+checkUnicodePair(base, tag, diskName, replyName) =
+    proj = freshDir "${base}/uni-${tag}"
+    succeeds (writeFile("${proj}/${diskName}", "v = a + b\n"))
+    m = uniEdit("u-${tag}", replyName)
+    expect ((listOf(proj, "uni-${tag}.json", generatedJson([m], []))).code) 0
+    expectOneKilled (runSingleJob(proj, "uni-run-${tag}", [m], ["true"], ["sh", "-c", "grep -q 'a + b' *.src"]))
+    expect (has(textOf "${base}/uni-run-${tag}/${elementsFileName ()}", "\"source\":\"v = a + b\\n\"")) true
+    proj
+
+checkUnicodeNormalization base =
+    nfd = shellBytes "cafe\\314\\201.src"
+    nfc = shellBytes "caf\\303\\251.src"
+    grave = shellBytes "caf\\303\\250.src"
+    // NFD file on disk matched by NFC reply, and NFC file on disk matched by NFD reply.
+    pNfd = checkUnicodePair(base, "nfd", nfd, nfc)
+    _ = checkUnicodePair(base, "nfc", nfc, nfd)
+    // Duplicate edit across NFC and NFD forms is caught and refused; a different accent is still not sent.
+    failsWith(listOf(pNfd, "uni-dup.json", generatedJson([uniEdit("u1", nfc), uniEdit("u2", nfd)], [])), "duplicate edit")
+    failsWith(listOf(pNfd, "uni-wrong.json", generatedJson([uniEdit("u3", grave)], [])), "which it was not sent")
+
+testCleanupAndUnicodePaths () =
+    project = shellProject ()
+    base = wsBase ()
+    checkCleanupAfterRunAndReport(project, base)
+    checkUnicodeNormalization base
+    finishCalcTest project

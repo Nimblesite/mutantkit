@@ -111,6 +111,45 @@ seenStep(acc, m) =
 duplicateRefusal mutants =
     (foldList mutants (SeenMutants(ids = Map (), edits = Map (), refusal = None)) seenStep).refusal
 
+asciiFrom(text, i, n) =
+    match i >= n
+        true => true
+        false =>
+            match (byteAt text i ?: 0) < 128
+                true => asciiFrom(text, wrapAdd i 1, n)
+                false => false
+
+// Osprey has no Unicode normalization builtin yet (osprey#785), so non-ASCII paths normalize to NFC via core `perl`
+// only when an exact byte match fails [SAFETY-INPUT] [DEPEND-OSPREY].
+normalizeNfc text =
+    match asciiFrom(text, 0, byteLength text)
+        true => text
+        false => toolOutput("perl", ["-CSDA", "-MUnicode::Normalize", "-e", "print NFC($ARGV[0]), \"\\n\"", "--", text]) ?: text
+
+nfcMatches(files, target) =
+    filterList files (\f => normalizeNfc f.path == target)
+
+// Exact byte match first; otherwise a unique Unicode NFC match maps an NFC/NFD reply path to the discovered on-disk
+// path without confusing distinct files [SAFETY-INPUT] [MODEL-SOURCE-FILE].
+resolveFilePath(files, path) =
+    match hasPath(files, path)
+        true => Some(value = path)
+        false =>
+            match nfcMatches(files, normalizeNfc path)
+                [only] => Some(value = only.path)
+                _ => None
+
+withFile(m, path) =
+    Mutant(id = m.id, file = path, span = m.span, original = m.original, replacement = m.replacement, operatorId = m.operatorId, generator = m.generator, description = m.description, confidence = m.confidence)
+
+resolveMutant(files, m) =
+    match resolveFilePath(files, m.file)
+        Some path => withFile(m, path)
+        _ => m
+
+resolveGeneration(files, g) =
+    Generation(mutants = mapList g.mutants (\m => resolveMutant(files, m)), skipped = mapList g.skipped (\s => Skipped(mutant = resolveMutant(files, s.mutant), reason = s.reason)))
+
 generationRefusal(files, g) =
     all = listConcat g.mutants (mapList g.skipped (\s => s.mutant))
     keepFirst(mutantsRefusal all, \() => keepFirst(foreignRefusal(files, all), \() => duplicateRefusal all))
@@ -118,9 +157,10 @@ generationRefusal(files, g) =
 checkedGeneration(files, reply) =
     match reply
         Generated g =>
-            match generationRefusal(files, g)
+            resolved = resolveGeneration(files, g)
+            match generationRefusal(files, resolved)
                 Some why => Error(message = why)
-                _ => Success(value = g)
+                _ => Success(value = resolved)
         _ => Error(message = "the generator did not reply with mutants")
 
 // Read a generator's reply from `path` and keep it only when every mutant in it is about a file in `files`.

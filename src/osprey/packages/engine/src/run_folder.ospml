@@ -69,9 +69,27 @@ discoveredFilesOf wsRoot =
     lines = split(readFile "${runFolder}/${eventsFileName ()}" ?: "", "\n") ?: []
     foldList lines [] (\(acc, line) => listedInLine(acc, line))
 
+workspaceDir folder = "${folder}/workspace"
+
+// Make directories inside a leftover scratch workspace owner-writable (without following symlinks: `find` does not
+// follow links) and remove it; surface any failure so no run or report exits 0 with a copy on disk [SAFETY-CLEANUP].
+unlockAndRemove dir =
+    _ = toolOutput("find", [dir, "-type", "d", "-exec", "chmod", "u+rwx", "{}", ";"]) ?: ""
+    match removeTree dir
+        Success _ => Success(value = "")
+        Error why => Error(message = "could not remove scratch workspace `${dir}`: ${why} [SAFETY-CLEANUP]")
+
+// Remove any scratch workspace left behind by a killed engine or a failed cleanup [SAFETY-CLEANUP].
+cleanScratchWorkspace folder =
+    dir = workspaceDir folder
+    match fileMode dir
+        Error _ => Success(value = "")
+        Success _ => unlockAndRemove dir
+
 // Write the elements report beside the events and return the terminal report.
 rebuildReports folder =
     use events <- andThen (readEvents folder)
+    use _ <- andThen (cleanScratchWorkspace folder)
     root = canonical (rootOf events) ?: ""
     use json <- andThen (elementsJson(events, \p => sourceUnder(root, p)))
     use _ <- andThen (writeFile("${folder}/${elementsFileName ()}", json))
