@@ -34,4 +34,26 @@ testRunFolderReport () =
     crash = MutantFinished(_0 = resultFor(editAt("m3", "a.src", spanAt(8, 9), "+", "/"), RuntimeError(_0 = "lost")))
     dishonest = writeRunFolder("run4", eventsText (listAppend stream crash) ?: "")
     expect ((cliMain ["report", dishonest]).code) 2
+    checkReportSymlinkRefusals complete
     cleanBase ()
+
+checkReportLinkRefused(name, target) =
+    folder = writeRunFolder(name, "")
+    linkEach(folder, [[target, elementsFileName ()]])
+    failsWith(cliMain ["report", folder], "[SAFETY-SOURCE-UNTOUCHED]")
+
+// `mutantkit report` refuses symlinks (live or dangling) for `mutation-report.json` and `events.jsonl`, leaving
+// every outside target untouched [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+checkReportSymlinkRefusals complete =
+    base = wsBase ()
+    victim = "${base}/victim.txt"
+    succeeds (writeFile(victim, "ORIGINAL_VICTIM\n"))
+    checkReportLinkRefused("rep-link-live", victim)
+    expect (textOf victim) "ORIGINAL_VICTIM\n"
+    dangling = "${base}/must-not-create.json"
+    checkReportLinkRefused("rep-link-dang", dangling)
+    noFile dangling
+    evDir = freshDir "${base}/rep-link-ev"
+    linkEach(evDir, [["${complete}/${eventsFileName ()}", eventsFileName ()]])
+    failsWith(cliMain ["report", evDir], "[SAFETY-SOURCE-UNTOUCHED]")
+    noFile "${evDir}/${elementsFileName ()}"

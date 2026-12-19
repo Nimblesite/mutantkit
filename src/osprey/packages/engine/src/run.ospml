@@ -56,11 +56,11 @@ runStartOf(a, realRoot) =
     RunStarted(_0 = RunStart(root = realRoot, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
 
 // Judge how a generator process ended; only exit 0 is decoded, every other end stops the run [SCORE-HONEST].
-generatorResult(end, replyPath, files) =
+generatorResult(end, scratch, replyName, files) =
     match end
         Exited e =>
             match e.code == 0
-                true => generationFromFile(replyPath, files)
+                true => generationFromFile(scratch, replyName, files)
                 false => Error(message = "the generator exited ${e.code} [SCORE-HONEST]")
         TimedOut d => Error(message = "the generator ran past its deadline of ${d.millis} ms [SCORE-HONEST]")
         Died why => Error(message = "the generator failed (${why}) [SCORE-HONEST]")
@@ -70,13 +70,12 @@ generatorResult(end, replyPath, files) =
 generateInScratch(helper, scratch, root, files, generator, deadline) =
     use realRoot <- andThen (canonical root)
     use _ <- andThen (makeDir scratch)
-    reqPath = "${scratch}/generator-request.json"
-    replyPath = "${scratch}/generator-reply.json"
-    statusPath = "${scratch}/status-generator.json"
+    reqName = "generator-request.json"
+    replyName = "generator-reply.json"
     use reqJson <- andThen (encodeGeneratorRequest (Generate(_0 = GenerateJob(root = realRoot, files = files, operatorIds = []))))
-    use _ <- andThen (writeFile(reqPath, "${reqJson}\n"))
-    end = runUnderIO(helperPath helper, statusPath, reqPath, replyPath, generator, deadline)
-    generatorResult(end, replyPath, files)
+    use _ <- andThen (writePlainInFolder(scratch, reqName, "${reqJson}\n"))
+    end = runUnderIO(helperPath helper, scratch, "status-generator.json", "${scratch}/${reqName}", "${scratch}/${replyName}", generator, deadline)
+    generatorResult(end, scratch, replyName, files)
 
 baselineOf timed =
     BaselineFinished(_0 = Baseline(tests = [], coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
@@ -87,7 +86,7 @@ recordEvent(ctx, e) =
     text = match ctx.events == ""
         true => line
         false => "${ctx.events}\n${line}"
-    use _ <- andThen (writeFile("${ctx.out}/${eventsFileName ()}", text))
+    use _ <- andThen (writePlainInFolder(ctx.out, eventsFileName (), text))
     Success(value = RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, files = ctx.files, events = text, out = ctx.out))
 
 // The deadlines [build, test] a timed run of the unmutated project gives [RUNNER-TIMEOUT].
@@ -132,8 +131,9 @@ afterBaseline(a, ctx, g, started, baseRun) =
     use recorded <- andThen (recordEvent(ctx, baselineOf timed))
     match baselineRefusal(timed.verdict, a.baselineMillis)
         Some why =>
-            _ = saveBaselineLog(a.out, ctx.exec.scratch, baseRun.stage)
-            Error(message = why)
+            match saveBaselineLog(a.out, ctx.exec.scratch, baseRun.stage)
+                Error linkWhy => Error(message = linkWhy)
+                Success _ => Error(message = why)
         _ =>
             match workspaceDrift(ctx.workspace.root, ctx.files)
                 Some why => Error(message = why)

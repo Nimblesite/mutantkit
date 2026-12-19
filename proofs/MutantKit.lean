@@ -585,4 +585,43 @@ theorem snippet_always_bounded (limit : Nat) (toks : List SnippetTok) :
 theorem snippet_newline_truncates (limit : Nat) (rest : List SnippetTok) (acc : Nat) :
     snippetRun limit (.newline :: rest) acc = (acc + 3, true) := rfl
 
+/-! ## Symlink-safe run-folder I/O [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] -/
+
+/-- Filesystem entry kind at `<canonical dir>/<name>` as observed by `fileMode` (`lstat`), `fileSize` (`stat`),
+and `canonical` (`realpath`) (`run_folder.ospml`). -/
+inductive RunFolderEntry where
+  | absent
+  | regular
+  | liveSymlink
+  | danglingSymlink
+  | other
+  deriving DecidableEq, Repr
+
+/-- `plainExistingInFolder` in `run_folder.ospml`: readable/overwritable iff regular file at its own canonical path. -/
+def isPlainExisting : RunFolderEntry → Bool
+  | .regular => true
+  | _ => false
+
+/-- `plainWritableInFolder` in `run_folder.ospml`: `fileMode` (`lstat`) absent allows creation; any existing entry
+must satisfy `isPlainExisting`. -/
+def isPlainWritable : RunFolderEntry → Bool
+  | .absent => true
+  | e => isPlainExisting e
+
+/-- No live symlink, dangling symlink or non-regular entry is ever writable in a run folder [SAFETY-SOURCE-UNTOUCHED]. -/
+theorem link_never_writable_in_run_folder (e : RunFolderEntry)
+    (h : e = .liveSymlink ∨ e = .danglingSymlink ∨ e = .other) :
+    isPlainWritable e = false := by
+  rcases h with rfl | rfl | rfl <;> rfl
+
+/-- Only an absent path or an existing plain regular file may be written in a run folder [SAFETY-SOURCE-UNTOUCHED]. -/
+theorem only_absent_or_regular_writable (e : RunFolderEntry) :
+    isPlainWritable e = true ↔ e = .absent ∨ e = .regular := by
+  cases e <;> simp [isPlainWritable, isPlainExisting]
+
+/-- Only an existing plain regular file may be read from a run folder [SAFETY-INPUT]. -/
+theorem only_regular_readable (e : RunFolderEntry) :
+    isPlainExisting e = true ↔ e = .regular := by
+  cases e <;> simp [isPlainExisting]
+
 end MutantKit

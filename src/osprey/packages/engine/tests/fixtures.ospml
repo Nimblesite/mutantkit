@@ -139,6 +139,9 @@ writeFiles(dir, files) =
 // `path` does not exist as a directory.
 noDir path = expect (isError (listDir path)) true
 
+// `path` does not exist as a readable file.
+noFile path = expect (isError (readFile path)) true
+
 // Every argv formed by prefixing `head` to each item of `tails` yields `want`.
 expectEachCli(head, tails, want) =
     forEachList tails (\t => expect (outcomeText (cliMain (listConcat head t))) want)

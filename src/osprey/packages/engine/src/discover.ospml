@@ -222,9 +222,10 @@ checkedGeneration(files, reply) =
                 _ => Success(value = resolved)
         _ => Error(message = "the generator did not reply with mutants")
 
-// Read a generator's reply from `path` and keep it only when every mutant in it is about a file in `files`.
-generationFromFile(path, files) =
-    use text <- andThen (readFile path)
+// Read a generator's reply from `dir/name` (refusing symlinks) and keep it only when every mutant in it is about
+// a file in `files` [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+generationFromFile(dir, name, files) =
+    use text <- andThen (readPlainInFolder(dir, name))
     match decodeGeneratorReplyChecked text
         Error err => Error(message = protocolText err)
         Success reply => checkedGeneration(files, reply)

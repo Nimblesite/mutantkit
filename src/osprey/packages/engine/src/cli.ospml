@@ -68,7 +68,7 @@ afterRun(a, result) =
     match result
         Success done => withNote(reportOutcome(a.out, a.threshold, a.maxCompileError), done.note)
         Error why =>
-            match readFile "${a.out}/${eventsFileName ()}"
+            match readPlainInFolder(a.out, eventsFileName ())
                 Success _ => withNote(runFailed why, baselineLogNote a.out)
                 Error _ =>
                     match cleanDir a.out

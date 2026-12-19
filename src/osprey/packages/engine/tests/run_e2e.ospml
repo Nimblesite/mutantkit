@@ -304,11 +304,36 @@ checkPlantedLinkKinds(project, base) =
     expect (textOf "${project}/sub/inner.src") "x = a + b\n"
     dangling = "${base}/must-not-exist.src"
     checkPlantedDrift(project, base, "plant-dang", oneMutant (), ["ln -sf \"$1\" calc.src", "_", dangling], ["true"])
-    expect (isError (readFile dangling)) true
+    noFile dangling
     checkPlantedDrift(project, base, "plant-int", oneMutant (), ["ln -sf 'data é.src' calc.src"], ["true"])
     // A mutant test command that unlinks its status file and writes a forged Exited(0) must become RuntimeError, never Survived.
     forgedTest = "if grep -q 'a - b' calc.src; then rm -f ../status-w0-0-test.json && printf '{\"Exited\":{\"code\":0}}\\n' > ../status-w0-0-test.json; exit 1; fi; exit 0"
     checkPlantedRuntime(project, "plant-forge", oneMutant (), ["true"], ["sh", "-c", forgedTest])
+    checkPlantedRunFolderLinks(project, base)
+
+checkPlantedRunLink(project, name, buildCmd, testCmd) =
+    out = runPlanted(project, name, oneMutant (), buildCmd, testCmd)
+    failsWith(out, "[SAFETY-SOURCE-UNTOUCHED]")
+    out
+
+checkTestRunLink(project, target, c) =
+    _ = checkPlantedRunLink(project, listGet c 0 ?: "", ["true"], ["sh", "-c", listGet c 1 ?: "", "_", target])
+    expect (textOf target) (calcText ())
+
+// Planting symlinks inside the run folder (`mutation-report.json`, `events.jsonl`, `baseline-build.log`, or
+// baseline capture files) can never overwrite or leak files outside the run folder [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+checkPlantedRunFolderLinks(project, base) =
+    target = "${project}/calc.src"
+    testCases = [["plant-rep", "grep -q 'a - b' calc.src && ln -sf \"$1\" ../../mutation-report.json && exit 1; grep -q 'a + b' calc.src"], ["plant-ev", "grep -q 'a - b' calc.src && rm -f ../../events.jsonl && ln -s \"$1\" ../../events.jsonl && exit 1; grep -q 'a + b' calc.src"]]
+    forEachList testCases (\c => checkTestRunLink(project, target, c))
+    baseCmd = "ln -sf \"$1\" ../../baseline-build.log && echo OVERWRITTEN >&2 && exit 1"
+    baseLink = checkPlantedRunLink(project, "plant-base-log", [baseCmd, "_", target], ["true"])
+    expect [textOf target == calcText (), has(baseLink.text, "total = a + b")] [true, false]
+    dangLog = "${base}/must-not-create-base.log"
+    _ = checkPlantedRunLink(project, "plant-base-dang", [baseCmd, "_", dangLog], ["true"])
+    noFile dangLog
+    outLeak = runPlanted(project, "plant-base-out", oneMutant (), ["rm -f ../baseline-build.out && ln -s \"$1\" ../baseline-build.out && echo real_err >&2 && exit 1", "_", "${base}/outside.txt"], ["true"])
+    expect [outLeak.code == 2, has(outLeak.text, "theirs"), has(outLeak.text, "real_err")] [true, false, true]
 
 // Every link in the project is a link in the copy, whatever it points to: a file or a folder of the project, a file
 // outside it, nothing at all. The test command sees them, and what they point to is never changed [SAFETY-INPUT].

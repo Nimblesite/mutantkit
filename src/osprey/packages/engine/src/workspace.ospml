@@ -57,14 +57,15 @@ epochToIsoUtc sec =
     rem = sec % 86400
     "${civilDate (intDiv sec 86400)}T${pad2 (intDiv rem 3600)}:${pad2 (intDiv (rem % 3600) 60)}:${pad2 (rem % 60)}Z"
 
+// Read one GNU or BSD `stat` format string [DEPEND-OSPREY].
+statFormat(gnu, bsd, path) =
+    toolOutput("stat", ["-c", gnu, "--", path]) ?: (toolOutput("stat", ["-f", bsd, "--", path]) ?: "")
+
 // Osprey has no fileMtime builtin yet (osprey#782), so `stat` reads the modification time in seconds [DEPEND-OSPREY].
-fileMtimeSec path =
-    raw = toolOutput("stat", ["-c", "%Y", "--", path]) ?: (toolOutput("stat", ["-f", "%m", "--", path]) ?: "")
-    parseInt raw ?: 0
+fileMtimeSec path = parseInt (statFormat("%Y", "%m", path)) ?: 0
 
 // Byte size and nanosecond modification time for fast drift checks before hashing [EXEC-WORKSPACE] [DEPEND-OSPREY].
-fileStamp path =
-    toolOutput("stat", ["-c", "%s %.9Y", "--", path]) ?: (toolOutput("stat", ["-f", "%z %Fm", "--", path]) ?: "")
+fileStamp path = statFormat("%s %.9Y", "%z %Fm", path)
 
 // Discovered source file metadata carried in memory by workers so drift checks never re-read events.jsonl and skip
 // re-hashing files whose size and sub-second modification time are unchanged [EXEC-WORKSPACE].
@@ -218,17 +219,7 @@ makeWorkspace(project, scratch, worker, extraSkip) =
 // build or test command can never make the engine read or write outside the copy [SAFETY-SOURCE-UNTOUCHED]
 // [SAFETY-INPUT]. GNU `realpath` answers for a file that is not there and BSD's does not, so the file is also asked
 // for: missing is refused on every system.
-plainWorkspacePath(root, rel) =
-    use realRoot <- andThen (canonical root)
-    expected = "${realRoot}/${rel}"
-    match fileSize expected
-        Success _ => plainOrRefused(rel, expected)
-        Error _ => notPlain rel
-
-plainOrRefused(rel, expected) =
-    match (canonical expected ?: "") == expected
-        true => Success(value = expected)
-        false => notPlain rel
+plainWorkspacePath(root, rel) = plainExistingAt(root, rel, notPlain)
 
 notPlain rel =
     Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
@@ -236,6 +227,7 @@ notPlain rel =
 // One mutant's edit of a workspace file: where, its relative path, its original bytes, the mutated text, and its mode.
 type Edit =
     path : string
+    realPath : string
     rel : string
     original : string
     mutated : string
@@ -266,7 +258,7 @@ editIn(ws, mutant) =
     use mode <- andThen (fileMode realPath)
     use original <- andThen (readFile realPath)
     use mutated <- andThen (applyMutant(original, mutant))
-    Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated, mode = mode))
+    Success(value = Edit(path = "${ws.root}/${rel}", realPath = realPath, rel = rel, original = original, mutated = mutated, mode = mode))
 
 // After the runner returns: verify the mutated file kept the mutant bytes, put the original bytes back with a
 // strictly later mtime, and re-verify every discovered source file against discovery [EXEC-WORKSPACE].
@@ -285,7 +277,7 @@ finishEdit(ws, files, edit, writtenSec, outcome) =
 // gets a strictly later modification time so time-and-size caches invalidate. Any drift in a source file or failure
 // to restore stops the run, never producing a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
 withEdit(ws, files, edit, run) =
-    use writtenSec <- andThen (writeForEdit(edit.path, edit.mutated, 0, edit.mode))
+    use writtenSec <- andThen (writeForEdit(edit.realPath, edit.mutated, 0, edit.mode))
     outcome = run ws
     match finishEdit(ws, files, edit, writtenSec, outcome)
         Success v => Success(value = v)

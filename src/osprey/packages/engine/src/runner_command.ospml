@@ -39,27 +39,27 @@ commandRunnerInfo version =
 runUnderArgs(exec, tag, extra, argv, deadline, cwd) =
     name = "${exec.statusName}-${tag}.json"
     prefix = listConcat ["--deadline-ms", "${deadline}", "--status", "../${name}"] extra
-    helperEnd(exec.helper, "${exec.scratch}/${name}", runArgv(exec.helper, listConcat (listConcat prefix ["--"]) argv, cwd))
+    helperEnd(exec.helper, exec.scratch, name, runArgv(exec.helper, listConcat (listConcat prefix ["--"]) argv, cwd))
 
 // Run a program plugin in the caller's working directory under the helper with its request on `--stdin` and its
 // reply written to a new `--stdout` file, under a deadline and parent-death guard [RUNNER-COMMAND-EXEC]
 // [PROTOCOL-FRAMING] [SAFETY-INPUT].
-runUnderIO(helper, statusPath, stdinPath, stdoutPath, argv, deadline) =
-    execArgs = listConcat ["--deadline-ms", "${deadline}", "--status", statusPath, "--stdin", stdinPath, "--stdout", stdoutPath, "--"] argv
-    helperEnd(helper, statusPath, runArgv(helper, execArgs, ""))
+runUnderIO(helper, dir, statusName, stdinPath, stdoutPath, argv, deadline) =
+    execArgs = listConcat ["--deadline-ms", "${deadline}", "--status", "${dir}/${statusName}", "--stdin", stdinPath, "--stdout", stdoutPath, "--"] argv
+    helperEnd(helper, dir, statusName, runArgv(helper, execArgs, ""))
 
-helperEnd(helper, status, started) =
+helperEnd(helper, dir, name, started) =
     match started
         Error why => Died(_0 = "could not start ${helper}: ${why}")
         Success run =>
             code = runStatus run ?: -1
             why = runStderr run ?: ""
             match runFree run
-                _ => helperStatus(helper, status, code, why)
+                _ => helperStatus(helper, dir, name, code, why)
 
-helperStatus(helper, status, code, why) =
+helperStatus(helper, dir, name, code, why) =
     match code == 0
-        true => statusEnd(helper, status, readFile status ?: "")
+        true => statusEnd(helper, "${dir}/${name}", readPlainInFolder(dir, name) ?: "")
         false => Died(_0 = "${helper} exited ${code}: ${why}")
 
 statusEnd(helper, status, text) =
