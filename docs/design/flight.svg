@@ -1,14 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 240" preserveAspectRatio="none">
-  <defs>
-    <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(42)">
-      <path stroke="#94bfff" stroke-width="3" d="M0 0V9"/>
-    </pattern>
-  </defs>
-  <path fill="url(#hatch)" d="M-80 260C310 171 330 30 554-30H920V260Z"/>
-  <path fill="#090a10" d="M20 256C290 225 407 31 665-35H920V260Z"/>
-  <path fill="#203cff" d="M270 267C485 207 497 88 774-10H920V260Z"/>
-  <path fill="#96ccff" d="M303 260C557 167 571 22 909-25C624 57 634 160 303 260Z"/>
-  <path fill="#090a10" d="M418 260C674 207 696 66 968-4V260Z"/>
-  <path fill="#203cff" d="M607 260C765 236 844 94 970 89V260Z"/>
-  <path fill="#fff" d="M600 256C827 202 875 81 962 66C864 124 874 202 600 256Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" role="img" aria-labelledby="title">
+  <title id="title">Fang in flight, the MutantKit osprey</title>
+  <rect width="900" height="340" fill="#203cff"/>
+  <path fill="#090a10" d="M26 0H559Q759 58 828 211C858 245 857 285 817 326
+    C835 252 773 248 664 246Q558 241 511 340H203L383 291Q225 244 46 245
+    L358 201Q243 135 0 92L290 115Z"/>
+  <path fill="#fff" d="M147 32Q365 25 549 90L447 0H486
+    Q753 85 807 221C657 118 390 163 147 32Z"/>
+  <path fill="#fff" d="M165 217Q416 169 601 240Q524 235 471 293Q368 225 165 217Z"/>
+  <path fill="#203cff" d="M443 132 565 174 620 216 529 210Z M584 153 790 233 680 226Z"/>
 </svg>

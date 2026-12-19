@@ -12,11 +12,11 @@ Keep at least a quarter of the symbol’s width clear on each side. Use the mark
 
 ## Graphic language
 
-Use the [split-wing pattern](flight.svg) on a cobalt field for wide banners. Keep the left half clear for the headline. Pair a heavy italic title with a short upright mono label. Use the slanted cuts on primary brand actions, then switch to upright text and plain controls for reading results.
+The [Fang banner](flight.svg) shows the osprey’s twin eyes and hooked beak. Keep its proportions intact and place the headline on the cobalt field to its left. Pair a heavy italic title with a short upright mono label. Use the slanted cuts on primary brand actions, then switch to upright text and plain controls for reading results.
 
 ## Use the CSS
 
-Copy [mutantkit.css](mutantkit.css) and its [wing pattern](flight.svg) beside the consuming page and load it once. Apply the root class to the document or a wrapper. Set `data-theme` on the same element to `light` or `dark`. The preview handles theme switching and filtering in [guide.js](guide.js). The CSS works independently.
+Copy [mutantkit.css](mutantkit.css) and its [Fang banner](flight.svg) beside the consuming page and load it once. Apply the root class to the document or a wrapper. Set `data-theme` on the same element to `light` or `dark`. The preview handles theme switching and filtering in [guide.js](guide.js). The CSS works independently.
 
 ```html
 <link rel="stylesheet" href="mutantkit.css">

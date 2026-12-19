@@ -139,9 +139,9 @@
   .mk-badge, .mk-meter { border: 1px solid CanvasText }
 }
 
-/* Split-wing pattern for wide brand surfaces. */
+/* Keep Fang’s profile proportional and clear of the banner title. */
 .mk-banner {
-  background: var(--mk-cobalt) url("flight.svg") right center / 54% 100% no-repeat;
+  background: var(--mk-cobalt) url("flight.svg") right max(0px, (100vw - 1550px) / 2) center / min(44%, 650px) auto no-repeat;
   color: var(--mk-paper);
   padding-block: clamp(42px, 4vw, 72px);
 }
@@ -151,6 +151,6 @@
   text-transform: uppercase;
 }
 @media (max-width: 760px) {
-  .mk-banner { padding: 32px 0 72px; background-size: 70% 64px; background-position: bottom right }
+  .mk-banner { padding: 32px 0 min(34vw, 155px); background-size: min(80%, 380px) auto; background-position: bottom right }
   .mk-banner .mk-display { font-size: 8.8vw }
 }
