@@ -61,7 +61,8 @@
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
-  <tr><td><code>make _ci</code></td><td>Everything CI runs</td></tr>
+  <tr><td><code>make _models</code></td><td>Regenerate the Rust and Osprey model code from <code>docs/models/mutation.td</code></td></tr>
+  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
   <tr><td><code>make _help</code></td><td>Every target</td></tr>
 </table>
 
