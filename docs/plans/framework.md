@@ -17,14 +17,14 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Started: the parts that start no process are built now; the runner and everything that runs it wait for Phase 0.
 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
-- [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (SHA_SAFE)
+- [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (9205dfc)
 - [ ] The same check on every configuration path, and on symlinks that resolve outside the root, by an end-to-end test per input ([SAFETY-INPUT])
 - [ ] Workspace copy, splice, restore ([EXEC-WORKSPACE]); a test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])
 - [ ] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME])
 - [ ] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE])
 - [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (1c2a2ca)
 - [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
-- [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (SHA_SAFE)
+- [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
 - [ ] `mutantkit run`, `list` ([CLI-COMMANDS]); `mutantkit.toml` ([CONFIG-FILE])
 - [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
 - [ ] The `terminal` reporter ([REPORT-ELEMENTS]); CI validates the elements JSON against a pinned copy of the published schema
