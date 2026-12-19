@@ -26,7 +26,8 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file.
 
-- [ ] CI's three phases run on macOS and Windows too; Linux runs them since PR #1 ([CI-PHASES])
+- [ ] CI's three phases run on macOS too; Linux runs them since PR #1 ([CI-PHASES])
+- [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [ ] A configuration, plugin reply or source path that leaves the project root or scratch folder is refused, by an end-to-end test per input ([SAFETY-INPUT])
 - [ ] Workspace copy, splice, restore ([EXEC-WORKSPACE]); a test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])
 - [ ] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME])
