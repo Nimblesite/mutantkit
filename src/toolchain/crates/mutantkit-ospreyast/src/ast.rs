@@ -55,21 +55,9 @@ fn read_position(node: &Value) -> Option<(usize, usize)> {
     read_line_col(node.get("position")?)
 }
 
-fn is_injected_prelude(node: &Value) -> bool {
-    node.get("kind").and_then(Value::as_str) == Some("Namespace")
-        && node
-            .get("name")
-            .and_then(|n| n.get("_0"))
-            .and_then(Value::as_str)
-            == Some("dart_core")
-}
-
 fn walk_binaries(node: &Value, out: &mut Vec<BinarySite>) {
     match node {
         Value::Object(map) => {
-            if is_injected_prelude(node) {
-                return;
-            }
             if map.get("kind").and_then(Value::as_str) == Some("Binary")
                 && let Some((line, column)) = read_position(node)
                 && let Some(op) = map.get("op").and_then(Value::as_str)
@@ -95,7 +83,6 @@ fn collect_enclosing(program: &Value, source: &str, line_starts: &[usize]) -> Ve
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|s| !is_injected_prelude(s))
         .filter_map(|s| {
             read_position(s).and_then(|(line, _)| line_starts.get(line.checked_sub(1)?).copied())
         })

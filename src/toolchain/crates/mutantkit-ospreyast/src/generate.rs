@@ -24,9 +24,9 @@ const GENERATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Returns a message naming the unrecognized flavor.
 pub fn parse_flavor(value: &str) -> Result<String, String> {
     match value {
-        "default" | "ml" | "python" | "typescript" | "dart" => Ok(value.to_owned()),
+        "default" | "ml" => Ok(value.to_owned()),
         other => Err(format!(
-            "unknown flavor '{other}' (use default, ml, python, typescript, or dart)"
+            "unsupported flavor '{other}' (use default or ml; other flavors await osprey#790)"
         )),
     }
 }
@@ -65,20 +65,8 @@ impl OspreyAstEngine {
             name: GENERATOR_NAME.to_owned(),
             version: GENERATOR_VERSION.to_owned(),
             model_version: MODEL_VERSION,
-            languages: vec![
-                "osprey".to_owned(),
-                "osprey-ml".to_owned(),
-                "python".to_owned(),
-                "typescript".to_owned(),
-                "dart".to_owned(),
-            ],
-            suffixes: vec![
-                ".osp".to_owned(),
-                ".ospml".to_owned(),
-                ".py".to_owned(),
-                ".ts".to_owned(),
-                ".dart".to_owned(),
-            ],
+            languages: vec!["osprey".to_owned(), "osprey-ml".to_owned()],
+            suffixes: vec![".osp".to_owned(), ".ospml".to_owned()],
             operators: describe_operators(),
             schemata: false,
         }
@@ -102,7 +90,7 @@ impl OspreyAstEngine {
     ) -> Result<(), String> {
         let (abs_path, source) = read_verified_source(root, file)?;
         let line_starts = line_start_offsets(source.as_bytes());
-        let flavor = effective_flavor(self.flavor.as_deref(), file);
+        let flavor = effective_flavor(self.flavor.as_deref(), file)?;
         let parsed = parse_file_ast(
             &self.compiler,
             &abs_path,
@@ -111,9 +99,8 @@ impl OspreyAstEngine {
             &source,
             &line_starts,
         )?;
-        let prefix = comment_prefix(flavor, &file.path);
         let is_comment = |byte: usize| parsed.comment_ranges.iter().any(|&(s, e)| s <= byte && byte < e);
-        let mut directives = parse_suppressions(&source, prefix, is_comment)?;
+        let mut directives = parse_suppressions(&source, "//", is_comment)?;
         let candidates = collect_candidates(&source, &line_starts, &parsed.binaries, enabled);
         emit_candidates(
             &file.path,
@@ -130,23 +117,17 @@ impl OspreyAstEngine {
     }
 }
 
-fn effective_flavor<'a>(cli_flavor: Option<&'a str>, file: &SourceFile) -> Option<&'a str> {
+fn effective_flavor<'a>(cli_flavor: Option<&'a str>, file: &SourceFile) -> Result<Option<&'a str>, String> {
     if cli_flavor.is_some() {
-        return cli_flavor;
+        return Ok(cli_flavor);
     }
     match file.language.as_str() {
-        "python" => Some("python"),
-        "typescript" => Some("typescript"),
-        "dart" => Some("dart"),
-        _ => None,
+        "osprey" => Ok(None),
+        "osprey-ml" => Ok(Some("ml")),
+        other => Err(format!(
+            "unsupported language '{other}' (mutantkit-ospreyast supports osprey and osprey-ml; other flavors await osprey#790)"
+        )),
     }
-}
-
-fn comment_prefix(flavor: Option<&str>, path: &str) -> &'static str {
-    let is_py = Path::new(path)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("py"));
-    if flavor == Some("python") || is_py { "#" } else { "//" }
 }
 
 fn collect_candidates(

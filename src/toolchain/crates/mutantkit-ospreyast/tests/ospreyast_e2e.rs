@@ -167,13 +167,9 @@ pick x =
         false => y
 ";
 
-const DART_SRC: &str = r"// Dart flavor fixture
-double floatArith(double a, double b) {
-  return a + b - a * b;
-}
-
-bool cmp(int a, int b) {
-  return (a % 2 == 0) && (a < b) || (a <= b) && (a > b) && (a >= b) && (a != b);
+const DART_INT_SRC: &str = r"// Dart flavor fixture with integer addition (dropped by osprey#790)
+int add(int a, int b) {
+  return a + b;
 }
 ";
 
@@ -215,22 +211,15 @@ fn flavors_json_tdbin_operators_utf8_and_id_stability() {
         &[
             ("default.osp", DEFAULT_OSP.as_bytes()),
             ("ml.ospml", ML_OSPML.as_bytes()),
-            ("sample.dart", DART_SRC.as_bytes()),
-            ("sample.py", PY_SRC.as_bytes()),
-            ("sample.ts", TS_SRC.as_bytes()),
+            ("ml_no_ext.src", ML_OSPML.as_bytes()),
         ],
     );
     let osp_sf = file_entry("default.osp", DEFAULT_OSP.as_bytes(), "osprey");
     let ml_sf = file_entry("ml.ospml", ML_OSPML.as_bytes(), "osprey-ml");
+    let ml_any_sf = file_entry("ml_no_ext.src", ML_OSPML.as_bytes(), "osprey-ml");
     let job_all = GenerateJob {
         root: proj.as_str(),
-        files: vec![
-            osp_sf.clone(),
-            ml_sf.clone(),
-            file_entry("sample.dart", DART_SRC.as_bytes(), "dart"),
-            file_entry("sample.py", PY_SRC.as_bytes(), "python"),
-            file_entry("sample.ts", TS_SRC.as_bytes(), "typescript"),
-        ],
+        files: vec![osp_sf.clone(), ml_sf.clone(), ml_any_sf],
         operator_ids: vec![],
     };
     let batch = vec![
@@ -249,8 +238,8 @@ fn flavors_json_tdbin_operators_utf8_and_id_stability() {
 
     if let GeneratorReply::GeneratorDescribed(info) = &json_replies[0] {
         assert_eq!((info.name.as_str(), info.model_version, info.schemata, info.operators.len()), ("mutantkit-ospreyast", MODEL_VERSION, false, 6));
-        assert_eq!(info.languages, vec!["osprey", "osprey-ml", "python", "typescript", "dart"]);
-        assert_eq!(info.suffixes, vec![".osp", ".ospml", ".py", ".ts", ".dart"]);
+        assert_eq!(info.languages, vec!["osprey", "osprey-ml"]);
+        assert_eq!(info.suffixes, vec![".osp", ".ospml"]);
     } else {
         assert_eq!(0, 1, "expected GeneratorDescribed");
     }
@@ -259,8 +248,8 @@ fn flavors_json_tdbin_operators_utf8_and_id_stability() {
     let per_file = partition_by_file(&generated.mutants);
     let osp_muts = per_file.get("default.osp").map_or(&[][..], Vec::as_slice);
     let ml_muts = per_file.get("ml.ospml").map_or(&[][..], Vec::as_slice);
-    let dart_muts = per_file.get("sample.dart").map_or(&[][..], Vec::as_slice);
-    assert!(!per_file.contains_key("sample.py") && !per_file.contains_key("sample.ts"));
+    let ml_any_muts = per_file.get("ml_no_ext.src").map_or(&[][..], Vec::as_slice);
+    assert_eq!(ml_muts.len(), ml_any_muts.len(), "osprey-ml must work regardless of file extension");
 
     let osp_ops = group_by_operator(osp_muts);
     assert_eq!(osp_ops["core/arithmetic.swap"], BTreeSet::from([("+", "-"), ("-", "+"), ("*", "/"), ("/", "*"), ("%", "*")]));
@@ -273,10 +262,6 @@ fn flavors_json_tdbin_operators_utf8_and_id_stability() {
 
     check_spans_and_parse(&compiler, "default", DEFAULT_OSP, osp_muts, "osp");
     check_spans_and_parse(&compiler, "ml", ML_OSPML, ml_muts, "ospml");
-    check_spans_and_parse(&compiler, "dart", DART_SRC, dart_muts, "dart");
-    let dart_ops = group_by_operator(dart_muts);
-    assert!(dart_ops["core/arithmetic.swap"].contains(&("+", "-")) && dart_ops["core/arithmetic.swap"].contains(&("%", "*")));
-    assert!(dart_ops["core/logical.swap"].contains(&("&&", "||")));
 
     // Non-default operators + explicit --flavor ml.
     let ext = call_ospreyast(
@@ -332,21 +317,27 @@ fn safety_refusals_bad_cli_and_compiler_faults() {
             ("broken.osp", broken_osp),
             ("unused.osp", unused_sup),
             ("bad_utf8.osp", bad_utf8),
+            ("sample.py", PY_SRC.as_bytes()),
+            ("sample.ts", TS_SRC.as_bytes()),
+            ("sample.dart", DART_INT_SRC.as_bytes()),
         ],
     );
     let root = proj.as_str();
-    let cases: Vec<(&Path, &str, &str, String, &str)> = vec![
-        (&compiler, "/nonexistent-mk-ospast-root", "ok.osp", sha256_hex(ok_osp), "invalid project root"),
-        (&compiler, &root, "../escape.osp", sha256_hex(ok_osp), "escapes"),
-        (&compiler, &root, "/etc/hosts", sha256_hex(ok_osp), "escapes"),
-        (&compiler, &root, "ok.osp", "0".repeat(64), "hash mismatch"),
-        (&compiler, &root, "missing.osp", sha256_hex(ok_osp), "cannot open"),
-        (&compiler, &root, "bad_utf8.osp", sha256_hex(bad_utf8), "UTF-8"),
-        (&compiler, &root, "broken.osp", sha256_hex(broken_osp), "syntax error"),
-        (&compiler, &root, "unused.osp", sha256_hex(unused_sup), "unused suppression"),
-        (Path::new("/nonexistent-osprey-bin-xyz"), &root, "ok.osp", sha256_hex(ok_osp), "failed to run compiler"),
+    let cases: Vec<(&Path, &str, &str, &str, String, &str)> = vec![
+        (&compiler, "/nonexistent-mk-ospast-root", "ok.osp", "osprey", sha256_hex(ok_osp), "invalid project root"),
+        (&compiler, &root, "../escape.osp", "osprey", sha256_hex(ok_osp), "escapes"),
+        (&compiler, &root, "/etc/hosts", "osprey", sha256_hex(ok_osp), "escapes"),
+        (&compiler, &root, "ok.osp", "osprey", "0".repeat(64), "hash mismatch"),
+        (&compiler, &root, "missing.osp", "osprey", sha256_hex(ok_osp), "cannot open"),
+        (&compiler, &root, "bad_utf8.osp", "osprey", sha256_hex(bad_utf8), "UTF-8"),
+        (&compiler, &root, "broken.osp", "osprey", sha256_hex(broken_osp), "syntax error"),
+        (&compiler, &root, "unused.osp", "osprey", sha256_hex(unused_sup), "unused suppression"),
+        (&compiler, &root, "sample.py", "python", sha256_hex(PY_SRC.as_bytes()), "unsupported language"),
+        (&compiler, &root, "sample.ts", "typescript", sha256_hex(TS_SRC.as_bytes()), "unsupported language"),
+        (&compiler, &root, "sample.dart", "dart", sha256_hex(DART_INT_SRC.as_bytes()), "unsupported language"),
+        (Path::new("/nonexistent-osprey-bin-xyz"), &root, "ok.osp", "osprey", sha256_hex(ok_osp), "failed to run compiler"),
     ];
-    for (comp, r, rel, hash, needle) in cases {
+    for (comp, r, rel, lang, hash, needle) in cases {
         let rep = call_ospreyast(
             comp,
             &[],
@@ -354,7 +345,7 @@ fn safety_refusals_bad_cli_and_compiler_faults() {
             &[
                 GeneratorRequest::Generate(GenerateJob {
                     root: r.to_owned(),
-                    files: vec![SourceFile { path: rel.to_owned(), content_hash: hash, language: "osprey".to_owned() }],
+                    files: vec![SourceFile { path: rel.to_owned(), content_hash: hash, language: lang.to_owned() }],
                     operator_ids: vec![],
                 }),
                 GeneratorRequest::StopGenerator,
@@ -371,6 +362,9 @@ fn safety_refusals_bad_cli_and_compiler_faults() {
         &["--compiler"],
         &["--compiler", "x", "--flavor"],
         &["--compiler", "x", "--flavor", "cobol"],
+        &["--compiler", "x", "--flavor", "python"],
+        &["--compiler", "x", "--flavor", "typescript"],
+        &["--compiler", "x", "--flavor", "dart"],
         &["--compiler", "x", "--protocol"],
         &["--compiler", "x", "--protocol", "xml"],
         &["--unknown"],
@@ -417,7 +411,7 @@ fn check_unix_refusals(compiler: &Path, proj_dir: &Path, root: &str, ok_osp: &[u
     }
     let oob = write_mock(
         "mock_oob.sh",
-        "printf '{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":999,\"column\":0}}]},\"comments\":[]}'",
+        "printf '{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":999,\"column\":0}},{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":0}}]},\"comments\":[]}'",
     );
     assert_eq!(unwrap_generation(&run_one(&oob, "ok.osp")[0]).mutants.len(), 0);
 }
