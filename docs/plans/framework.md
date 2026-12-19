@@ -32,7 +32,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] `mutantkit run` ([CLI-COMMANDS]); `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
 - [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
 - [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (afc61f7)
-- [ ] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR])
+- [x] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]) (dddd98c); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR]) (673934c)
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE])
 - [ ] The first end-to-end fixture: a project in plain shell with a known set of survivors ([CONFORM-SUITE])
 
