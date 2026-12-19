@@ -4,7 +4,7 @@
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** the model is in code (Phase 1); the engine runs mutants end to end (Phase 2). Until osprey#765 and #770 ship, every command runs under the `mutantkit-exec` helper ([RUNNER-COMMAND-EXEC]): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
+**Stage:** the model is in code (Phase 1); the engine runs mutants end to end (Phase 2). Osprey 0.47.0 shipped process-group `#765`/`#770`, but until osprey#786, #787 and #788 ship, every command runs under the `mutantkit-exec` helper ([RUNNER-COMMAND-EXEC]): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])

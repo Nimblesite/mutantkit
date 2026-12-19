@@ -4,7 +4,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
-- [ ] `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)) and a child dies with its killed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)); then delete `mutantkit-exec` and kill from Osprey ([RUNNER-COMMAND-EXEC]). Worked around until then (787b8d1)
+- [ ] Delete `mutantkit-exec` and run/kill from Osprey ([RUNNER-COMMAND-EXEC]): 0.47.0 shipped process-group `killProcess` ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)) and parent-death cleanup ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), still blocked on killable `argv`+`cwd` with file/null stdio and no pipe hang ([osprey#786](https://github.com/Nimblesite/osprey/issues/786)), new-session descendants ([osprey#787](https://github.com/Nimblesite/osprey/issues/787)), and exit-vs-signal status ([osprey#788](https://github.com/Nimblesite/osprey/issues/788)). Worked around until then (787b8d1)
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
