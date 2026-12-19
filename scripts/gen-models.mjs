@@ -151,20 +151,20 @@ const emitUnionDecoder = (decl) => {
   return lines.join("\n");
 };
 
-const generateAll = async () => {
+const generateAll = async (modelPath) => {
   const coreDir = findTypeDiagramCore();
   const { parser, model } = await import(pathToFileURL(path.join(coreDir, "dist/index.js")).href);
   const { generateRustModule } = await import(pathToFileURL(path.join(coreDir, "dist/converters/rust-tdbin.js")).href);
   const { generateOspreyModule } = await import(pathToFileURL(path.join(coreDir, "dist/converters/osprey.js")).href);
 
-  const source = fs.readFileSync(MODEL_PATH, "utf8");
+  const source = fs.readFileSync(modelPath, "utf8");
   const parsed = parser.parse(source);
   if (!parsed.ok) throw new Error(parser.formatDiagnostics(parsed.error));
   const built = model.buildModel(parsed.value);
   if (!built.ok) throw new Error(parser.formatDiagnostics(built.error));
   const tdModel = built.value;
   const version = /^# Model version: (\d+)$/m.exec(source)?.[1];
-  if (!version) throw new Error(`${MODEL_PATH} has no "# Model version: N" line [PROTOCOL-VERSION]`);
+  if (!version) throw new Error(`${modelPath} has no "# Model version: N" line [PROTOCOL-VERSION]`);
 
   const rustOut = generateRustModule(tdModel);
   if (!rustOut.ok) throw new Error(parser.formatDiagnostics(rustOut.error));
@@ -192,7 +192,8 @@ const main = async () => {
   const check = args.includes("--check");
   const outIdx = args.indexOf("--out");
   const outRoot = outIdx >= 0 && args[outIdx + 1] ? path.resolve(args[outIdx + 1]) : ROOT;
-  const outputs = await generateAll();
+  const modelIdx = args.indexOf("--model");
+  const outputs = await generateAll(modelIdx >= 0 && args[modelIdx + 1] ? path.resolve(args[modelIdx + 1]) : MODEL_PATH);
   const stale = [];
   for (const [rel, content] of outputs) {
     const abs = path.join(outRoot, rel);
