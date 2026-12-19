@@ -1,0 +1,52 @@
+// Protocol version check and refusal handling [PROTOCOL-VERSION] [PROTOCOL-FAILURE].
+
+modelVersion () = 1
+
+type ProtocolError =
+    VersionMismatch
+        peer : string
+        expected : int
+        actual : int
+    MalformedMessage
+        context : string
+        detail : string
+    PeerRefused
+        role : string
+        reason : string
+
+checkModelVersion(peer, actual) =
+    expected = modelVersion ()
+    match actual == expected
+        true => Success(value = 0)
+        false => Error(message = VersionMismatch(peer = peer, expected = expected, actual = actual))
+
+validateGeneratorReply reply =
+    match reply
+        GeneratorDescribed _0 => checkModelVersion(_0.name, _0.modelVersion)
+        GeneratorRefused _0 => Error(message = PeerRefused(role = "generator", reason = _0))
+        Generated _0 => Success(value = 0)
+        Woven _0 => Success(value = 0)
+
+validateRunnerReply reply =
+    match reply
+        RunnerDescribed _0 => checkModelVersion(_0.name, _0.modelVersion)
+        RunnerRefused _0 => Error(message = PeerRefused(role = "runner", reason = _0))
+        BaselineDone _0 => Success(value = 0)
+        BaselineRed _0 => Success(value = 0)
+        RunDone _0 => Success(value = 0)
+
+decodeGeneratorReplyChecked text =
+    match decodeGeneratorReply text
+        Error message => Error(message = MalformedMessage(context = "GeneratorReply", detail = message))
+        Success reply =>
+            match validateGeneratorReply reply
+                Success _ => Success(value = reply)
+                Error err => Error(message = err)
+
+decodeRunnerReplyChecked text =
+    match decodeRunnerReply text
+        Error message => Error(message = MalformedMessage(context = "RunnerReply", detail = message))
+        Success reply =>
+            match validateRunnerReply reply
+                Success _ => Success(value = reply)
+                Error err => Error(message = err)

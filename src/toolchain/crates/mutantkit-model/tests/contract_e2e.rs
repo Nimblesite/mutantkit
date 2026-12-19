@@ -1,0 +1,215 @@
+//! End-to-end contract tests for the generated model, mutant identity, and wire protocols
+//! (`[MODEL-SOURCE]`, `[MODEL-MUTANT-ID]`, `[PROTOCOL-MESSAGES]`, `[PROTOCOL-VERSION]`, `[PROTOCOL-FAILURE]`).
+
+use std::fs;
+use std::path::PathBuf;
+
+use mutantkit_model::{
+    Event, GeneratorInfo, GeneratorReply, GeneratorRequest, MODEL_VERSION, MutantIdInput,
+    ProtocolError, RunnerInfo, RunnerReply, RunnerRequest, check_model_version,
+    collapse_whitespace, decode_json_line, decode_tdbin, encode_json_line, encode_tdbin, mutant_id,
+    validate_generator_reply, validate_runner_reply,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tdbin::TdBin;
+
+#[derive(Debug, Deserialize)]
+struct MutantIdTable {
+    vectors: Vec<MutantIdVector>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MutantIdVector {
+    name: String,
+    file: String,
+    operator_id: String,
+    original: String,
+    replacement: String,
+    enclosing_declaration: String,
+    occurrence: usize,
+    expected_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProtocolCorpus {
+    generator_requests: Vec<GeneratorRequest>,
+    generator_replies: Vec<GeneratorReply>,
+    runner_requests: Vec<RunnerRequest>,
+    runner_replies: Vec<RunnerReply>,
+    events: Vec<Event>,
+}
+
+fn repo_root() -> PathBuf {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .ancestors()
+        .nth(4)
+        .map_or_else(|| manifest.clone(), PathBuf::from)
+}
+
+fn assert_roundtrip_all<T>(label: &'static str, items: &[T])
+where
+    T: Serialize + DeserializeOwned + TdBin + PartialEq + std::fmt::Debug,
+{
+    assert!(!items.is_empty(), "{label} corpus must not be empty");
+    for (idx, item) in items.iter().enumerate() {
+        let json = encode_json_line(label, item);
+        assert!(json.is_ok(), "{label}[{idx}] JSON encode failed: {json:?}");
+        if let Ok(line) = json {
+            assert!(!line.contains('\n'), "{label}[{idx}] JSON line had newline");
+            let decoded: Result<T, ProtocolError> = decode_json_line(label, &line);
+            assert_eq!(decoded.as_ref(), Ok(item), "{label}[{idx}] JSON round-trip");
+        }
+        let bin = encode_tdbin(label, item);
+        assert!(bin.is_ok(), "{label}[{idx}] tdbin encode failed: {bin:?}");
+        if let Ok(bytes) = bin {
+            let decoded: Result<T, ProtocolError> = decode_tdbin(label, &bytes);
+            assert_eq!(decoded.as_ref(), Ok(item), "{label}[{idx}] tdbin round-trip");
+        }
+    }
+}
+
+#[test]
+fn mutant_id_shared_conformance_table() {
+    let path = repo_root().join("tests/conformance/mutant-id-vectors.json");
+    let raw = fs::read_to_string(&path);
+    assert!(raw.is_ok(), "could not read {}: {raw:?}", path.display());
+    let Ok(raw) = raw else { return };
+    let parsed: Result<MutantIdTable, _> = serde_json::from_str(&raw);
+    assert!(parsed.is_ok(), "invalid vector JSON: {parsed:?}");
+    let Ok(table) = parsed else { return };
+    assert!(table.vectors.len() >= 10, "expected >= 10 mutant-id vectors");
+
+    for vec in &table.vectors {
+        let actual = mutant_id(&MutantIdInput {
+            file: &vec.file,
+            operator_id: &vec.operator_id,
+            original: &vec.original,
+            replacement: &vec.replacement,
+            enclosing_declaration: &vec.enclosing_declaration,
+            occurrence: vec.occurrence,
+        });
+        assert_eq!(actual.len(), 16, "id length for {}", vec.name);
+        assert_eq!(actual, vec.expected_id, "mutant_id mismatch for {}", vec.name);
+    }
+
+    assert_eq!(collapse_whitespace("  a\t\nb \r\n c  "), "a b c");
+    assert_eq!(collapse_whitespace("   \t\n  "), "");
+}
+
+#[test]
+fn protocol_corpus_json_and_tdbin_roundtrip() {
+    let path = repo_root().join("tests/conformance/protocol-messages.json");
+    let raw = fs::read_to_string(&path);
+    assert!(raw.is_ok(), "could not read {}: {raw:?}", path.display());
+    let Ok(raw) = raw else { return };
+    let parsed: Result<ProtocolCorpus, _> = serde_json::from_str(&raw);
+    assert!(parsed.is_ok(), "corpus JSON failed to decode: {parsed:?}");
+    let Ok(corpus) = parsed else { return };
+
+    assert_roundtrip_all("GeneratorRequest", &corpus.generator_requests);
+    assert_roundtrip_all("GeneratorReply", &corpus.generator_replies);
+    assert_roundtrip_all("RunnerRequest", &corpus.runner_requests);
+    assert_roundtrip_all("RunnerReply", &corpus.runner_replies);
+    assert_roundtrip_all("Event", &corpus.events);
+}
+
+#[test]
+fn protocol_version_mismatch_and_refusals_return_named_errors() {
+    assert_eq!(check_model_version("peer-ok", MODEL_VERSION), Ok(()));
+    assert_eq!(
+        check_model_version("peer-old", 0),
+        Err(ProtocolError::VersionMismatch {
+            peer: "peer-old".to_owned(),
+            expected: MODEL_VERSION,
+            actual: 0,
+        })
+    );
+
+    let bad_gen = GeneratorReply::GeneratorDescribed(GeneratorInfo {
+        name: "stale-gen".to_owned(),
+        version: "0.0.1".to_owned(),
+        model_version: 99,
+        languages: vec![],
+        suffixes: vec![],
+        operators: vec![],
+        schemata: false,
+    });
+    assert!(matches!(
+        validate_generator_reply(&bad_gen),
+        Err(ProtocolError::VersionMismatch { actual: 99, .. })
+    ));
+
+    let refused_gen = GeneratorReply::GeneratorRefused("hash mismatch".to_owned());
+    assert_eq!(
+        validate_generator_reply(&refused_gen),
+        Err(ProtocolError::PeerRefused {
+            role: "generator",
+            reason: "hash mismatch".to_owned(),
+        })
+    );
+
+    let bad_runner = RunnerReply::RunnerDescribed(RunnerInfo {
+        name: "stale-runner".to_owned(),
+        version: "0.0.1".to_owned(),
+        model_version: 2,
+        per_test_coverage: false,
+        test_selection: false,
+        test_attribution: false,
+        artifact_hash: false,
+        distinguishes_build: false,
+    });
+    assert!(matches!(
+        validate_runner_reply(&bad_runner),
+        Err(ProtocolError::VersionMismatch { actual: 2, .. })
+    ));
+
+    let refused_runner = RunnerReply::RunnerRefused("bad workspace".to_owned());
+    assert_eq!(
+        validate_runner_reply(&refused_runner),
+        Err(ProtocolError::PeerRefused {
+            role: "runner",
+            reason: "bad workspace".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn malformed_json_and_tdbin_frames_are_refused() {
+    for bad_json in [
+        "",
+        "{not json",
+        "\"UnknownVariant\"",
+        "{\"Generate\":{},\"Weave\":{}}",
+        "{\"Generate\":{\"root\":123}}",
+    ] {
+        let res: Result<GeneratorRequest, ProtocolError> =
+            decode_json_line("GeneratorRequest", bad_json);
+        assert!(
+            matches!(res, Err(ProtocolError::MalformedJson { .. })),
+            "expected MalformedJson for {bad_json}, got {res:?}"
+        );
+    }
+
+    for bad_bin in [
+        &[][..],
+        &[0u8, 1, 2],
+        &[0xffu8; 16],
+        &[0x54, 0x44, 0x42, 0x4e, 0, 0, 0, 0],
+    ] {
+        let res: Result<RunnerReply, ProtocolError> = decode_tdbin("RunnerReply", bad_bin);
+        assert!(
+            matches!(res, Err(ProtocolError::MalformedTdbin { .. })),
+            "expected MalformedTdbin for {bad_bin:?}, got {res:?}"
+        );
+    }
+
+    let err = ProtocolError::VersionMismatch {
+        peer: "p".to_owned(),
+        expected: 1,
+        actual: 2,
+    };
+    assert!(err.to_string().contains("expected 1, got 2"));
+}

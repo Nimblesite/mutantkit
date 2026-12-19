@@ -1,0 +1,56 @@
+// Stable mutant identity computation in Osprey ML [MODEL-MUTANT-ID].
+
+type MutantIdInput =
+    file : string
+    operatorId : string
+    original : string
+    replacement : string
+    enclosingDeclaration : string
+    occurrence : int
+
+isAsciiSpace b =
+    b == 32 || b == 9 || b == 10 || b == 13
+
+collapseBytesAcc(text, i, n, inSpace, acc) =
+    match i >= n
+        true => acc
+        false =>
+            b = byteAt text i ?: 0
+            nextI = wrapAdd i 1
+            match isAsciiSpace b
+                true =>
+                    hasOut = listLength acc > 0
+                    collapseBytesAcc(text, nextI, n, hasOut, acc)
+                false =>
+                    withSpace =
+                        match inSpace
+                            true => listAppend acc 32
+                            false => acc
+                    collapseBytesAcc(text, nextI, n, false, listAppend withSpace b)
+
+collapseWhitespaceBytes text =
+    collapseBytesAcc(text, 0, byteLength text, false, [])
+
+appendStringBytes(acc, text) =
+    shaStringBytesAcc(text, 0, byteLength text, acc)
+
+appendFieldBytes(acc, fieldBytes) =
+    prefix = "${listLength fieldBytes}:"
+    withHeader = appendStringBytes(acc, prefix)
+    withBody = listConcat withHeader fieldBytes
+    listAppend withBody 10
+
+appendTextField(acc, text) =
+    appendFieldBytes(acc, shaStringBytesAcc(text, 0, byteLength text, []))
+
+mutantId input =
+    collapsed = collapseWhitespaceBytes input.enclosingDeclaration
+    occText = toString input.occurrence
+    b1 = appendTextField([], input.file)
+    b2 = appendTextField(b1, input.operatorId)
+    b3 = appendTextField(b2, input.original)
+    b4 = appendTextField(b3, input.replacement)
+    b5 = appendFieldBytes(b4, collapsed)
+    preimage = appendTextField(b5, occText)
+    digest = sha256Bytes preimage
+    substring digest 0 16 ?: digest

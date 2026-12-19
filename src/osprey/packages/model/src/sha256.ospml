@@ -1,0 +1,175 @@
+// Pure FIPS 180-4 SHA-256 in Osprey ML until osprey#771 lands in stdlib [MODEL-SOURCE-FILE] [MODEL-MUTANT-ID].
+
+shaU32 x = bitAnd x 4294967295
+
+shaAdd2(a, b) = shaU32 (wrapAdd a b)
+
+shaAdd4(a, b, c, d) = shaAdd2(shaAdd2(a, b), shaAdd2(c, d))
+
+shaAdd5(a, b, c, d, e) = shaAdd2(shaAdd4(a, b, c, d), e)
+
+shaDiv(x, d) =
+    match try (intDiv (shaU32 x) d)
+        Success value => value
+        Error _ => 0
+
+shaMod(x, d) =
+    match try (shaU32 x % d)
+        Success value => value
+        Error _ => 0
+
+shaRotr(x, rPow, lPow) =
+    bitOr (shaDiv(x, rPow)) (shaU32 (wrapMul (shaU32 x) lPow))
+
+shaBigS0 x =
+    bitXor (bitXor (shaRotr(x, 4, 1073741824)) (shaRotr(x, 8192, 524288))) (shaRotr(x, 4194304, 1024))
+
+shaBigS1 x =
+    bitXor (bitXor (shaRotr(x, 64, 67108864)) (shaRotr(x, 2048, 2097152))) (shaRotr(x, 33554432, 128))
+
+shaSmallS0 x =
+    bitXor (bitXor (shaRotr(x, 128, 33554432)) (shaRotr(x, 262144, 16384))) (shaDiv(x, 8))
+
+shaSmallS1 x =
+    bitXor (bitXor (shaRotr(x, 131072, 32768)) (shaRotr(x, 524288, 8192))) (shaDiv(x, 1024))
+
+shaCh(x, y, z) =
+    bitXor (bitAnd x y) (bitAnd (shaU32 (bitNot x)) z)
+
+shaMaj(x, y, z) =
+    bitXor (bitXor (bitAnd x y) (bitAnd x z)) (bitAnd y z)
+
+shaK () = [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
+]
+
+shaInitState () = [
+    1779033703, 3144134277, 1013904242, 2773480762,
+    1359893119, 2600822924, 528734635, 1541459225
+]
+
+shaAt(xs, i) = listGet xs i ?: 0
+
+shaStringBytesAcc(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            b = byteAt text i ?: 0
+            shaStringBytesAcc(text, wrapAdd i 1, n, listAppend acc b)
+
+shaPadZeros(bytes, target) =
+    match listLength bytes >= target
+        true => bytes
+        false => shaPadZeros(listAppend bytes 0, target)
+
+shaAppendLen(bytes, bitLen) =
+    b0 = shaMod(shaDiv(bitLen, 16777216), 256)
+    b1 = shaMod(shaDiv(bitLen, 65536), 256)
+    b2 = shaMod(shaDiv(bitLen, 256), 256)
+    b3 = shaMod(bitLen, 256)
+    listConcat bytes [0, 0, 0, 0, b0, b1, b2, b3]
+
+shaPadBytes bytes =
+    n = listLength bytes
+    withOne = listAppend bytes 128
+    rem = shaMod(listLength withOne, 64)
+    extra =
+        match rem <= 56
+            true => wrapSub 56 rem
+            false => wrapSub 120 rem
+    padded = shaPadZeros(withOne, wrapAdd (listLength withOne) extra)
+    shaAppendLen(padded, wrapMul n 8)
+
+shaWordAt(bytes, off) =
+    b0 = wrapMul (shaAt(bytes, off)) 16777216
+    b1 = wrapMul (shaAt(bytes, wrapAdd off 1)) 65536
+    b2 = wrapMul (shaAt(bytes, wrapAdd off 2)) 256
+    b3 = shaAt(bytes, wrapAdd off 3)
+    shaU32 (wrapAdd (wrapAdd b0 b1) (wrapAdd b2 b3))
+
+shaReadWords(bytes, blockOff, i, acc) =
+    match i >= 16
+        true => acc
+        false =>
+            w = shaWordAt(bytes, wrapAdd blockOff (wrapMul i 4))
+            shaReadWords(bytes, blockOff, wrapAdd i 1, listAppend acc w)
+
+shaExpandWords(w, i) =
+    match i >= 64
+        true => w
+        false =>
+            s0 = shaSmallS0 (shaAt(w, wrapSub i 15))
+            s1 = shaSmallS1 (shaAt(w, wrapSub i 2))
+            next = shaAdd4(shaAt(w, wrapSub i 16), s0, shaAt(w, wrapSub i 7), s1)
+            shaExpandWords(listAppend w next, wrapAdd i 1)
+
+shaRound(st, w, ks, i) =
+    match i >= 64
+        true => st
+        false =>
+            a = shaAt(st, 0)
+            b = shaAt(st, 1)
+            c = shaAt(st, 2)
+            d = shaAt(st, 3)
+            e = shaAt(st, 4)
+            f = shaAt(st, 5)
+            g = shaAt(st, 6)
+            h = shaAt(st, 7)
+            t1 = shaAdd5(h, shaBigS1 e, shaCh(e, f, g), shaAt(ks, i), shaAt(w, i))
+            t2 = shaAdd2(shaBigS0 a, shaMaj(a, b, c))
+            next = [shaAdd2(t1, t2), a, b, c, shaAdd2(d, t1), e, f, g]
+            shaRound(next, w, ks, wrapAdd i 1)
+
+shaMergeState(h, r) = [
+    shaAdd2(shaAt(h, 0), shaAt(r, 0)),
+    shaAdd2(shaAt(h, 1), shaAt(r, 1)),
+    shaAdd2(shaAt(h, 2), shaAt(r, 2)),
+    shaAdd2(shaAt(h, 3), shaAt(r, 3)),
+    shaAdd2(shaAt(h, 4), shaAt(r, 4)),
+    shaAdd2(shaAt(h, 5), shaAt(r, 5)),
+    shaAdd2(shaAt(h, 6), shaAt(r, 6)),
+    shaAdd2(shaAt(h, 7), shaAt(r, 7))
+]
+
+shaBlocks(bytes, off, total, st, ks) =
+    match off >= total
+        true => st
+        false =>
+            w16 = shaReadWords(bytes, off, 0, [])
+            w64 = shaExpandWords(w16, 16)
+            roundSt = shaRound(st, w64, ks, 0)
+            shaBlocks(bytes, wrapAdd off 64, total, shaMergeState(st, roundSt), ks)
+
+shaHexDigit n =
+    substring "0123456789abcdef" n (wrapAdd n 1) ?: "0"
+
+shaWordHexAcc(word, shiftPow, count, acc) =
+    match count >= 8
+        true => acc
+        false =>
+            nib = bitAnd (shaDiv(word, shiftPow)) 15
+            nextPow = shaDiv(shiftPow, 16)
+            shaWordHexAcc(word, nextPow, wrapAdd count 1, "${acc}${shaHexDigit nib}")
+
+shaStateHexAcc(st, i, acc) =
+    match i >= 8
+        true => acc
+        false =>
+            part = shaWordHexAcc(shaAt(st, i), 268435456, 0, "")
+            shaStateHexAcc(st, wrapAdd i 1, "${acc}${part}")
+
+sha256Bytes bytes =
+    padded = shaPadBytes bytes
+    finalSt = shaBlocks(padded, 0, listLength padded, shaInitState (), shaK ())
+    shaStateHexAcc(finalSt, 0, "")
+
+sha256Hex text =
+    bytes = shaStringBytesAcc(text, 0, byteLength text, [])
+    sha256Bytes bytes
