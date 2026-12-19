@@ -1,20 +1,14 @@
 # MutantKit design system
 
-Open [index.html](index.html) locally to compare five marks, switch themes and try a sample report. It runs offline. The numbers in the example are illustrative.
+[Fang](../assets/logo.svg) is the MutantKit logo. Open [index.html](index.html) locally to compare the symbol and wordmark, switch themes and try a sample report. The guide works offline.
 
 ## Identity
 
-| Mark | Shape | Best use |
-| --- | --- | --- |
-| [Barb](marks/barb.png) | Paired blue eyes, paired wings | Working identity for the guide |
-| [Fang](marks/fang.png) | Broader blue eyes and a smooth crown | Compact headers and app icons |
-| [Talon](marks/talon.png) | Tightly grouped wing tips | Narrow placements |
-| [Razor](marks/razor.png) | Curved blades and a white eye | Larger formats where the curves can breathe |
-| [Stoop](marks/stoop.png) | Angular wings and a stepped brow | Simple polygon tracing |
+<img src="../assets/logo.svg" width="160" alt="Fang, the four-winged MutantKit osprey with twin blue eyes">
 
-Each 1254 × 1254 PNG has a white background. Keep at least a quarter of the symbol’s width clear on each side. Use the mark at 32 px or larger and keep it upright. Set the wordmark as live text. In a lockup, give the symbol an empty alt attribute so the brand is read once.
+Use the [SVG](../assets/logo.svg) for the web and print. It has a transparent background and a white edge that separates the wings from dark surfaces. The original [1254 × 1254 PNG](marks/fang.png) has a white background.
 
-For an SVG master, draw the black silhouette first. Cut out the crown, cheek and wing gaps, then add the blue wings and eyes. Use the three brand tokens in [mutantkit.css](mutantkit.css) for flat fills. Check the hook and gaps at 32 px before exporting.
+Keep at least a quarter of the symbol’s width clear on each side. Use the mark at 32 px or larger and keep it upright. Set the wordmark as live text. In a lockup, give the symbol an empty alt attribute so the brand is read once.
 
 ## Graphic language
 
@@ -41,3 +35,7 @@ Use `--mk-action` with `--mk-on-action` for interactive elements. Reserve `--mk-
 ## Report semantics
 
 Use the exact [model](../models/mutation.td) status in `data-status` and a readable label inside each badge. Keep the label visible even when colour and symbols are present. Follow [SCORE-DEFINITION] and [SCORE-HONEST] in the [framework spec](../specs/framework.md). A filter changes the rows while the score describes the whole run. When the denominator is zero, omit the meter and display “No scored mutants”.
+
+---
+
+© 2025–2026 [NIMBLESITE PTY LTD](https://www.nimblesite.co/), Australia · [Osprey on GitHub](https://github.com/Nimblesite/osprey)

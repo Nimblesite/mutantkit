@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MutantKit — Design system</title>
-  <link rel="icon" href="marks/barb.png">
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
   <link rel="stylesheet" href="mutantkit.css">
   <link rel="stylesheet" href="guide.css">
   <script defer src="guide.js"></script>
@@ -12,7 +12,7 @@
 <body>
   <header>
     <div class="wrap">
-      <a class="brand" href="#identity"><img src="marks/barb.png" alt="" width="36" height="36"><span class="mk-wordmark">MutantKit</span></a>
+      <a class="brand" href="#identity"><img src="../assets/logo.svg" alt="" width="36" height="36"><span class="mk-wordmark">MutantKit</span></a>
       <nav aria-label="Design system">
         <a href="#identity" aria-current="location">Identity</a>
         <a href="#foundations">Foundations</a>
@@ -35,7 +35,7 @@
       </div>
       <div class="wrap">
         <div class="split toolbar">
-          <h2 class="mk-heading">Osprey marks</h2>
+          <h2 class="mk-heading">Primary logo</h2>
           <div class="modes" role="group" aria-label="Logo preview">
             <button aria-pressed="true">Symbol</button><button aria-pressed="false">Lockup</button>
           </div>
@@ -44,40 +44,28 @@
           <div class="plate">
             <div class="reticle" aria-hidden="true"></div>
             <div class="lockup">
-              <img id="symbol" src="marks/barb.png" alt="Mutant osprey">
+              <img id="symbol" src="../assets/logo.svg" alt="Fang, the four-winged MutantKit osprey with twin blue eyes">
               <span class="mk-wordmark" hidden>MutantKit</span>
             </div>
           </div>
-          <div class="chooser">
-            <div class="mk-label split"><span>Choose a variant</span><span id="index">01 / 05</span></div>
-            <div class="options" role="group" aria-label="Choose a mark">
-              <button aria-pressed="true" data-copy="Two slashes of blue cut through the eye stripe. A second pair of wings repeats the mutation." data-alt="Diving osprey with four swept wings and twin blue eyes">
-                <img src="marks/barb.png" alt="">Barb
-              </button>
-              <button aria-pressed="false" data-copy="A wider black mask frames two blue blades. The larger eyes keep the mutation visible at smaller sizes." data-alt="Diving osprey with two broad blue eyes and a smooth white crown">
-                <img src="marks/fang.png" alt="">Fang
-              </button>
-              <button aria-pressed="false" data-copy="The wings tuck close together. A single curve runs from the leading edge to the tip of the beak." data-alt="Twin-eyed osprey with four closely swept wings">
-                <img src="marks/talon.png" alt="">Talon
-              </button>
-              <button aria-pressed="false" data-copy="A hooked beak leads the dive. Four curved blades follow the line of the osprey’s brow." data-alt="Diving osprey with four curved blade wings and a white slit eye">
-                <img src="marks/razor.png" alt="">Razor
-              </button>
-              <button aria-pressed="false" data-copy="Four angular wings fold into a steep dive. Straight edges make this the simplest mark to trace." data-alt="Angular osprey diving with two pairs of pointed wings">
-                <img src="marks/stoop.png" alt="">Stoop
-              </button>
+          <div class="assets">
+            <div>
+              <div class="mk-label">MutantKit &nbsp;/&nbsp; Osprey</div>
+              <h3>Fang</h3>
+              <p>Two blue eyes cut through the black mask. A second pair of wings echoes the mutation.</p>
             </div>
-            <div aria-live="polite">
-              <h3 id="name">Barb</h3>
-              <p id="description"></p>
+            <div class="sizes mk-mono" aria-label="Fang at icon sizes">
+              <span><img src="../assets/logo.svg" width="32" height="32" alt="">32 px</span>
+              <span><img src="../assets/logo.svg" width="48" height="48" alt="">48 px</span>
+              <span><img src="../assets/logo.svg" width="64" height="64" alt="">64 px</span>
             </div>
-            <a class="mk-button" id="download" href="marks/barb.png" download="mutantkit-barb.png">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
-              <span>Download PNG</span>
-            </a>
+            <div class="downloads">
+              <a class="mk-button" href="../assets/logo.svg" download="mutantkit-fang.svg">Download SVG</a>
+              <a class="mk-button mk-button--outline" href="marks/fang.png" download="mutantkit-fang.png">Download PNG</a>
+            </div>
           </div>
         </div>
-        <div class="specs mk-mono split"><span>1254 × 1254 px &nbsp; / &nbsp; White background</span><span>Clear space ≥ ¼ mark width &nbsp; / &nbsp; Minimum 32 px</span></div>
+        <div class="specs mk-mono split"><span>SVG · Transparent &nbsp; / &nbsp; PNG · 1254 × 1254 px on white</span><span>Clear space ≥ ¼ mark width &nbsp; / &nbsp; Minimum 32 px</span></div>
       </div>
     </section>
     <section class="wrap" id="foundations">
@@ -157,10 +145,19 @@
         <output class="mk-mono" id="count" for="filter"></output>
       </div>
     </section>
-    <footer class="mk-row wrap">
-      <a href="mutantkit.css" download>Download CSS</a><a href="flight.svg" download>Download pattern</a><a href="README.md">Usage guide</a><a href="#identity">Back to top ↑</a>
-    </footer>
   </main>
+  <footer class="wrap">
+    <div class="mk-row">
+      <a href="mutantkit.css" download>Download CSS</a>
+      <a href="flight.svg" download>Download pattern</a>
+      <a href="README.md">Usage guide</a>
+      <a href="#identity">Back to top ↑</a>
+    </div>
+    <div class="mk-row">
+      <span>© 2025–2026 <a href="https://www.nimblesite.co/">NIMBLESITE PTY LTD</a>, Australia</span>
+      <a href="https://github.com/Nimblesite/osprey">Osprey on GitHub ↗</a>
+    </div>
+  </footer>
   <output class="mk-mono" id="notice" role="status"></output>
 </body>
 </html>

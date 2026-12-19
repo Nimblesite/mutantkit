@@ -5,31 +5,15 @@ const all = selector => [...document.querySelectorAll(selector)];
 const root = document.documentElement;
 const theme = one("#theme");
 
-function choices(selector, select) {
-  const buttons = all(selector + " button");
-  buttons.forEach((button, index) => {
-    button.onclick = () => {
-      buttons.forEach(option => option.setAttribute("aria-pressed", option === button));
-      select(button, index);
-    };
-  });
-  buttons[0].click();
-}
-
-choices(".modes", (_, index) => {
-  one(".lockup span").hidden = index === 0;
-  one("#symbol").alt = index === 0 ? one('.options [aria-pressed="true"]').dataset.alt : "";
-});
-choices(".options", (button, index) => {
-  const image = button.querySelector("img");
-  one("#name").textContent = button.textContent.trim();
-  one("#symbol").src = image.src;
-  one(".brand img").src = image.src;
-  one("#symbol").alt = one(".lockup span").hidden ? button.dataset.alt : "";
-  one("#description").textContent = button.dataset.copy;
-  one("#index").textContent = "0" + (index + 1) + " / 0" + all(".options button").length;
-  one("#download").href = image.src;
-  if (location.protocol !== "file:") one("#download").download = "mutantkit-" + image.src.split("/").pop();
+const modes = all(".modes button");
+const symbol = one("#symbol");
+const description = symbol.alt;
+modes.forEach((button, index) => {
+  button.onclick = () => {
+    modes.forEach(option => option.setAttribute("aria-pressed", option === button));
+    one(".lockup span").hidden = index === 0;
+    symbol.alt = index === 0 ? description : "";
+  };
 });
 
 let timer;
@@ -123,7 +107,6 @@ if (location.protocol === "file:") {
     link.removeAttribute("download");
     link.target = "_blank";
     link.rel = "noopener";
-    const label = link.querySelector("span") || link;
-    label.textContent = label.textContent.replace("Download", "Open");
+    link.textContent = link.textContent.replace("Download", "Open");
   }
 }
