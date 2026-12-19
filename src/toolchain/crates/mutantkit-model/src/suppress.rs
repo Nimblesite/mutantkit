@@ -67,7 +67,7 @@ fn directive_at<'a>(
             let comment = line[pos + comment_prefix.len()..].trim();
             comment
                 .strip_prefix(DIRECTIVE)
-                .and_then(|rest| rest.chars().next().is_some_and(char::is_whitespace).then_some(rest))
+                .and_then(|rest| (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest))
                 .map(|rest| (pos, rest))
         })
 }

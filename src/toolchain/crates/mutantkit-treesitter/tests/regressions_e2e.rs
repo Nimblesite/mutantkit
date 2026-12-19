@@ -212,6 +212,18 @@ if a + b < c:
     let eof_sup = "x = 1 + 2\n# mutantkit: ignore all -- trailing at eof\n";
     let r5 = gen_python("i23-eof", eof_sup, &["core/arithmetic.swap"]);
     assert!(matches!(r5, GeneratorReply::GeneratorRefused(m) if m.contains("unused suppression")));
+
+    for (tag, src) in [
+        ("i23-bare", "# mutantkit: ignore\nx = 1 + 2\n"),
+        ("i23-bare-ws", "# mutantkit: ignore   \nx = 1 + 2\n"),
+        ("i23-bare-eol", "x = 1 + 2  # mutantkit: ignore\n"),
+    ] {
+        let rep = gen_python(tag, src, &["core/arithmetic.swap"]);
+        assert!(
+            matches!(rep, GeneratorReply::GeneratorRefused(ref m) if m.contains("missing mandatory")),
+            "{tag}: expected refusal, got {rep:?}"
+        );
+    }
 }
 
 struct FailingIo;
