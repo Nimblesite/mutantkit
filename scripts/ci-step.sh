@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# [CI-PHASES] Build, test and coverage steps shared by Makefile and CI across Linux, macOS and Windows.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+rust_dir=src/toolchain
+osprey_packages=(src/osprey/packages/model)
+coverage_dir=target/coverage
+
+py() {
+  if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
+    python3 "$@"
+  else
+    python "$@"
+  fi
+}
+
+case "${1:-}" in
+  build)
+    (cd "$rust_dir" && cargo clippy --locked --all-targets -- -D warnings)
+    osprey=$(scripts/osprey-compiler.sh)
+    for p in "${osprey_packages[@]}"; do "$osprey" "$p" --warnings-as-errors; done
+    ;;
+  test-rust)
+    mkdir -p "$coverage_dir"
+    (cd "$rust_dir" && cargo llvm-cov --locked --lcov --output-path "../../$coverage_dir/rust.lcov")
+    ;;
+  test-osprey)
+    mkdir -p "$coverage_dir"
+    osprey=$(scripts/osprey-compiler.sh)
+    "$osprey" test src/osprey/packages/model/tests --coverage-json "$coverage_dir/osprey.json"
+    ;;
+  test-roundtrip)
+    scripts/test-model-roundtrip.sh
+    ;;
+  coverage)
+    py scripts/coverage-gate.py coverage-floors.json "$coverage_dir/rust.lcov" "$coverage_dir/osprey.json"
+    ;;
+  *)
+    echo "usage: scripts/ci-step.sh build|test-rust|test-osprey|test-roundtrip|coverage" >&2
+    exit 2
+    ;;
+esac

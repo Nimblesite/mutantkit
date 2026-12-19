@@ -118,6 +118,21 @@ fn protocol_corpus_json_and_tdbin_roundtrip() {
     assert_roundtrip_all("RunnerRequest", &corpus.runner_requests);
     assert_roundtrip_all("RunnerReply", &corpus.runner_replies);
     assert_roundtrip_all("Event", &corpus.events);
+
+    for reply in corpus
+        .generator_replies
+        .iter()
+        .filter(|r| !matches!(r, GeneratorReply::GeneratorRefused(_)))
+    {
+        assert_eq!(validate_generator_reply(reply), Ok(()));
+    }
+    assert!(
+        corpus
+            .runner_replies
+            .iter()
+            .filter(|r| !matches!(r, RunnerReply::RunnerRefused(_)))
+            .all(|r| validate_runner_reply(r).is_ok())
+    );
 }
 
 fn assert_peer_errors<R>(

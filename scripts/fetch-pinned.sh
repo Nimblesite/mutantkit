@@ -6,8 +6,11 @@ set -euo pipefail
 url=$1 want=$2 dir=$3
 
 [ -d "$dir" ] && exit 0
-fetch=$(mktemp -d)
-trap 'rm -rf "$fetch"' EXIT
+mkdir -p "$(dirname "$dir")"
+fetch="${dir}.fetch-$$"
+part="${dir}.part-$$"
+trap 'rm -rf "$fetch" "$part"' EXIT
+mkdir -p "$fetch"
 curl -fsSL -o "$fetch/archive" "$url"
 if command -v sha256sum >/dev/null; then
   got=$(sha256sum "$fetch/archive" | cut -d' ' -f1)
@@ -15,6 +18,6 @@ else
   got=$(shasum -a 256 "$fetch/archive" | cut -d' ' -f1)
 fi
 [ "$got" = "$want" ] || { echo "$url SHA-256 is $got, expected $want" >&2; exit 1; }
-mkdir -p "$dir.part"
-tar -xzf "$fetch/archive" -C "$dir.part"
-mv "$dir.part" "$dir"
+mkdir -p "$part"
+tar -xzf "$fetch/archive" -C "$part"
+mv "$part" "$dir"

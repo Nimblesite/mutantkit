@@ -1,7 +1,8 @@
 name: CI
 
-# The three phases [CI-PHASES], each job a make target so a laptop runs the same thing:
+# The three phases [CI-PHASES], each job calling the same scripts a laptop runs:
 #   Phase 1: analyze + build (cached) -> Phase 2: every suite in parallel with coverage -> Phase 3: coverage gate.
+# macOS and Windows each run one consolidated job gated on Linux analyze+build to stay fast and cheap.
 # `CI` is the one required check and depends on every job.
 on:
   pull_request:
@@ -18,7 +19,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  MUTANTKIT_OSPREY_CACHE: ${{ github.workspace }}/.cache/osprey
+  MUTANTKIT_OSPREY_CACHE: .cache/osprey
 
 jobs:
   analyze:
@@ -31,6 +32,8 @@ jobs:
         with:
           node-version: "24"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          cache-dependency-glob: scripts/pins
       - run: make _lint
 
   build:
@@ -119,10 +122,38 @@ jobs:
           merge-multiple: true
       - run: make _coverage
 
+  platform:
+    name: "Cross-OS: ${{ matrix.os }}"
+    needs: [analyze, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cache-paths
+          key: *cache-key
+          restore-keys: *cache-restore
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        with:
+          tool: cargo-llvm-cov
+      - run: scripts/ci-step.sh build
+      - run: scripts/ci-step.sh test-rust
+      - run: scripts/ci-step.sh test-osprey
+      - run: scripts/ci-step.sh test-roundtrip
+      - run: scripts/ci-step.sh coverage
+
   ci:
     name: CI
     if: always()
-    needs: [analyze, build, test-rust, test-osprey, test-roundtrip, coverage]
+    needs: [analyze, build, test-rust, test-osprey, test-roundtrip, coverage, platform]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
