@@ -1,0 +1,218 @@
+[
+  {
+    "name": "climbing-dotdot",
+    "expect": "SAFETY-INPUT",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "aaaaaaaaaaaaaaaa",
+            "file": "../escape.py",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "absolute-unix",
+    "expect": "is absolute",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "bbbbbbbbbbbbbbbb",
+            "file": "/etc/passwd",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "backslash-separator",
+    "expect": "SAFETY-INPUT",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "cccccccccccccccc",
+            "file": "pkg\\calc.py",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "windows-drive",
+    "expect": "is absolute",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "dddddddddddddddd",
+            "file": "C:/escape.py",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "dot-segment",
+    "expect": "SAFETY-INPUT",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "eeeeeeeeeeeeeeee",
+            "file": "./main.py",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "double-slash",
+    "expect": "SAFETY-INPUT",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "ffffffffffffffff",
+            "file": "pkg//calc.py",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "empty-path",
+    "expect": "SAFETY-INPUT",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "1111111111111112",
+            "file": "",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "skipped-climbing",
+    "expect": "SAFETY-INPUT",
+    "reply": {
+      "Generated": {
+        "mutants": [],
+        "skipped": [
+          {
+            "mutant": {
+              "id": "2222222222222223",
+              "file": "../skipped.py",
+              "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+              "original": "+",
+              "replacement": "-",
+              "operatorId": "core/arithmetic.swap",
+              "generator": "g",
+              "description": "d",
+              "confidence": null
+            },
+            "reason": { "Arid": "logging-call" }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "foreign-unsent-file",
+    "expect": "was not sent",
+    "reply": {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "3333333333333334",
+            "file": "unsent.py",
+            "span": { "startByte": 0, "endByte": 1, "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 2 },
+            "original": "+",
+            "replacement": "-",
+            "operatorId": "core/arithmetic.swap",
+            "generator": "g",
+            "description": "d",
+            "confidence": null
+          }
+        ],
+        "skipped": []
+      }
+    }
+  },
+  {
+    "name": "wrong-model-version",
+    "expect": "model version",
+    "reply": {
+      "GeneratorDescribed": {
+        "name": "g",
+        "version": "1.0",
+        "modelVersion": 999,
+        "languages": ["python"],
+        "suffixes": [".py"],
+        "operators": [],
+        "schemata": false
+      }
+    }
+  }
+]

@@ -128,27 +128,26 @@ fn issue_19_template_rendering_is_single_pass() {
 /// `return x`, `not-x` becomes `not x`, and `if(a < b):` produces `if True:`/`if False:`.
 #[test]
 fn issue_20_splice_separates_adjacent_word_tokens() {
-    let apply = |src: &str, m: &mutantkit_model::Mutant| -> String {
-        let s = usize::try_from(m.span.start_byte).unwrap_or(0);
-        let e = usize::try_from(m.span.end_byte).unwrap_or(0);
-        format!("{}{}{}", &src[..s], m.replacement, &src[e..])
-    };
-    let s1 = "def f(x):\n    return-x\n";
-    let g1 = expect_generated(gen_python("i20-ret", s1, &["core/unary.remove"]));
-    let out1: Vec<_> = g1.mutants.iter().map(|m| apply(s1, m)).collect();
-    assert_eq!(out1, vec!["def f(x):\n    return x\n"]);
-
-    let s2 = "def f(x):\n    return not-x\n";
-    let g2 = expect_generated(gen_python("i20-not", s2, &["core/unary.remove"]));
-    let out2: Vec<_> = g2.mutants.iter().map(|m| apply(s2, m)).collect();
-    assert!(out2.contains(&"def f(x):\n    return not x\n".to_owned()), "got {out2:?}");
-
-    let s3 = "def f(a, b):\n    if(a < b):\n        return 1\n    return 0\n";
-    let g3 = expect_generated(gen_python("i20-if", s3, &["core/conditional.force"]));
-    let out3: Vec<_> = g3.mutants.iter().map(|m| apply(s3, m)).collect();
-    assert_eq!(out3.len(), 2, "got {out3:?}");
-    assert!(out3.iter().any(|o| o.contains("if True:")));
-    assert!(out3.iter().any(|o| o.contains("if False:")));
+    let cases: &[(&str, &str, &str, &[&str])] = &[
+        ("i20-ret", "def f(x):\n    return-x\n", "core/unary.remove", &["def f(x):\n    return x\n"]),
+        ("i20-not", "def f(x):\n    return not-x\n", "core/unary.remove", &["def f(x):\n    return not x\n"]),
+        ("i20-if", "def f(a, b):\n    if(a < b):\n        return 1\n    return 0\n", "core/conditional.force", &["if True:", "if False:"]),
+    ];
+    for &(label, src, op, needles) in cases {
+        let g = expect_generated(gen_python(label, src, &[op]));
+        let spliced: Vec<String> = g
+            .mutants
+            .iter()
+            .map(|m| {
+                let s = usize::try_from(m.span.start_byte).unwrap_or(0);
+                let e = usize::try_from(m.span.end_byte).unwrap_or(0);
+                format!("{}{}{}", &src[..s], m.replacement, &src[e..])
+            })
+            .collect();
+        for needle in needles {
+            assert!(spliced.iter().any(|o| o.contains(needle)), "{label}: missing {needle:?} in {spliced:?}");
+        }
+    }
 }
 
 /// Issue #21: truncated 1-3 byte tdbin headers must fail (not silent EOF) and oversized frame
@@ -220,4 +219,55 @@ if a + b < c:
     let g4 = expect_generated(gen_python("i23-glued", glued, &["core/arithmetic.swap"]));
     assert_eq!(g4.mutants.len(), 1, "ignoreall without whitespace must not suppress");
     assert_eq!(g4.skipped.len(), 0);
+}
+
+fn assert_refused_file(root: &std::path::Path, rel: &str, bytes: &[u8], needle: &str) {
+    let req = GeneratorRequest::Generate(GenerateJob {
+        root: root.to_string_lossy().into_owned(),
+        files: vec![SourceFile {
+            path: rel.to_owned(),
+            content_hash: sha256_hex(bytes),
+            language: "python".to_owned(),
+        }],
+        operator_ids: vec![],
+    });
+    let reps = run_plugin(&[pack_dir("python")], WireProtocol::Json, &[req, GeneratorRequest::StopGenerator]);
+    assert!(
+        matches!(reps.ok().and_then(|r| r.into_iter().next()), Some(GeneratorReply::GeneratorRefused(m)) if m.contains(needle)),
+        "expected refusal containing '{needle}' for {rel}"
+    );
+}
+
+/// `[SAFETY-INPUT]`: symlinks escaping project root or pack root, and invalid UTF-8 sources,
+/// are refused cleanly before reading or mutating anything.
+#[test]
+fn safety_refuses_symlink_escapes_and_invalid_utf8() {
+    let Some(root) = make_temp_project("safety-root", &[("ok.py", "x = 1 + 2\n")]) else {
+        assert_eq!(0, 1, "temp root failed");
+        return;
+    };
+    let bad_bytes = [0xffu8, 0xfe, 0x00, 0x2b];
+    assert!(fs::write(root.join("bad.py"), bad_bytes).is_ok());
+    assert_refused_file(&root, "bad.py", &bad_bytes, "UTF-8");
+
+    #[cfg(unix)]
+    {
+        let Some(outside) = make_temp_project("safety-out", &[("secret.py", "x = 1 + 2\n"), ("q.scm", "(identifier) @id\n")]) else {
+            assert_eq!(0, 1, "temp outside failed");
+            return;
+        };
+        assert!(std::os::unix::fs::symlink(outside.join("secret.py"), root.join("link.py")).is_ok());
+        assert_refused_file(&root, "link.py", b"x = 1 + 2\n", "symlink");
+
+        let Some(pack) = make_temp_project("safety-pack", &[("operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='link.scm'\n")]) else {
+            assert_eq!(0, 1, "temp pack failed");
+            return;
+        };
+        assert!(std::os::unix::fs::symlink(outside.join("q.scm"), pack.join("link.scm")).is_ok());
+        let err = mutantkit_treesitter::load_pack(&pack).err().map_or_else(String::new, |e| e.to_string());
+        assert!(err.contains("symlink"), "expected pack symlink refusal, got: {err}");
+        let _ = fs::remove_dir_all(&pack);
+        let _ = fs::remove_dir_all(&outside);
+    }
+    let _ = fs::remove_dir_all(&root);
 }

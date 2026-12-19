@@ -75,4 +75,41 @@ set -e
 [ "$err_rc" -eq 2 ] || { echo "expected exit 2 on RuntimeError run, got $err_rc"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-err/mutation-report.json"
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, and elements-json validated"
+echo "==> Step 7: untrusted paths, foreign replies, and terminal/source escapes refused [SAFETY-INPUT]"
+python3 - "$work/mutantkit${exe}" "$work" <<'PY'
+import json, pathlib, subprocess, sys
+
+cli, work = sys.argv[1], pathlib.Path(sys.argv[2])
+cases = json.loads(pathlib.Path("tests/fixtures/safety/bad-replies.json").read_text(encoding="utf-8"))
+for case in cases:
+    reply_file = work / f"bad-{case['name']}.json"
+    reply_file.write_text(json.dumps(case["reply"]), encoding="utf-8")
+    proc = subprocess.run(
+        [cli, "list", "tests/fixtures/list/python/project", str(reply_file), "python", ".py"],
+        capture_output=True, text=True, check=False,
+    )
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 2, f"{case['name']}: expected exit 2, got {proc.returncode}: {out}"
+    assert case["expect"] in out, f"{case['name']}: expected {case['expect']!r} in {out!r}"
+
+# Report with an escaping file path and ANSI escapes in mutant text must not leak outside files or raw ESC.
+escape_run = work / "run-escape"
+escape_run.mkdir(parents=True, exist_ok=True)
+base_lines = pathlib.Path("tests/fixtures/report/events.jsonl").read_text(encoding="utf-8").splitlines()
+patched = []
+for line in base_lines:
+    obj = json.loads(line)
+    if "MutantFinished" in obj and obj["MutantFinished"]["mutant"]["id"] == "2222222222222222":
+        obj["MutantFinished"]["mutant"]["file"] = "../../safety/secret-outside.txt"
+        obj["MutantFinished"]["mutant"]["description"] = "evil \u001b[31mred\u001b[0m"
+    patched.append(json.dumps(obj))
+(escape_run / "events.jsonl").write_text("\n".join(patched) + "\n", encoding="utf-8")
+proc = subprocess.run([cli, "report", str(escape_run)], capture_output=True, text=True, check=False)
+assert proc.returncode == 0, f"report failed: {proc.returncode} {proc.stdout} {proc.stderr}"
+assert "\x1b" not in proc.stdout, f"raw ESC leaked to terminal report: {proc.stdout!r}"
+report_text = (escape_run / "mutation-report.json").read_text(encoding="utf-8")
+assert "TOP_SECRET_OUTSIDE_ROOT_SENTINEL" not in report_text, "outside file leaked into mutation-report.json"
+PY
+uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-escape/mutation-report.json"
+
+echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, and untrusted paths refused"
