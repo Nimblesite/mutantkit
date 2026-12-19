@@ -2,6 +2,8 @@
 
 **MutantKit:** a mutation testing framework for any language and any test tool. The engine is Osprey (ML flavor by default; another flavor where it is simpler). Languages are generators, test tools are runners, both behind one contract. [dart_mutant](https://github.com/Nimblesite/dart_mutant) and Osprey's own mutation testing are thin layers over it.
 
+🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. The Rust under `src/toolchain/` is legacy: its only allowed change is being ported to Osprey and deleted ([the plan](docs/plans/framework.md), first workstream). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
+
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
 **Stage:** the model is in code (Phase 1); the engine runs mutants end to end (Phase 2). Osprey 0.47.0 shipped process-group `#765`/`#770`, but until osprey#786, #787 and #788 ship, every command runs under the `mutantkit-exec` helper ([RUNNER-COMMAND-EXEC]): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
@@ -17,7 +19,7 @@
 - 🎯 `make _help` first: `make _lint`, `make _ci`
 - 🛠️ **Skills** (`.agents/skills`, linked from `.claude/skills`): `/factory` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` (runs `/release-review`, then verifies and closes issues). Upkeep: `/update-docs` (docs, specs, model, research), `/code-dedup`
 - 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
-- 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the model crate, later the tree-sitter generator)
+- 📍 `src/osprey/` = everything: the engine, the generators, the plugins. `src/toolchain/` = legacy Rust, banned, being ported to Osprey and deleted ([ARCH-OSPREY-ONLY]): ❌ add to it
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
 - 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [DEPEND-OSPREY]. ❌ work around it silently
 - 🧾 Specs and plans: `docs/`. Spec IDs are hierarchical slugs, each defined once

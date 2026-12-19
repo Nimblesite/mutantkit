@@ -2,6 +2,17 @@
 
 How [the framework spec](../specs/framework.md) gets built. Phases run in order; items inside a phase are independent unless one says otherwise.
 
+## Phase R: remove Rust [ARCH-OSPREY-ONLY]
+
+Rust is banned. Nothing is added to `src/toolchain/`; each crate is ported to Osprey, proved by the same end-to-end tests and fixtures, and deleted in the same commit as its port lands.
+
+- [ ] `mutantkit-ospreyast` → an Osprey program over `osprey --ast-json`; its e2e tests and the Osprey conformance fixture pass unchanged against the port ([GENERATOR-OSPREY])
+- [ ] Prove Osprey can call tree-sitter's C library through its foreign function interface (a parse, a query, captures with byte spans); every gap is an issue on osprey with a repro, in [DEPEND-OSPREY]
+- [ ] `mutantkit-treesitter` → an Osprey program; the Python and Dart packs, corpora, the Dart compile test and every list and conformance fixture pass unchanged ([GENERATOR-TREESITTER])
+- [ ] `mutantkit-exec` → Osprey's process builtins when osprey#786, #787 and #788 ship; its e2e cases become engine tests ([RUNNER-COMMAND-EXEC])
+- [ ] `mutantkit-model` deleted with the last Rust program; the round trip becomes Osprey against the shared conformance corpus ([MODEL-SOURCE])
+- [ ] `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor deleted; the version moves to the Osprey package manifest ([RELEASE-VERSION]); `make _lint` fails on any `.rs` or `Cargo.toml` in the tree
+
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
 - [ ] Delete `mutantkit-exec` and run/kill from Osprey ([RUNNER-COMMAND-EXEC]): 0.47.0 shipped process-group `killProcess` ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)) and parent-death cleanup ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), still blocked on killable `argv`+`cwd` with file/null stdio and no pipe hang ([osprey#786](https://github.com/Nimblesite/osprey/issues/786)), new-session descendants ([osprey#787](https://github.com/Nimblesite/osprey/issues/787)), and exit-vs-signal status ([osprey#788](https://github.com/Nimblesite/osprey/issues/788)). Worked around until then (787b8d1)

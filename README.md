@@ -64,6 +64,8 @@ Mutation score 75.0% (covered 75.0%)</code></pre>
   <tr><td>Your language</td><td>An operator pack and, if you want speed, a runner. Until then the <code>command</code> runner works with any test command</td></tr>
 </table>
 
+<p><b>MutantKit is written in Osprey. Rust is banned.</b> The Rust still under <code>src/toolchain/</code> (two generators, the model crate and the process helper) is legacy from before that rule: nothing is added to it, and each crate is being ported to Osprey and deleted. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
+
 <h2>What it promises</h2>
 
 <ul>
@@ -81,8 +83,8 @@ Mutation score 75.0% (covered 75.0%)</code></pre>
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, neutrality, pins, duplication, the pinned elements schema, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
-  <tr><td><code>make _models</code></td><td>Regenerate the Rust and Osprey model code from <code>docs/models/mutation.td</code></td></tr>
-  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
+  <tr><td><code>make _models</code></td><td>Regenerate the model code from <code>docs/models/mutation.td</code> (Osprey, and the legacy Rust until it is deleted)</td></tr>
+  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Until the legacy Rust is ported to Osprey and deleted it also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
   <tr><td><code>make _help</code></td><td>Every target</td></tr>
 </table>
 

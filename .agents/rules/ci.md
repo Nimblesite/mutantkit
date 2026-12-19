@@ -15,4 +15,5 @@ paths:
 - Pin tools in one place, each download verified against its SHA-256
 - A gate is worth having only if it fails: each gate has failing cases in its tests
 - 🏷️ [RELEASE-VERSION] One version: the workspace version in `src/toolchain/Cargo.toml`, which every build reports. A release bumps it in its PR, and `release.yml` refuses a tag that is not `v` plus it
+- 🚫🦀 Rust is banned ([ARCH-OSPREY-ONLY]). The Rust jobs, `Cargo.toml` and the Rust coverage floor exist only until the legacy crates are ported to Osprey; ❌ a new Rust job, crate or dependency. The version then moves to the Osprey package manifest
 - Maintenance targets start with `_` and carry a `##` line for `make _help`

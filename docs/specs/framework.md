@@ -40,6 +40,21 @@ flowchart LR
 | **Runner** | How to build and test one kind of project | What a mutant means | `dart-test`, `osprey-test`, `command` |
 | **Reporter** | An output format | Anything else | `elements-json`, `html`, `junit`, `markdown` |
 
+### Osprey only [ARCH-OSPREY-ONLY]
+
+Rust is banned from this repository, and so is any other compiled language in its place. The engine, every generator, every runner and every tool MutantKit ships is written in Osprey. Scripts that only drive the build (shell, Python in `scripts/`) are not product code and ship nothing.
+
+Four Rust crates exist under `src/toolchain/` from before this rule. They are legacy. Nothing is added to them; each is ported to Osprey and deleted, in this order:
+
+| Legacy crate | Becomes |
+| --- | --- |
+| `mutantkit-ospreyast` | An Osprey program over `osprey --ast-json` ([GENERATOR-OSPREY]). Nothing blocks it |
+| `mutantkit-treesitter` | An Osprey program that calls tree-sitter's C library through Osprey's foreign function interface ([GENERATOR-TREESITTER]); the packs stay data |
+| `mutantkit-model` | Deleted with the last Rust program: the Osprey model code generated from [docs/models/mutation.td](../models/mutation.td) is the only one |
+| `mutantkit-exec` | Osprey's own process builtins, when [osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787) and [#788](https://github.com/Nimblesite/osprey/issues/788) ship ([RUNNER-COMMAND-EXEC]) |
+
+When the last crate goes, so do `Cargo.toml`, the Rust CI jobs and the Rust coverage floor; the one version ([RELEASE-VERSION]) moves to the Osprey package manifest. Where Osprey cannot yet do what a port needs, that is an Osprey issue in [DEPEND-OSPREY], never a reason to keep or write Rust.
+
 ### Generator and runner are independent [ARCH-AXES]
 
 A project picks generators by the languages of its files and a runner by how it is tested. The two choices do not constrain each other. This is what lets one Dart generator serve both ways of running Dart:
@@ -59,7 +74,7 @@ A project may use several generators at once: one per language, plus a `Learned`
 A plugin has one of two forms, and the engine treats them alike:
 
 - **Linked.** An Osprey package the engine build depends on, exporting the functions of [PROTOCOL-MESSAGES] directly. The runners MutantKit ships are linked.
-- **Program.** Any executable, in any language, that speaks [PROTOCOL-FRAMING] on standard input and output. The tree-sitter generator is a program, written in Rust.
+- **Program.** Any executable, in any language, that speaks [PROTOCOL-FRAMING] on standard input and output. The tree-sitter generator is a program; today it is legacy Rust, to be ported to Osprey ([ARCH-OSPREY-ONLY]).
 
 ## Model [MODEL-SOURCE]
 
@@ -137,7 +152,7 @@ One program serves every language that has a tree-sitter grammar. A language is 
 - Arid rules and suppression comments are queries too.
 - This is dart_mutant's parser and mutators, cut loose from Dart: the walker becomes generic, the Dart knowledge becomes the first pack.
 
-The generator is Rust, under `src/toolchain/`, because tree-sitter is a C and Rust library and Osprey has no binding to it. It is a program plugin ([ARCH-PLUGIN-FORMS]).
+The generator is a program plugin ([ARCH-PLUGIN-FORMS]). Today it is legacy Rust under `src/toolchain/`; Rust is banned ([ARCH-OSPREY-ONLY]), so it is ported to an Osprey program that calls tree-sitter's C library through Osprey's foreign function interface, and the Rust is deleted.
 
 ### The Osprey generator [GENERATOR-OSPREY]
 
