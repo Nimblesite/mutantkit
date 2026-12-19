@@ -6,11 +6,10 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use mutantkit_model::plugin::safe_join;
 use mutantkit_model::{Operator, OperatorClass};
 use serde::Deserialize;
 use tree_sitter::{Language, Query};
-
-use crate::generate::safe_join;
 
 /// Error returned when a pack directory or its queries are invalid.
 #[derive(Debug, Clone, PartialEq, Eq)]

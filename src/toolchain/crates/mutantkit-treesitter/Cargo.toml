@@ -9,7 +9,6 @@ repository.workspace = true
 [dependencies]
 mutantkit-model = { path = "../mutantkit-model" }
 serde = { version = "1", features = ["derive"] }
-sha2 = "0.11"
 streaming-iterator = "0.1"
 toml = "1"
 tree-sitter = "0.27"

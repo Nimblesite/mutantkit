@@ -5,6 +5,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use mutantkit_model::plugin::parse_protocol_value;
 use mutantkit_treesitter::{GeneratorEngine, WireProtocol, load_pack, serve_stream};
 
 struct CliArgs {
@@ -29,11 +30,7 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
                 let value = args
                     .get(idx + 1)
                     .ok_or_else(|| "--protocol expects json or tdbin".to_owned())?;
-                protocol = match value.as_str() {
-                    "json" => WireProtocol::Json,
-                    "tdbin" => WireProtocol::Tdbin,
-                    other => return Err(format!("unknown protocol '{other}' (use json or tdbin)")),
-                };
+                protocol = parse_protocol_value(value)?;
                 idx += 2;
             }
             other => return Err(format!("unknown argument '{other}'")),

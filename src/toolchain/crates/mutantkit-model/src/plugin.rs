@@ -1,0 +1,366 @@
+//! Shared runtime for Rust generator program plugins (`[PROTOCOL-FRAMING]`, `[SAFETY-INPUT]`,
+//! `[MODEL-MUTANT-ID]`).
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{BufRead, Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+use crate::{
+    GenerateJob, Generation, GeneratorInfo, GeneratorReply, GeneratorRequest, Mutant,
+    MutantIdInput, OperatorClass, Skipped, SourceFile, Span, collapse_whitespace,
+    decode_json_line, decode_tdbin, encode_json_line, encode_tdbin, mutant_id,
+};
+
+const MAX_TDBIN_FRAME_BYTES: usize = 64 * 1024 * 1024;
+
+/// Wire encoding spoken by a generator program plugin (`[PROTOCOL-FRAMING]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WireProtocol {
+    /// One JSON object per line (`--protocol json`).
+    Json,
+    /// 4-byte big-endian length prefix followed by one tdbin message (`--protocol tdbin`).
+    Tdbin,
+}
+
+/// Parse the `--protocol` CLI flag value (`json` or `tdbin`).
+///
+/// # Errors
+/// Returns a message naming the unrecognized protocol value.
+pub fn parse_protocol_value(value: &str) -> Result<WireProtocol, String> {
+    match value {
+        "json" => Ok(WireProtocol::Json),
+        "tdbin" => Ok(WireProtocol::Tdbin),
+        other => Err(format!("unknown protocol '{other}' (use json or tdbin)")),
+    }
+}
+
+/// Contract implemented by any Rust generator program plugin (`[GENERATOR-CONTRACT]`).
+pub trait GeneratorPlugin {
+    /// Plugin name reported in refusals and diagnostics.
+    fn name(&self) -> &str;
+    /// Build the `DescribeGenerator` capability payload (`[GENERATOR-CAPS]`).
+    fn describe(&self) -> GeneratorInfo;
+    /// Generate active and skipped mutants for every file in `job` (`[GENERATOR-CONTRACT]`).
+    fn generate(&self, job: &GenerateJob) -> GeneratorReply;
+}
+
+/// Candidate edit ready for deterministic mutant identity and span assignment.
+pub struct CandidateEdit {
+    /// Start byte offset in source (inclusive).
+    pub start: usize,
+    /// End byte offset in source (exclusive).
+    pub end: usize,
+    /// Exact original source bytes at `start..end`.
+    pub original: String,
+    /// Replacement source bytes.
+    pub replacement: String,
+    /// Stable namespaced operator identifier.
+    pub operator_id: String,
+    /// Operator class for suppression matching.
+    pub category: OperatorClass,
+    /// Human-readable description of the edit.
+    pub description: String,
+}
+
+/// Occurrence counter key within one file (`[MODEL-MUTANT-ID]`).
+pub type OccurrenceKey = (String, String, String, String);
+
+fn dispatch(engine: &dyn GeneratorPlugin, req: GeneratorRequest) -> Option<GeneratorReply> {
+    match req {
+        GeneratorRequest::DescribeGenerator => {
+            Some(GeneratorReply::GeneratorDescribed(engine.describe()))
+        }
+        GeneratorRequest::Generate(job) => Some(engine.generate(&job)),
+        GeneratorRequest::Weave(_) => Some(GeneratorReply::GeneratorRefused(format!(
+            "schemata weaving is not supported by {}",
+            engine.name()
+        ))),
+        GeneratorRequest::StopGenerator => None,
+    }
+}
+
+fn read_tdbin_header(reader: &mut dyn Read) -> Result<Option<usize>, String> {
+    let mut header = [0u8; 4];
+    let mut read_total = 0;
+    while read_total < 4 {
+        match reader.read(&mut header[read_total..]) {
+            Ok(0) if read_total == 0 => return Ok(None),
+            Ok(0) => return Err(format!("truncated frame header: got {read_total} of 4 bytes")),
+            Ok(n) => read_total += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(format!("read frame length: {err}")),
+        }
+    }
+    let len = u32::from_be_bytes(header) as usize;
+    if len > MAX_TDBIN_FRAME_BYTES {
+        return Err(format!("frame length {len} exceeds maximum {MAX_TDBIN_FRAME_BYTES}"));
+    }
+    Ok(Some(len))
+}
+
+fn read_tdbin_frame(reader: &mut dyn Read) -> Result<Option<Vec<u8>>, String> {
+    let Some(len) = read_tdbin_header(reader)? else {
+        return Ok(None);
+    };
+    let mut payload = vec![0u8; len];
+    reader
+        .read_exact(&mut payload)
+        .map_err(|err| format!("read frame payload: {err}"))?;
+    Ok(Some(payload))
+}
+
+fn write_tdbin_frame(writer: &mut dyn Write, reply: &GeneratorReply) -> Result<(), Box<dyn Error>> {
+    let bytes = encode_tdbin("GeneratorReply", reply)?;
+    let len = u32::try_from(bytes.len())?;
+    writer.write_all(&len.to_be_bytes())?;
+    writer.write_all(&bytes)?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn write_json_frame(writer: &mut dyn Write, reply: &GeneratorReply) -> Result<(), Box<dyn Error>> {
+    let line = encode_json_line("GeneratorReply", reply)?;
+    writer.write_all(line.as_bytes())?;
+    writer.write_all(b"\n")?;
+    writer.flush()?;
+    Ok(())
+}
+
+/// Serve `GeneratorRequest` messages from `input` and write `GeneratorReply` frames to `output`.
+///
+/// # Errors
+/// Returns an error if reading a frame or writing a reply fails.
+pub fn serve_stream<G: GeneratorPlugin, R: BufRead, W: Write>(
+    engine: &G,
+    protocol: WireProtocol,
+    mut input: R,
+    mut output: W,
+) -> Result<(), String> {
+    serve_dyn(engine, protocol, &mut input, &mut output)
+}
+
+fn serve_dyn(
+    engine: &dyn GeneratorPlugin,
+    protocol: WireProtocol,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<(), String> {
+    match protocol {
+        WireProtocol::Json => serve_json(engine, input, output),
+        WireProtocol::Tdbin => serve_tdbin(engine, input, output),
+    }
+}
+
+fn handle_decoded(
+    engine: &dyn GeneratorPlugin,
+    decoded: Result<GeneratorRequest, crate::ProtocolError>,
+) -> Option<GeneratorReply> {
+    match decoded {
+        Ok(req) => dispatch(engine, req),
+        Err(err) => Some(GeneratorReply::GeneratorRefused(err.to_string())),
+    }
+}
+
+fn serve_json(
+    engine: &dyn GeneratorPlugin,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<(), String> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let read = input
+            .read_line(&mut line)
+            .map_err(|err| format!("read stdin: {err}"))?;
+        if read == 0 {
+            return Ok(());
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some(reply) = handle_decoded(engine, decode_json_line("GeneratorRequest", trimmed))
+        else {
+            return Ok(());
+        };
+        write_json_frame(output, &reply).map_err(|err| format!("write line: {err}"))?;
+    }
+}
+
+fn serve_tdbin(
+    engine: &dyn GeneratorPlugin,
+    input: &mut dyn Read,
+    output: &mut dyn Write,
+) -> Result<(), String> {
+    while let Some(frame) = read_tdbin_frame(input)? {
+        let Some(reply) = handle_decoded(engine, decode_tdbin("GeneratorRequest", &frame)) else {
+            return Ok(());
+        };
+        write_tdbin_frame(output, &reply).map_err(|err| format!("write frame: {err}"))?;
+    }
+    Ok(())
+}
+
+/// Resolve `rel` strictly inside canonical directory `root`, refusing traversal or escaping links
+/// (`[SAFETY-INPUT]`).
+///
+/// # Errors
+/// Returns a message if `rel` is absolute, climbs above `root`, cannot be opened, or escapes via
+/// a symlink.
+pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let rel_path = Path::new(rel);
+    if rel_path.is_absolute()
+        || rel_path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+    {
+        return Err(format!("path '{rel}' escapes project root"));
+    }
+    let joined = root.join(rel_path);
+    let canonical =
+        fs::canonicalize(&joined).map_err(|err| format!("cannot open '{rel}': {err}"))?;
+    if !canonical.starts_with(root) {
+        return Err(format!("path '{rel}' escapes project root via symlink"));
+    }
+    Ok(canonical)
+}
+
+/// Compute the lower-case 64-character hex SHA-256 digest of `bytes`.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Read a project file strictly inside `root`, verifying its SHA-256 hash and UTF-8 validity
+/// (`[MODEL-SOURCE-FILE]`, `[SAFETY-INPUT]`).
+///
+/// # Errors
+/// Returns a message if the path escapes `root`, cannot be read, mismatches `content_hash`, or is
+/// not UTF-8.
+pub fn read_verified_source(root: &Path, file: &SourceFile) -> Result<(PathBuf, String), String> {
+    let path = safe_join(root, &file.path)?;
+    let bytes = fs::read(&path).map_err(|err| format!("cannot read '{}': {err}", file.path))?;
+    let actual_hash = sha256_hex(&bytes);
+    if actual_hash != file.content_hash {
+        return Err(format!(
+            "content hash mismatch for '{}': expected {}, got {actual_hash}",
+            file.path, file.content_hash
+        ));
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|err| format!("'{}' is not valid UTF-8: {err}", file.path))?;
+    Ok((path, text))
+}
+
+/// Convert a UTF-8 byte offset in `source` to 1-based `(line, column)` character coordinates.
+#[must_use]
+pub fn byte_to_line_col(source: &str, byte_offset: usize) -> (i64, i64) {
+    let prefix = source.get(..byte_offset).unwrap_or("");
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let line_start = prefix.rfind('\n').map_or(0, |i| i + 1);
+    let col = prefix[line_start..].chars().count() + 1;
+    (
+        i64::try_from(line).unwrap_or(i64::MAX),
+        i64::try_from(col).unwrap_or(i64::MAX),
+    )
+}
+
+/// Select the tightest enclosing declaration slice in `source` covering `start..end`.
+#[must_use]
+pub fn enclosing_text<'a>(
+    source: &'a str,
+    ranges: &[(usize, usize)],
+    start: usize,
+    end: usize,
+) -> &'a str {
+    ranges
+        .iter()
+        .filter(|&&(s, e)| s <= start && end <= e)
+        .min_by_key(|&&(s, e)| e.saturating_sub(s))
+        .and_then(|&(s, e)| source.get(s..e))
+        .unwrap_or(source)
+}
+
+/// Deterministic ordering for emitted mutants across files and spans (`[GENERATOR-CONTRACT]`).
+#[must_use]
+pub fn mutant_sort_key(a: &Mutant, b: &Mutant) -> std::cmp::Ordering {
+    (
+        &a.file,
+        a.span.start_byte,
+        a.span.end_byte,
+        &a.operator_id,
+        &a.replacement,
+    )
+        .cmp(&(
+            &b.file,
+            b.span.start_byte,
+            b.span.end_byte,
+            &b.operator_id,
+            &b.replacement,
+        ))
+}
+
+/// Sort active and skipped mutants deterministically into a [`Generation`].
+#[must_use]
+pub fn sort_generation(mut mutants: Vec<Mutant>, mut skipped: Vec<Skipped>) -> Generation {
+    mutants.sort_by(mutant_sort_key);
+    skipped.sort_by(|a, b| mutant_sort_key(&a.mutant, &b.mutant));
+    Generation { mutants, skipped }
+}
+
+/// Build a [`Mutant`] from a verified [`CandidateEdit`], computing its stable id and 1-based span.
+pub fn build_mutant(
+    file_path: &str,
+    generator_name: &str,
+    source: &str,
+    enclosing_ranges: &[(usize, usize)],
+    occ_counts: &mut BTreeMap<OccurrenceKey, usize>,
+    cand: CandidateEdit,
+) -> Mutant {
+    let (start_line, start_column) = byte_to_line_col(source, cand.start);
+    let (end_line, end_column) = byte_to_line_col(source, cand.end);
+    let decl = enclosing_text(source, enclosing_ranges, cand.start, cand.end);
+    let occ_key = (
+        cand.operator_id.clone(),
+        cand.original.clone(),
+        cand.replacement.clone(),
+        collapse_whitespace(decl),
+    );
+    let occurrence = *occ_counts.entry(occ_key).and_modify(|n| *n += 1).or_insert(0);
+    let id = mutant_id(&MutantIdInput {
+        file: file_path,
+        operator_id: &cand.operator_id,
+        original: &cand.original,
+        replacement: &cand.replacement,
+        enclosing_declaration: decl,
+        occurrence,
+    });
+    Mutant {
+        id,
+        file: file_path.to_owned(),
+        span: Span {
+            start_byte: i64::try_from(cand.start).unwrap_or(i64::MAX),
+            end_byte: i64::try_from(cand.end).unwrap_or(i64::MAX),
+            start_line,
+            start_column,
+            end_line,
+            end_column,
+        },
+        original: cand.original,
+        replacement: cand.replacement,
+        operator_id: cand.operator_id,
+        generator: generator_name.to_owned(),
+        description: cand.description,
+        confidence: None,
+    }
+}

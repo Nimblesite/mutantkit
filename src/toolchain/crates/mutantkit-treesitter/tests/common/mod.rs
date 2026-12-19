@@ -2,29 +2,20 @@
 
 #![allow(dead_code)]
 
-use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+pub use mutantkit_model::plugin::sha256_hex;
 use mutantkit_model::{
     GenerateJob, GeneratorReply, GeneratorRequest, SourceFile, decode_json_line, decode_tdbin,
     encode_json_line, encode_tdbin,
 };
 use mutantkit_treesitter::WireProtocol;
-use sha2::{Digest, Sha256};
 
 pub fn pack_dir(lang: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../../../packs/{lang}"))
-}
-
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hex = String::with_capacity(64);
-    for b in Sha256::digest(bytes) {
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
 }
 
 pub fn make_temp_project(label: &str, files: &[(&str, &str)]) -> Option<PathBuf> {

@@ -7,7 +7,9 @@
 /// Types and tdbin codecs generated from `docs/models/mutation.td` (`[MODEL-SOURCE]`).
 pub mod generated;
 pub mod mutant_id;
+pub mod plugin;
 pub mod protocol;
+pub mod suppress;
 
 pub use generated::*;
 pub use mutant_id::{MutantIdInput, collapse_whitespace, mutant_id};

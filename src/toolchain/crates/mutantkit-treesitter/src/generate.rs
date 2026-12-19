@@ -1,21 +1,25 @@
 //! Generic AST walker, splice parser verification, filtering, and deterministic emission
 //! (`[GENERATOR-CONTRACT]`, `[GENERATOR-CAPS]`, `[SAFETY-INPUT]`, `[MODEL-MUTANT-ID]`).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fmt::Write as _;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
-use mutantkit_model::{
-    GenerateJob, Generation, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, MutantIdInput,
-    SkipReason, Skipped, SourceFile, Span, Twin, collapse_whitespace, mutant_id,
+use mutantkit_model::plugin::{
+    CandidateEdit, GeneratorPlugin, OccurrenceKey, build_mutant, read_verified_source,
+    sort_generation,
 };
-use sha2::{Digest, Sha256};
+use mutantkit_model::suppress::{
+    Directive, ensure_all_matched, match_suppression, parse_suppressions,
+};
+use mutantkit_model::{
+    GenerateJob, Generation, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, SkipReason,
+    Skipped, SourceFile, Twin,
+};
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Parser, Query, QueryCursor, Tree};
 
 use crate::pack::{CompiledOperator, CompiledRule, LoadedPack};
-use crate::suppress::{ensure_all_matched, match_suppression, parse_suppressions};
 
 const GENERATOR_NAME: &str = "mutantkit-treesitter";
 const GENERATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -37,14 +41,18 @@ struct FileRanges {
     equiv: Vec<RangeRule>,
 }
 
-struct RawCandidate {
-    start: usize,
-    end: usize,
-    original: String,
-    replacement: String,
-    operator_id: String,
-    category: mutantkit_model::OperatorClass,
-    description: String,
+impl GeneratorPlugin for GeneratorEngine {
+    fn name(&self) -> &str {
+        GENERATOR_NAME
+    }
+
+    fn describe(&self) -> GeneratorInfo {
+        self.describe()
+    }
+
+    fn generate(&self, job: &GenerateJob) -> GeneratorReply {
+        self.generate(job)
+    }
 }
 
 impl GeneratorEngine {
@@ -94,15 +102,15 @@ impl GeneratorEngine {
         for source_file in &job.files {
             self.process_file(&root, source_file, &enabled, &mut mutants, &mut skipped)?;
         }
-        mutants.sort_by(mutant_sort_key);
-        skipped.sort_by(|a, b| mutant_sort_key(&a.mutant, &b.mutant));
-        Ok(Generation { mutants, skipped })
+        Ok(sort_generation(mutants, skipped))
     }
 
     fn pack_for_file(&self, file: &SourceFile) -> Result<&LoadedPack, String> {
         self.packs
             .iter()
-            .find(|p| p.language == file.language || p.suffixes.iter().any(|s| file.path.ends_with(s)))
+            .find(|p| {
+                p.language == file.language || p.suffixes.iter().any(|s| file.path.ends_with(s))
+            })
             .ok_or_else(|| format!("no loaded pack claims '{}' ({})", file.path, file.language))
     }
 
@@ -115,7 +123,7 @@ impl GeneratorEngine {
         skipped: &mut Vec<Skipped>,
     ) -> Result<(), String> {
         let pack = self.pack_for_file(file)?;
-        let source = read_verified_source(root, file)?;
+        let (_, source) = read_verified_source(root, file)?;
         let tree = parse_clean(&pack.grammar, &source)
             .ok_or_else(|| format!("syntax error in '{}'", file.path))?;
         let is_comment = |byte: usize| is_extra_at(&tree, byte);
@@ -126,66 +134,17 @@ impl GeneratorEngine {
             equiv: collect_rule_ranges(&pack.equiv_rules, &tree, &source),
         };
         let candidates = collect_candidates(pack, &tree, &source, enabled);
-        emit_file_mutants(&file.path, &source, &ranges, &mut directives, candidates, mutants, skipped);
+        emit_file_mutants(
+            &file.path,
+            &source,
+            &ranges,
+            &mut directives,
+            candidates,
+            mutants,
+            skipped,
+        );
         ensure_all_matched(&file.path, &directives)
     }
-}
-
-fn mutant_sort_key(a: &Mutant, b: &Mutant) -> std::cmp::Ordering {
-    (
-        &a.file,
-        a.span.start_byte,
-        a.span.end_byte,
-        &a.operator_id,
-        &a.replacement,
-    )
-        .cmp(&(
-            &b.file,
-            b.span.start_byte,
-            b.span.end_byte,
-            &b.operator_id,
-            &b.replacement,
-        ))
-}
-
-pub(crate) fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    let rel_path = Path::new(rel);
-    if rel_path.is_absolute()
-        || rel_path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-    {
-        return Err(format!("path '{rel}' escapes project root"));
-    }
-    let joined = root.join(rel_path);
-    let canonical =
-        fs::canonicalize(&joined).map_err(|err| format!("cannot open '{rel}': {err}"))?;
-    if !canonical.starts_with(root) {
-        return Err(format!("path '{rel}' escapes project root via symlink"));
-    }
-    Ok(canonical)
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for b in digest {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
-}
-
-fn read_verified_source(root: &Path, file: &SourceFile) -> Result<String, String> {
-    let path = safe_join(root, &file.path)?;
-    let bytes = fs::read(&path).map_err(|err| format!("cannot read '{}': {err}", file.path))?;
-    let actual_hash = sha256_hex(&bytes);
-    if actual_hash != file.content_hash {
-        return Err(format!(
-            "content hash mismatch for '{}': expected {}, got {actual_hash}",
-            file.path, file.content_hash
-        ));
-    }
-    String::from_utf8(bytes).map_err(|err| format!("'{}' is not valid UTF-8: {err}", file.path))
 }
 
 fn parse_clean(grammar: &tree_sitter::Language, source: &str) -> Option<Tree> {
@@ -292,7 +251,7 @@ fn collect_candidates(
     tree: &Tree,
     source: &str,
     enabled: &HashSet<&str>,
-) -> Vec<RawCandidate> {
+) -> Vec<CandidateEdit> {
     let mut out = Vec::new();
     let mut seen_edits = HashSet::new();
     for op in &pack.operators {
@@ -333,7 +292,7 @@ fn collect_operator_candidates(
     tree: &Tree,
     source: &str,
     seen_edits: &mut HashSet<(usize, usize, String)>,
-    out: &mut Vec<RawCandidate>,
+    out: &mut Vec<CandidateEdit>,
 ) {
     let capture_names = op.query.capture_names();
     for_each_match(&op.query, tree, source, |caps| {
@@ -356,7 +315,7 @@ fn collect_operator_candidates(
                 if parse_clean(&pack.grammar, &mutated).is_none() {
                     continue;
                 }
-                out.push(RawCandidate {
+                out.push(CandidateEdit {
                     start,
                     end,
                     original: original.to_owned(),
@@ -370,26 +329,6 @@ fn collect_operator_candidates(
     });
 }
 
-fn byte_to_line_col(source: &str, byte_offset: usize) -> (i64, i64) {
-    let prefix = source.get(..byte_offset).unwrap_or("");
-    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-    let line_start = prefix.rfind('\n').map_or(0, |i| i + 1);
-    let col = prefix[line_start..].chars().count() + 1;
-    (
-        i64::try_from(line).unwrap_or(i64::MAX),
-        i64::try_from(col).unwrap_or(i64::MAX),
-    )
-}
-
-fn enclosing_text<'a>(source: &'a str, ranges: &[(usize, usize)], start: usize, end: usize) -> &'a str {
-    ranges
-        .iter()
-        .filter(|&&(s, e)| s <= start && end <= e)
-        .min_by_key(|&&(s, e)| e.saturating_sub(s))
-        .and_then(|&(s, e)| source.get(s..e))
-        .unwrap_or(source)
-}
-
 fn find_covering_rule(rules: &[RangeRule], start: usize, end: usize) -> Option<&str> {
     rules
         .iter()
@@ -401,64 +340,36 @@ fn emit_file_mutants(
     file_path: &str,
     source: &str,
     ranges: &FileRanges,
-    directives: &mut [crate::suppress::Directive],
-    mut candidates: Vec<RawCandidate>,
+    directives: &mut [Directive],
+    mut candidates: Vec<CandidateEdit>,
     mutants: &mut Vec<Mutant>,
     skipped: &mut Vec<Skipped>,
 ) {
-    candidates.sort_by(|a, b| (a.start, a.end, &a.operator_id, &a.replacement).cmp(&(b.start, b.end, &b.operator_id, &b.replacement)));
-    let mut occ_counts: HashMap<(String, String, String, String), usize> = HashMap::new();
+    candidates.sort_by(|a, b| {
+        (a.start, a.end, &a.operator_id, &a.replacement)
+            .cmp(&(b.start, b.end, &b.operator_id, &b.replacement))
+    });
+    let mut occ_counts: BTreeMap<OccurrenceKey, usize> = BTreeMap::new();
     for cand in candidates {
-        let (start_line, start_col) = byte_to_line_col(source, cand.start);
-        let (end_line, end_col) = byte_to_line_col(source, cand.end);
-        let decl = enclosing_text(source, &ranges.enclosing, cand.start, cand.end);
-        let collapsed_decl = collapse_whitespace(decl);
-        let occ_key = (
-            cand.operator_id.clone(),
-            cand.original.clone(),
-            cand.replacement.clone(),
-            collapsed_decl,
+        let (start, end) = (cand.start, cand.end);
+        let category = cand.category.clone();
+        let mutant = build_mutant(
+            file_path,
+            GENERATOR_NAME,
+            source,
+            &ranges.enclosing,
+            &mut occ_counts,
+            cand,
         );
-        let occurrence = *occ_counts.entry(occ_key).and_modify(|n| *n += 1).or_insert(0);
-        let id = mutant_id(&MutantIdInput {
-            file: file_path,
-            operator_id: &cand.operator_id,
-            original: &cand.original,
-            replacement: &cand.replacement,
-            enclosing_declaration: decl,
-            occurrence,
-        });
-        let mutant = Mutant {
-            id,
-            file: file_path.to_owned(),
-            span: Span {
-                start_byte: i64::try_from(cand.start).unwrap_or(i64::MAX),
-                end_byte: i64::try_from(cand.end).unwrap_or(i64::MAX),
-                start_line,
-                start_column: start_col,
-                end_line,
-                end_column: end_col,
-            },
-            original: cand.original,
-            replacement: cand.replacement,
-            operator_id: cand.operator_id.clone(),
-            generator: GENERATOR_NAME.to_owned(),
-            description: cand.description,
-            confidence: None,
-        };
-        let start_line_usize = usize::try_from(start_line).unwrap_or(0);
-        let end_line_usize = usize::try_from(end_line).unwrap_or(0);
-        if let Some(suppression) = match_suppression(
-            directives,
-            start_line_usize,
-            end_line_usize,
-            &cand.operator_id,
-            &cand.category,
-        ) {
+        let start_line = usize::try_from(mutant.span.start_line).unwrap_or(0);
+        let end_line = usize::try_from(mutant.span.end_line).unwrap_or(0);
+        if let Some(suppression) =
+            match_suppression(directives, start_line, end_line, &mutant.operator_id, &category)
+        {
             skipped.push(Skipped { mutant, reason: SkipReason::Suppressed(suppression) });
-        } else if let Some(rule) = find_covering_rule(&ranges.arid, cand.start, cand.end) {
+        } else if let Some(rule) = find_covering_rule(&ranges.arid, start, end) {
             skipped.push(Skipped { mutant, reason: SkipReason::Arid(rule.to_owned()) });
-        } else if find_covering_rule(&ranges.equiv, cand.start, cand.end).is_some() {
+        } else if find_covering_rule(&ranges.equiv, start, end).is_some() {
             skipped.push(Skipped { mutant, reason: SkipReason::Equivalent(Twin { mutant_id: None }) });
         } else {
             mutants.push(mutant);
