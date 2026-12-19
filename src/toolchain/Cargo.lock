@@ -150,7 +150,6 @@ version = "0.3.0"
 dependencies = [
  "mutantkit-model",
  "serde",
- "serde_json",
  "sha2",
  "streaming-iterator",
  "toml",

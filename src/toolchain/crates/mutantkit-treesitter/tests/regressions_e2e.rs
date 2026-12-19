@@ -373,6 +373,8 @@ fn safety_refuses_symlink_escapes_and_invalid_utf8() {
     assert!(fs::create_dir_all(root.join("dir.py")).is_ok());
     assert_refused_file(&root, "dir.py", b"", "cannot read");
     assert_refused_file(&root, "missing.py", b"", "cannot open");
+    assert!(fs::create_dir_all(root.join("dir-manifest/operators.toml")).is_ok());
+    assert!(mutantkit_treesitter::load_pack(&root.join("dir-manifest")).is_err());
 
     #[cfg(unix)]
     {
@@ -382,6 +384,11 @@ fn safety_refuses_symlink_escapes_and_invalid_utf8() {
         };
         assert!(std::os::unix::fs::symlink(outside.join("secret.py"), root.join("link.py")).is_ok());
         assert_refused_file(&root, "link.py", b"x = 1 + 2\n", "symlink");
+
+        assert!(fs::create_dir_all(root.join("link-manifest")).is_ok());
+        assert!(std::os::unix::fs::symlink(outside.join("q.scm"), root.join("link-manifest/operators.toml")).is_ok());
+        let manifest_err = mutantkit_treesitter::load_pack(&root.join("link-manifest")).err().map_or_else(String::new, |e| e.to_string());
+        assert!(manifest_err.contains("symlink"), "expected manifest symlink refusal, got: {manifest_err}");
 
         let Some(pack) = make_temp_project("safety-pack", &[("operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='link.scm'\n")]) else {
             assert_eq!(0, 1, "temp pack failed");

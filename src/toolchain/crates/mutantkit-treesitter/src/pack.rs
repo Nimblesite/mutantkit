@@ -178,7 +178,7 @@ fn compile_operator(
 pub fn load_pack(dir: &Path) -> Result<LoadedPack, PackError> {
     let pack_root = fs::canonicalize(dir)
         .map_err(|err| PackError(format!("cannot open pack dir {}: {err}", dir.display())))?;
-    let manifest_path = pack_root.join("operators.toml");
+    let manifest_path = safe_join(&pack_root, "operators.toml").map_err(PackError)?;
     let raw_text = fs::read_to_string(&manifest_path)
         .map_err(|err| PackError(format!("cannot read {}: {err}", manifest_path.display())))?;
     let raw: RawPackFile = toml::from_str(&raw_text)
