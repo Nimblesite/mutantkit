@@ -46,7 +46,7 @@ jobs:
             ~/.cargo/git
             src/toolchain/target
             .cache/osprey
-          key: &cache-key build-${{ runner.os }}-${{ hashFiles('src/toolchain/Cargo.lock', 'scripts/osprey-version') }}
+          key: &cache-key build-${{ runner.os }}-${{ hashFiles('src/toolchain/Cargo.lock', 'scripts/pins') }}
           restore-keys: &cache-restore build-${{ runner.os }}-
       - run: make _build
 

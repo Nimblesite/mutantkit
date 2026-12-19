@@ -12,7 +12,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
   - [x] A child process dies when its Osprey parent is killed with `SIGKILL` ([SAFETY-CLEANUP]): it does not, [osprey#770](https://github.com/Nimblesite/osprey/issues/770)
 - [x] Ask typeDiagram for an Osprey tdbin codec, or confirm one exists; until then program plugins use `--protocol json` ([PROTOCOL-FRAMING]): types exist in typediagram-core but not the CLI, no codec, [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
 - [x] Ask Osprey for per-test coverage from `osprey test` ([RUNNER-CAP-PERTEST]); `osprey-test` works without it, slower: [osprey#772](https://github.com/Nimblesite/osprey/issues/772)
-- [x] Pick the registry scope and package names, and pin the compiler in `scripts/osprey-version` with its SHA-256 ([DEPEND-OSPREY-PIN]): `@mutantkit`, 0.46.3
+- [x] Pick the registry scope and package names, and pin the compiler in `scripts/pins` with its SHA-256 ([DEPEND-OSPREY-PIN]): `@mutantkit`, 0.46.3
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 

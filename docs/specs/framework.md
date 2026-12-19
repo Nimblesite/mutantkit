@@ -466,6 +466,6 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 
 ### Pin and packages [DEPEND-OSPREY-PIN]
 
-The compiler is pinned in one place, [scripts/osprey-version](../../scripts/osprey-version): one released version and the SHA-256 of each platform's archive on its GitHub release. Everything that installs Osprey reads it and refuses an archive whose digest differs; a bump changes that file and nothing else.
+The compiler is pinned in one place, [scripts/pins](../../scripts/pins), with every other pinned tool: one released version and the SHA-256 of each platform's archive on its GitHub release. Everything that installs Osprey reads it and refuses an archive whose digest differs; a bump changes that file and nothing else.
 
 MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]) and `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command). A plugin written by someone else is its own package in its own organization.

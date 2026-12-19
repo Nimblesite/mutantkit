@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# [DEPEND-OSPREY-PIN] Install and cache the released Osprey compiler named by scripts/osprey-version,
+# [DEPEND-OSPREY-PIN] Install and cache the released Osprey compiler named by scripts/pins,
 # checking the downloaded archive against its pinned SHA-256 before unpacking. Prints the binary path.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck disable=SC1091
-. "$here/scripts/osprey-version"
+. "$here/scripts/pins"
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64)

@@ -3,6 +3,8 @@
 # laptop and CI agree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck disable=SC1091
+. scripts/pins
 
 tool() { uvx --quiet --from "$1" "${@:2}"; }
 tracked() { git ls-files -co --exclude-standard -- "$@"; }
@@ -54,7 +56,7 @@ stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r
 [ -z "$stray" ] || { echo ".vscode/settings.json colours not in docs/design/mutantkit.css: $stray"; exit 1; }
 
 echo "==> The model is valid typeDiagram, frames as tdbin, and its generated code is current [MODEL-SOURCE]"
-npx --yes typediagram@0.14.0 verify docs/models/mutation.td
+npx --yes "typediagram@$TYPEDIAGRAM_VERSION" verify docs/models/mutation.td
 scripts/models.sh --check
 
 echo "==> A pinned download is refused unless its SHA-256 matches"
@@ -65,21 +67,23 @@ pkg_sha=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1]
 scripts/fetch-pinned.sh "file://$cases/pkg.tar.gz" "$pkg_sha" "$cases/good" && [ "$(cat "$cases/good/tool")" = tool ] || { echo "fetch-pinned refused its pinned archive"; exit 1; }
 
 echo "==> Duplication under the .deslop.toml ceiling (https://deslop.live/docs/for-ai/)"
-deslop_version=0.53.2
 case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64) deslop_platform=macos-arm64 deslop_sha=ea87179ba01db5b5ef0f042b26458e2e00f86d4dc28143251f07d6356f417f9a ;;
-  Linux-x86_64) deslop_platform=linux-x64 deslop_sha=025a902f51ca71a778731693bd01e84f139bcf1fba69812a7e746acd44bab9d1 ;;
+  Darwin-arm64) deslop_platform=macos-arm64 deslop_sha=$DESLOP_SHA256_MACOS_ARM64 ;;
+  Linux-x86_64) deslop_platform=linux-x64 deslop_sha=$DESLOP_SHA256_LINUX_X64 ;;
   *) echo "no deslop pinned for $(uname -s)-$(uname -m)"; exit 1 ;;
 esac
-deslop_dir="${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/deslop-$deslop_version-$deslop_platform"
-scripts/fetch-pinned.sh "https://github.com/Nimblesite/Deslop/releases/download/v$deslop_version/deslop-$deslop_version-$deslop_platform.tar.gz" "$deslop_sha" "$deslop_dir"
-"$deslop_dir/deslop-$deslop_version-$deslop_platform/deslop" . --nohtml --nojson --output "$cases/deslop" > /dev/null 2>&1 || { cat "$cases/deslop.txt"; exit 1; }
+deslop_dir="${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/deslop-$DESLOP_VERSION-$deslop_platform"
+scripts/fetch-pinned.sh "https://github.com/Nimblesite/Deslop/releases/download/v$DESLOP_VERSION/deslop-$DESLOP_VERSION-$deslop_platform.tar.gz" "$deslop_sha" "$deslop_dir"
+"$deslop_dir/deslop-$DESLOP_VERSION-$deslop_platform/deslop" . --nohtml --nojson --output "$cases/deslop" > /dev/null 2>&1 || { cat "$cases/deslop.txt"; exit 1; }
 head -2 "$cases/deslop.txt"
 
+echo "==> Pins that cannot source scripts/pins match it"
+grep -q "tag = \"v$TYPEDIAGRAM_VERSION\"" src/toolchain/crates/mutantkit-model/Cargo.toml || { echo "Cargo.toml's tdbin tag is not v$TYPEDIAGRAM_VERSION (scripts/pins)"; exit 1; }
+
 echo "==> Shell, Python, workflows"
-tool shellcheck-py==0.12.0.1 shellcheck scripts/*.sh
-tool ruff==0.17.8 ruff check scripts/*.py
-tool ruff==0.17.8 ruff format --check scripts/*.py
-tool actionlint-py==1.7.12.25 actionlint
+tool "shellcheck-py==$SHELLCHECK_PY_VERSION" shellcheck scripts/*.sh
+tool "ruff==$RUFF_VERSION" ruff check scripts/*.py
+tool "ruff==$RUFF_VERSION" ruff format --check scripts/*.py
+tool "actionlint-py==$ACTIONLINT_PY_VERSION" actionlint
 unpinned=$(grep -rnE 'uses: [^./]' .github | grep -vE '@[0-9a-f]{40} # ' || true)
 [ -z "$unpinned" ] || { echo "pin each action to a commit SHA with its version in a comment:"; echo "$unpinned"; exit 1; }
