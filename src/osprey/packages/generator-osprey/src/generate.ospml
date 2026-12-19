@@ -65,7 +65,7 @@ collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, a
                             collectCandidatesAcc(relPath, source, lineStarts, useChars, tail, enabled, listConcat acc added)
 
 compareCandidate(a, b) =
-    orCmp(compareInt(a.editStart, b.editStart), \() => orCmp(compareInt(a.editEnd, b.editEnd), \() => orCmp(compareStr(a.editOpId, b.editOpId), \() => compareStr(a.editRepl, b.editRepl))))
+    firstNonZero [\() => compareInt(a.editStart, b.editStart), \() => compareInt(a.editEnd, b.editEnd), \() => compareStr(a.editOpId, b.editOpId), \() => compareStr(a.editRepl, b.editRepl)]
 
 findCoveringRange(ranges, start, endPos) =
     match ranges
@@ -108,7 +108,7 @@ emitCandidates(filePath, source, lineStarts, enclosing, directives, candidates, 
     foldList sorted init (\(st, cand) => emitOneCandidate(filePath, source, lineStarts, enclosing, st, cand))
 
 compareMutant(a, b) =
-    orCmp(compareStr(a.file, b.file), \() => orCmp(compareInt(a.span.startByte, b.span.startByte), \() => orCmp(compareInt(a.span.endByte, b.span.endByte), \() => orCmp(compareStr(a.operatorId, b.operatorId), \() => compareStr(a.replacement, b.replacement)))))
+    firstNonZero [\() => compareStr(a.file, b.file), \() => compareInt(a.span.startByte, b.span.startByte), \() => compareInt(a.span.endByte, b.span.endByte), \() => compareStr(a.operatorId, b.operatorId), \() => compareStr(a.replacement, b.replacement)]
 
 compareSkipped(a, b) = compareMutant(a.mutant, b.mutant)
 

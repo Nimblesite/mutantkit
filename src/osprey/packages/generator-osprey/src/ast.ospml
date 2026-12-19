@@ -68,7 +68,7 @@ walkStack(stack, relPath, acc) =
                 _ => walkStack(tail, relPath, acc)
 
 compareBinarySite(a, b) =
-    orCmp(compareInt(a.line, b.line), \() => orCmp(compareInt(a.column, b.column), \() => compareStr(a.op, b.op)))
+    firstNonZero [\() => compareInt(a.line, b.line), \() => compareInt(a.column, b.column), \() => compareStr(a.op, b.op)]
 
 sameBinarySite(a, b) = a.line == b.line && a.column == b.column && a.op == b.op
 

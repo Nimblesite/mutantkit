@@ -48,35 +48,35 @@ checkRefusedEntry(comp, dir, rel, src, needle) =
     expectRefusedContaining(generateOne(comp, dir, fileEntryText(rel, src, "osprey")), needle)
 
 testRootFor tag =
-    here = join(split(canonicalPath "." ?: "", "/") ?: [], "-")
-    "${tempDir ()}/mk-gen-osprey-${tag}${here}"
+    slug = substring(sha256Hex (canonicalPath "." ?: "."), 0, 12) ?: "root"
+    "${tempDir ()}/mk-gen-${tag}-${slug}"
 
 freshDir tag =
     dir = testRootFor tag
     _ = dropResult (removeTree dir)
-    expect (isErr (makeDir dir)) false
+    expectOk (makeDir dir)
     dir
 
-isErr res =
+expectOk res =
     match res
-        Success _ => false
-        Error _ => true
+        Success _ => expect true true
+        Error msg => expect msg "Success"
 
-writeEntry(dir, rel, text) =
-    expect (isErr (writeFile("${dir}/${rel}", text))) false
+expectFail res =
+    match res
+        Success _ => expect "Success" "Error"
+        Error _ => expect true true
 
-writeRawBytes(dir, rel, bytes) =
-    expect (isErr (writeFileBytes("${dir}/${rel}", bytes))) false
+writeEntry(dir, rel, text) = expectOk (writeFile("${dir}/${rel}", text))
+
+writeRawBytes(dir, rel, bytes) = expectOk (writeFileBytes("${dir}/${rel}", bytes))
 
 fileEntryText(rel, text, lang) =
     SourceFile(path = rel, contentHash = sha256Hex text, language = lang)
 
-fileEntryBytes(rel, bytes, lang) =
-    SourceFile(path = rel, contentHash = sha256Bytes bytes, language = lang)
-
 makeExecutable(dir, name, body) =
     path = "${dir}/${name}"
-    expect (isErr (writeFile(path, "#!/bin/sh\n${body}\n"))) false
+    writeEntry(dir, name, "#!/bin/sh\n${body}\n")
     expect (runExitCode("chmod", ["+x", path])) 0
     path
 
@@ -135,16 +135,17 @@ spliceMutant(src, m) =
 checkOneMutantParse(compiler, flavor, probePath, src, m) =
     spliced = spliceMutant(src, m)
     expect (byteLength m.id) 16
-    expect (isErr (writeFile(probePath, spliced))) false
+    expectOk (writeFile(probePath, spliced))
     expect (runExitCode(compiler, [probePath, "--ast-json", "--flavor", flavor])) 0
+
+assertUniqueStrings items =
+    expect (listLength (dedupStrs (listSort items))) (listLength items)
 
 checkSpansAndParse(compiler, flavor, src, mutants, ext) =
     dir = freshDir "parse-${ext}"
     probe = "${dir}/probe.${ext}"
-    ids = mapList mutants (\m => m.id)
-    expect (listLength (dedupStrs (listSort ids))) (listLength ids)
-    edits = mapList mutants (\m => "${m.span.startByte}:${m.span.endByte}:${m.replacement}")
-    expect (listLength (dedupStrs (listSort edits))) (listLength edits)
+    assertUniqueStrings (mapList mutants (\m => m.id))
+    assertUniqueStrings (mapList mutants (\m => "${m.span.startByte}:${m.span.endByte}:${m.replacement}"))
     forEachList mutants (\m => checkOneMutantParse(compiler, flavor, probe, src, m))
     dropResult (removeTree dir)
 

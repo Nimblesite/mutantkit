@@ -21,22 +21,18 @@ canonicalPath path =
         true => Success(value = stripLineBreak cap.outText)
         false => Error(message = trim cap.errText)
 
+rootErr(root, res) =
+    mapErr(res, \err => "invalid project root '${root}': ${err}")
+
 canonicalRoot root =
-    match canonicalPath root
-        Error err => Error(message = "invalid project root '${root}': ${err}")
-        Success canon =>
-            match listDir canon
-                Error err => Error(message = "invalid project root '${root}': ${err}")
-                Success _ => Success(value = canon)
-
-hasDrivePrefix path =
-    byteLength path >= 2 && (byteAt path 1 ?: 0) == 58
-
-hasParentSegment path =
-    foldList (split(path, "/") ?: []) false (\(bad, seg) => bad || seg == "..")
+    use canon <- andThen (rootErr(root, canonicalPath root))
+    use _ <- andThen (rootErr(root, listDir canon))
+    Success(value = canon)
 
 isSafeRelative rel =
-    rel != "" && !startsWith(rel, "/") && !contains(rel, "\\") && !hasDrivePrefix rel && !hasParentSegment rel
+    drive = byteLength rel >= 2 && (byteAt rel 1 ?: 0) == 58
+    climbs = foldList (split(rel, "/") ?: []) false (\(bad, seg) => bad || seg == "..")
+    rel != "" && !startsWith(rel, "/") && !contains(rel, "\\") && !drive && !climbs
 
 safeJoin(canonRoot, rel) =
     match isSafeRelative rel
@@ -55,9 +51,12 @@ verifyJoinedTarget(canonRoot, rel, joined) =
         true => Success(value = canon)
         false => Error(message = "path '${rel}' escapes project root via symlink")
 
+readErr(relPath, res) =
+    mapErr(res, \err => "cannot read '${relPath}': ${err}")
+
 readVerifiedSource(absPath, file) =
-    use size <- andThen (mapErr(fileSize absPath, \err => "cannot read '${file.path}': ${err}"))
-    use bytes <- andThen (mapErr(readFileBytes(absPath, 0, size), \err => "cannot read '${file.path}': ${err}"))
+    use size <- andThen (readErr(file.path, fileSize absPath))
+    use bytes <- andThen (readErr(file.path, readFileBytes(absPath, 0, size)))
     actualHash = sha256Bytes bytes
     match actualHash == file.contentHash
         false => Error(message = "content hash mismatch for '${file.path}': expected ${file.contentHash}, got ${actualHash}")
@@ -65,5 +64,5 @@ readVerifiedSource(absPath, file) =
             match checkUtf8Bytes bytes == 0
                 false => Error(message = "'${file.path}' is not valid UTF-8")
                 true =>
-                    use text <- andThen (mapErr(readFile absPath, \err => "cannot read '${file.path}': ${err}"))
+                    use text <- andThen (readErr(file.path, readFile absPath))
                     Success(value = VerifiedSource(absPath = absPath, source = text))

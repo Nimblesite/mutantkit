@@ -102,19 +102,18 @@ directiveAt(line, lineStart, ranges, lineNo) =
 sourceLineAt(sourceLines, idx) =
     listGet sourceLines idx ?: SourceLine(text = "", lineStart = 0)
 
+isNonCodeLine(sl, ranges) =
+    trimmed = trimStart sl.text
+    indent = wrapSub (byteLength sl.text) (byteLength trimmed)
+    trimmed == "" || startsWith(trimmed, "//") || inAnyRange(ranges, wrapAdd sl.lineStart indent)
+
 nextCodeLineAt(sourceLines, idx, total, fallback, ranges) =
     match idx >= total
         true => fallback
         false =>
-            sl = sourceLineAt(sourceLines, idx)
-            trimmed = trimStart sl.text
-            match trimmed == "" || startsWith(trimmed, "//")
+            match isNonCodeLine(sourceLineAt(sourceLines, idx), ranges)
                 true => nextCodeLineAt(sourceLines, wrapAdd idx 1, total, fallback, ranges)
-                false =>
-                    indent = wrapSub (byteLength sl.text) (byteLength trimmed)
-                    match inAnyRange(ranges, wrapAdd sl.lineStart indent)
-                        true => nextCodeLineAt(sourceLines, wrapAdd idx 1, total, fallback, ranges)
-                        false => wrapAdd idx 1
+                false => wrapAdd idx 1
 
 resolveTargetLine(sourceLines, idx, pos, ranges) =
     sl = sourceLineAt(sourceLines, idx)

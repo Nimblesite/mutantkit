@@ -19,59 +19,47 @@ compareStr(a, b) =
                 true => 1
                 false => 0
 
-orCmp(c, next) =
-    match c != 0
-        true => c
-        false => next ()
+firstNonZero steps =
+    match steps
+        [] => 0
+        [step, ...rest] =>
+            c = step ()
+            match c != 0
+                true => c
+                false => firstNonZero rest
 
 isUtf8Cont b = b >= 128 && b <= 191
 
-readCont(bytes, idx, n) =
-    match idx < n
+decodeUtf8Tail(bytes, idx, n, rem, cp, minCp, maxCp, width) =
+    match rem == 0
         true =>
-            b = listGet bytes idx ?: 0
-            match isUtf8Cont b
-                true => wrapSub b 128
+            ok = cp >= minCp && cp <= maxCp && (cp < 55296 || cp > 57343)
+            match ok
+                true => width
                 false => -1
-        false => -1
+        false =>
+            b = listGet bytes idx ?: 0
+            match idx < n && isUtf8Cont b
+                false => -1
+                true => decodeUtf8Tail(bytes, wrapAdd idx 1, n, wrapSub rem 1, wrapAdd (wrapMul cp 64) (wrapSub b 128), minCp, maxCp, width)
 
 utf8SeqStep(bytes, i, n, b0) =
+    nextI = wrapAdd i 1
     match b0 < 128
         true =>
             match b0 == 0
                 true => -2
                 false => 1
-        false => utf8MultiStep(bytes, i, n, b0)
-
-utf8MultiStep(bytes, i, n, b0) =
-    c1 = readCont(bytes, wrapAdd i 1, n)
-    match b0 >= 192 && b0 <= 223 && c1 >= 0
-        true =>
-            cp = wrapAdd (wrapMul (wrapSub b0 192) 64) c1
-            match cp >= 128
-                true => 2
-                false => -1
-        false => utf8WideStep(bytes, i, n, b0, c1)
-
-utf8WideStep(bytes, i, n, b0, c1) =
-    c2 = readCont(bytes, wrapAdd i 2, n)
-    match b0 >= 224 && b0 <= 239 && c1 >= 0 && c2 >= 0
-        true =>
-            cp = wrapAdd (wrapAdd (wrapMul (wrapSub b0 224) 4096) (wrapMul c1 64)) c2
-            match cp >= 2048 && (cp < 55296 || cp > 57343)
-                true => 3
-                false => -1
-        false => utf8FourStep(bytes, i, n, b0, c1, c2)
-
-utf8FourStep(bytes, i, n, b0, c1, c2) =
-    c3 = readCont(bytes, wrapAdd i 3, n)
-    match b0 >= 240 && b0 <= 247 && c1 >= 0 && c2 >= 0 && c3 >= 0
-        true =>
-            cp = wrapAdd (wrapAdd (wrapMul (wrapSub b0 240) 262144) (wrapMul c1 4096)) (wrapAdd (wrapMul c2 64) c3)
-            match cp >= 65536 && cp <= 1114111
-                true => 4
-                false => -1
-        false => -1
+        false =>
+            match b0 >= 192 && b0 <= 223
+                true => decodeUtf8Tail(bytes, nextI, n, 1, wrapSub b0 192, 128, 2047, 2)
+                false =>
+                    match b0 >= 224 && b0 <= 239
+                        true => decodeUtf8Tail(bytes, nextI, n, 2, wrapSub b0 224, 2048, 65535, 3)
+                        false =>
+                            match b0 >= 240 && b0 <= 247
+                                true => decodeUtf8Tail(bytes, nextI, n, 3, wrapSub b0 240, 65536, 1114111, 4)
+                                false => -1
 
 validateUtf8At(bytes, i, n) =
     match i >= n
@@ -85,15 +73,15 @@ validateUtf8At(bytes, i, n) =
 checkUtf8Bytes bytes = validateUtf8At(bytes, 0, listLength bytes)
 
 utf8LeadWidth b =
-    match b < 128
-        true => 1
+    match b >= 240
+        true => 4
         false =>
-            match b < 224
-                true => 2
+            match b >= 224
+                true => 3
                 false =>
-                    match b < 240
-                        true => 3
-                        false => 4
+                    match b >= 192
+                        true => 2
+                        false => 1
 
 lineStartsFrom(source, pos, n, acc) =
     match pos >= n
@@ -119,17 +107,13 @@ advanceChars(source, pos, lineEnd, remaining) =
         false =>
             match remaining == 0
                 true => Some(value = pos)
-                false =>
-                    step = utf8LeadWidth (byteAt source pos ?: 0)
-                    advanceChars(source, wrapAdd pos step, lineEnd, wrapSub remaining 1)
+                false => advanceChars(source, wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0)), lineEnd, wrapSub remaining 1)
 
 positionToByte(source, lineStarts, line, column, useChars) =
-    totalLines = listLength lineStarts
-    match line < 1 || line > totalLines || column < 0
+    match line < 1 || line > listLength lineStarts || column < 0
         true => None
         false =>
-            idx = wrapSub line 1
-            lineStart = listGet lineStarts idx ?: 0
+            lineStart = listGet lineStarts (wrapSub line 1) ?: 0
             lineEnd = listGet lineStarts line ?: byteLength source
             resolveColumn(source, lineStart, lineEnd, column, useChars)
 
@@ -137,9 +121,8 @@ resolveColumn(source, lineStart, lineEnd, column, useChars) =
     match useChars
         true => advanceChars(source, lineStart, lineEnd, column)
         false =>
-            lineLen = wrapSub lineEnd lineStart
             absPos = wrapAdd lineStart column
-            match column <= lineLen && isCharBoundary(source, absPos)
+            match column <= wrapSub lineEnd lineStart && isCharBoundary(source, absPos)
                 true => Some(value = absPos)
                 false => None
 
@@ -155,9 +138,7 @@ findLineIndex(lineStarts, offset, lo, hi) =
 countCharsRange(source, pos, endPos, acc) =
     match pos >= endPos
         true => acc
-        false =>
-            step = utf8LeadWidth (byteAt source pos ?: 0)
-            countCharsRange(source, wrapAdd pos step, endPos, wrapAdd acc 1)
+        false => countCharsRange(source, wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0)), endPos, wrapAdd acc 1)
 
 byteToLineCol(source, lineStarts, byteOffset) =
     idx = findLineIndex(lineStarts, byteOffset, 0, wrapSub (listLength lineStarts) 1)

@@ -118,25 +118,24 @@ testNonAsciiOperators () =
     files = [fileEntryText("default.osp", defSrc, "osprey"), fileEntryText("default_as_ml_ext.ospml", defSrc, "osprey"), fileEntryText("ml.ospml", mlSrc, "osprey-ml"), fileEntryText("drop.ospml", dropSrc, "osprey-ml")]
     replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
     gen = unwrapGen (replyAt(replies, 0))
-    checkUtf8Variant(compiler, gen, "default.osp", "default", "osp", defSrc)
-    checkUtf8Variant(compiler, gen, "default_as_ml_ext.ospml", "default", "osp", defSrc)
-    checkUtf8Variant(compiler, gen, "ml.ospml", "ml", "ospml", mlSrc)
+    variants = [
+    FileSpec(fileName = "default.osp|default|osp", body = defSrc),
+    FileSpec(fileName = "default_as_ml_ext.ospml|default|osp", body = defSrc),
+    FileSpec(fileName = "ml.ospml|ml|ospml", body = mlSrc)
+    ]
+    forEachList variants (\v => checkUtf8Spec(compiler, gen, v))
     verifyDropUtf8 gen
     dropResult (removeTree dir)
 
-badCliCases () = [
-[],
-["--compiler"],
-["--compiler", "x", "--flavor"],
-["--compiler", "x", "--flavor", "cobol"],
-["--compiler", "x", "--flavor", "python"],
-["--compiler", "x", "--flavor", "typescript"],
-["--compiler", "x", "--flavor", "dart"],
-["--compiler", "x", "--protocol"],
-["--compiler", "x", "--protocol", "tdbin"],
-["--compiler", "x", "--protocol", "xml"],
-["--unknown"]
-]
+checkUtf8Spec(compiler, gen, spec) =
+    parts = split(spec.fileName, "|") ?: []
+    checkUtf8Variant(compiler, gen, listGet parts 0 ?: "", listGet parts 1 ?: "", listGet parts 2 ?: "", spec.body)
+
+badCliCases () =
+    badFlavors = mapList ["cobol", "python", "typescript", "dart"] (\f => ["--compiler", "x", "--flavor", f])
+    badProtos = mapList ["tdbin", "xml"] (\p => ["--compiler", "x", "--protocol", p])
+    fixed = [[], ["--compiler"], ["--compiler", "x", "--flavor"], ["--compiler", "x", "--protocol"], ["--unknown"]]
+    listConcat (listConcat fixed badFlavors) badProtos
 
 verifyBinaryProtocol(bin, compiler, dir) =
     src = "f x = x + 1\n"
@@ -155,9 +154,9 @@ testCompiledCliBinary () =
     dir = freshDir "cli-bin"
     bin = "${dir}/mutantkit-ospreyast"
     expect (runExitCode(compiler, ["build", cliPackageDir (), "--warnings-as-errors", "-o", bin])) 0
-    forEachList (badCliCases ()) (\argv => expect (isErr (parseCliArgs argv)) true)
-    expect (isErr (parseCliArgs ["--compiler", compiler, "--flavor", "ml", "--protocol", "json"])) false
-    expect (isErr (parseCliArgs ["--compiler", compiler, "--flavor", "default"])) false
+    forEachList (badCliCases ()) (\argv => expectFail (parseCliArgs argv))
+    expectOk (parseCliArgs ["--compiler", compiler, "--flavor", "ml", "--protocol", "json"])
+    expectOk (parseCliArgs ["--compiler", compiler, "--flavor", "default"])
     forEachList (badCliCases ()) (\argv => expect (runExitCode(bin, argv) != 0) true)
     verifyBinaryProtocol(bin, compiler, dir)
     batchOut = serveBatch(GeneratorConfig(compiler = compiler, flavor = None), ["", "   ", "not-json", "\"DescribeGenerator\""])

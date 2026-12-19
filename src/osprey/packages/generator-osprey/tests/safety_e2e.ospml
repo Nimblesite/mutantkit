@@ -45,25 +45,32 @@ checkBadSuppressions(compiler, dir) =
     checkRefusedEntry(compiler, dir, "empty_target.osp", emptyTarget, "requires both target")
     checkRefusedEntry(compiler, dir, "trailing_sup.osp", trailingSup, "unused suppression")
 
+type ValidSupCase =
+    supFile : string
+    supBody : string
+    wantM : int
+    wantS : int
+
 checkValidSuppressions(compiler, dir) =
-    inlineSup = "fn f(a: int) -> int = a + 1 // mutantkit: ignore all -- inline\n"
-    skipBlankSup = "// mutantkit: ignore arithmetic -- skips blank and comment\n\n// comment line\nfn f(a: int) -> int = a + 1\n"
-    nearPrefix = "// mutantkit: ignored stuff\nfn f(a: int) -> int = a + 1\n"
-    crlfSrc = "fn f(a: int) -> int = a + 1\r\n"
-    noNlSrc = "fn f(a: int) -> int = a + 1"
-    writeSpecs(dir, [FileSpec(fileName = "inline_sup.osp", body = inlineSup), FileSpec(fileName = "skip_blank.osp", body = skipBlankSup), FileSpec(fileName = "near_prefix.osp", body = nearPrefix), FileSpec(fileName = "crlf.osp", body = crlfSrc), FileSpec(fileName = "no_nl.osp", body = noNlSrc)])
-    checkGenCounts(compiler, dir, "inline_sup.osp", inlineSup, "osprey", 0, 1)
-    checkGenCounts(compiler, dir, "skip_blank.osp", skipBlankSup, "osprey", 0, 1)
-    checkGenCounts(compiler, dir, "near_prefix.osp", nearPrefix, "osprey", 1, 0)
-    checkGenCounts(compiler, dir, "crlf.osp", crlfSrc, "osprey", 1, 0)
-    checkGenCounts(compiler, dir, "no_nl.osp", noNlSrc, "osprey", 1, 0)
+    cases = [
+    ValidSupCase(supFile = "inline_sup.osp", supBody = "fn f(a: int) -> int = a + 1 // mutantkit: ignore all -- inline\n", wantM = 0, wantS = 1),
+    ValidSupCase(supFile = "skip_blank.osp", supBody = "// mutantkit: ignore arithmetic -- skips blank and comment\n\n// comment line\nfn f(a: int) -> int = a + 1\n", wantM = 0, wantS = 1),
+    ValidSupCase(supFile = "near_prefix.osp", supBody = "// mutantkit: ignored stuff\nfn f(a: int) -> int = a + 1\n", wantM = 1, wantS = 0),
+    ValidSupCase(supFile = "crlf.osp", supBody = "fn f(a: int) -> int = a + 1\r\n", wantM = 1, wantS = 0),
+    ValidSupCase(supFile = "no_nl.osp", supBody = "fn f(a: int) -> int = a + 1", wantM = 1, wantS = 0)
+    ]
+    forEachList cases (\c => runValidSupCase(compiler, dir, c))
+
+runValidSupCase(compiler, dir, c) =
+    writeEntry(dir, c.supFile, c.supBody)
+    checkGenCounts(compiler, dir, c.supFile, c.supBody, "osprey", c.wantM, c.wantS)
 
 checkSymlinkAndDuplicates(compiler, dir, okOsp) =
     outside = freshDir "outside"
     writeEntry(outside, "secret.osp", okOsp)
     expect (runExitCode("ln", ["-s", "${outside}/secret.osp", "${dir}/link.osp"])) 0
     expect (runExitCode("ln", ["-s", outside, "${dir}/dirlink"])) 0
-    expect (isErr (makeDir "${dir}/subdir")) false
+    expectOk (makeDir "${dir}/subdir")
     checkRefusedEntry(compiler, dir, "link.osp", okOsp, "symlink")
     checkRefusedEntry(compiler, dir, "dirlink/secret.osp", okOsp, "symlink")
     checkRefusedEntry(compiler, dir, "subdir", okOsp, "not a readable regular file")
@@ -75,24 +82,25 @@ checkSymlinkAndDuplicates(compiler, dir, okOsp) =
     expectRefusedContaining(replyAt(dupAlias, 0), "duplicate file target")
     dropResult (removeTree outside)
 
-refusalCases(compiler, dir, okHash, badUtf8, badUtf8Trunc, brokenOsp, unusedSup) = [
-rc(compiler, "/nonexistent-mk-ospast-root/deep/sub", "ok.osp", "osprey", okHash, "invalid project root"),
-rc(compiler, "${dir}/ok.osp", "ok.osp", "osprey", okHash, "invalid project root"),
-rc(compiler, dir, "../escape.osp", "osprey", okHash, "escapes"),
-rc(compiler, dir, "/etc/hosts", "osprey", okHash, "escapes"),
-rc(compiler, dir, "C:foo.osp", "osprey", okHash, "escapes"),
-rc(compiler, dir, "a\\b.osp", "osprey", okHash, "escapes"),
-rc(compiler, dir, "ok.osp", "osprey", "0000000000000000000000000000000000000000000000000000000000000000", "hash mismatch"),
-rc(compiler, dir, "missing.osp", "osprey", okHash, "cannot open"),
-rc(compiler, dir, "bad_utf8.osp", "osprey", sha256Bytes badUtf8, "UTF-8"),
-rc(compiler, dir, "bad_trunc.ospml", "osprey-ml", sha256Bytes badUtf8Trunc, "UTF-8"),
-rc(compiler, dir, "broken.osp", "osprey", sha256Hex brokenOsp, "syntax error"),
-rc(compiler, dir, "unused.osp", "osprey", sha256Hex unusedSup, "unused suppression"),
-rc(compiler, dir, "sample.py", "python", sha256Hex (pyFixture ()), "unsupported language"),
-rc(compiler, dir, "sample.ts", "typescript", sha256Hex (tsFixture ()), "unsupported language"),
-rc(compiler, dir, "sample.dart", "dart", sha256Hex (dartFixture ()), "unsupported language"),
-rc("/nonexistent-osprey-bin-xyz", dir, "ok.osp", "osprey", okHash, "failed to run compiler")
-]
+refusalCases(compiler, dir, okHash, badUtf8, badUtf8Trunc, brokenOsp, unusedSup) =
+    escapes = mapList ["../escape.osp", "/etc/hosts", "C:foo.osp", "a\\b.osp"] (\p => rc(compiler, dir, p, "osprey", okHash, "escapes"))
+    badLangs = [
+    rc(compiler, dir, "sample.py", "python", sha256Hex (pyFixture ()), "unsupported language"),
+    rc(compiler, dir, "sample.ts", "typescript", sha256Hex (tsFixture ()), "unsupported language"),
+    rc(compiler, dir, "sample.dart", "dart", sha256Hex (dartFixture ()), "unsupported language")
+    ]
+    core = [
+    rc(compiler, "/nonexistent-mk-ospast-root/deep/sub", "ok.osp", "osprey", okHash, "invalid project root"),
+    rc(compiler, "${dir}/ok.osp", "ok.osp", "osprey", okHash, "invalid project root"),
+    rc(compiler, dir, "ok.osp", "osprey", "0000000000000000000000000000000000000000000000000000000000000000", "hash mismatch"),
+    rc(compiler, dir, "missing.osp", "osprey", okHash, "cannot open"),
+    rc(compiler, dir, "bad_utf8.osp", "osprey", sha256Bytes badUtf8, "UTF-8"),
+    rc(compiler, dir, "bad_trunc.ospml", "osprey-ml", sha256Bytes badUtf8Trunc, "UTF-8"),
+    rc(compiler, dir, "broken.osp", "osprey", sha256Hex brokenOsp, "syntax error"),
+    rc(compiler, dir, "unused.osp", "osprey", sha256Hex unusedSup, "unused suppression"),
+    rc("/nonexistent-osprey-bin-xyz", dir, "ok.osp", "osprey", okHash, "failed to run compiler")
+    ]
+    listConcat (listConcat core escapes) badLangs
 
 testSafetyRefusals () =
     compiler = pinnedCompiler ()
