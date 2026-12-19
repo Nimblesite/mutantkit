@@ -4,9 +4,10 @@ SHELL = bash
 .DEFAULT_GOAL = _help
 RUST = src/toolchain
 OSPREY_PACKAGES = src/osprey/packages/model
+OSPREY_TESTS = src/osprey/packages/model/tests
 COVERAGE = target/coverage
 
-.PHONY: _help _lint _models _build _test_rust _test_osprey _coverage _ci
+.PHONY: _help _lint _models _build _test_rust _test_osprey _test_roundtrip _coverage _ci
 
 ## _help: List the targets.
 _help:
@@ -33,11 +34,15 @@ _test_rust:
 ## _test_osprey: Phase 2. Osprey tests with line coverage into target/coverage/osprey.json.
 _test_osprey:
 	mkdir -p $(COVERAGE)
-	osprey=$$(scripts/osprey-compiler.sh) && "$$osprey" test $(OSPREY_PACKAGES) --coverage-json $(COVERAGE)/osprey.json
+	osprey=$$(scripts/osprey-compiler.sh) && "$$osprey" test $(OSPREY_TESTS) --coverage-json $(COVERAGE)/osprey.json
+
+## _test_roundtrip: Phase 2. Every message crosses Rust -> Osprey -> Rust as JSON and tdbin, unchanged [PROTOCOL-MESSAGES].
+_test_roundtrip:
+	scripts/test-model-roundtrip.sh
 
 ## _coverage: Phase 3. Coverage never falls below coverage-floors.json.
 _coverage:
 	python3 scripts/coverage-gate.py coverage-floors.json $(COVERAGE)/rust.lcov $(COVERAGE)/osprey.json
 
 ## _ci: Everything CI runs, in order.
-_ci: _lint _build _test_rust _test_osprey _coverage
+_ci: _lint _build _test_rust _test_osprey _test_roundtrip _coverage

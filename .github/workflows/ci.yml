@@ -91,6 +91,20 @@ jobs:
           path: target/coverage/osprey.json
           retention-days: 1
 
+  test-roundtrip:
+    name: "Phase 2: Rust and Osprey round-trip"
+    needs: [analyze, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cache-paths
+          key: *cache-key
+          restore-keys: *cache-restore
+      - run: make _test_roundtrip
+
   coverage:
     name: "Phase 3: Coverage gate"
     needs: [test-rust, test-osprey]
@@ -108,7 +122,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [analyze, build, test-rust, test-osprey, coverage]
+    needs: [analyze, build, test-rust, test-osprey, test-roundtrip, coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
