@@ -269,7 +269,8 @@ category = { LanguageSpecific = "null-safety" }
 report_name = "NullCheck"
 summary = "Force a branch condition that compares with null to true or false"
 in_default_set = false
-query = "queries/null_check_force.scm"
+query = "queries/conditional_force.scm"
+include_query = "queries/null_check_force.scm"
 capture = "cond"
 replace_with = ["true", "false"]
 

@@ -1,3 +1,5 @@
+; Anchored #match? runs only on leaf (identifier) AST nodes (function/object/property names),
+; never on arbitrary source text, string literals, or comments (`[FILTER-ARID]`).
 (expression_statement
   (call_expression
     function: (identifier) @fn

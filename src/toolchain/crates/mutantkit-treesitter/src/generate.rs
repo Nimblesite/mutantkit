@@ -290,6 +290,10 @@ fn collect_operator_candidates(
         .exclude_query
         .as_ref()
         .map_or_else(Vec::new, |q| collect_spans(q, tree, source));
+    let included = op
+        .include_query
+        .as_ref()
+        .map(|q| collect_spans(q, tree, source));
     for_each_match(&op.query, tree, source, |caps| {
         let outer = caps
             .iter()
@@ -297,7 +301,12 @@ fn collect_operator_candidates(
             .max_by_key(|&(s, e)| e.saturating_sub(s));
         for target in caps.iter().filter(|c| c.index == op.capture_index) {
             let (start, end) = (target.node.start_byte(), target.node.end_byte());
-            if is_excluded(&excluded, (start, end), outer.unwrap_or((start, end))) {
+            let missing_include = included
+                .as_ref()
+                .is_some_and(|inc| !inc.iter().any(|&(is, ie)| start <= is && ie <= end));
+            if is_excluded(&excluded, (start, end), outer.unwrap_or((start, end)))
+                || missing_include
+            {
                 continue;
             }
             let original = source.get(start..end).unwrap_or("");

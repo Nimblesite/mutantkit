@@ -271,6 +271,55 @@ fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn dart_null_check_force_and_query_predicates_ignore_strings_and_comments() {
+    let dir = std::env::temp_dir().join(format!("mk-dart-pred-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(fs::create_dir_all(&dir).is_ok());
+    let src = r"int compute(int n) => n;
+int f(String s, String? label, int a, bool flag) {
+  if (s == 'x == null' && a > 0) return 1;
+  if (flag /* a == null */) return 2;
+  if (label == /* comment */ null) return 0;
+  if (flag) { if (label != null) return 3; }
+  if (!(label == null)) return 4;
+  final pick = null == label ? 5 : 6;
+  final empty = '' /* 'nonempty' */;
+  final nonEmpty = 'hi' /* '' */;
+  final interp = 'v=$pick';
+  return compute('print(x) logger.info(y)'.length + a) + empty.length + nonEmpty.length + interp.length;
+}
+";
+    assert!(fs::write(dir.join("pred.dart"), src).is_ok());
+    let pack = pack_dir("dart");
+    let run_ops = |ops: &[&str]| match generate_one(&pack, &dir, "pred.dart", src.as_bytes(), "dart", ops) {
+        GeneratorReply::Generated(g) => g,
+        other => {
+            assert_eq!(format!("{other:?}"), "Generated(..)");
+            Generation { mutants: Vec::new(), skipped: Vec::new() }
+        }
+    };
+    let g_force = run_ops(&["dart/null.check-force"]);
+    let forced = ops_pairs(&g_force.mutants, "dart/null.check-force");
+    let expected_conds = ["label == /* comment */ null", "label != null", "!(label == null)", "null == label"];
+    for cond in expected_conds {
+        assert!(forced.contains(&(cond, "true")) && forced.contains(&(cond, "false")), "missing {cond}: {forced:?}");
+    }
+    assert_eq!(forced.len(), expected_conds.len() * 2, "unexpected null.check-force matches: {forced:?}");
+
+    let arith = run_ops(&["core/arithmetic.swap"]);
+    assert_eq!(arith.skipped.len(), 0, "string/comment mentioning print/logger must not trigger arid: {:?}", arith.skipped);
+    assert!(arith.mutants.iter().any(|m| m.span.start_line == 12 && m.original == "+"));
+
+    let g_empty = run_ops(&["core/literal.string-empty"]);
+    let str_empty = ops_pairs(&g_empty.mutants, "core/literal.string-empty");
+    assert!(str_empty.contains(&("'hi'", "''")) && !str_empty.iter().any(|(o, _)| *o == "''" || o.contains('$')));
+    let g_nonempty = run_ops(&["core/literal.string-nonempty"]);
+    let str_nonempty = ops_pairs(&g_nonempty.mutants, "core/literal.string-nonempty");
+    assert_eq!(str_nonempty, HashSet::from([("''", "'mutated'")]));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn strip_grammar_table(src: &str) -> String {
     let mut out = String::new();
     let mut in_table = false;

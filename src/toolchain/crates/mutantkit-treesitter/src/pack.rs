@@ -67,6 +67,8 @@ struct RawOperator {
     template: Option<String>,
     #[serde(default)]
     exclude_query: Option<String>,
+    #[serde(default)]
+    include_query: Option<String>,
 }
 
 /// Compiled named query for arid or equivalence rules.
@@ -93,6 +95,8 @@ pub struct CompiledOperator {
     pub template: Option<String>,
     /// Optional query matching AST spans that exclude a candidate when enclosing or contained by it.
     pub exclude_query: Option<Query>,
+    /// Optional query matching AST spans that must appear within a candidate's target node.
+    pub include_query: Option<Query>,
 }
 
 /// One loaded language operator pack.
@@ -153,6 +157,14 @@ fn compile_rules(
         .collect()
 }
 
+fn read_optional_query(
+    dir: &Path,
+    rel: Option<&str>,
+    grammar: &Language,
+) -> Result<Option<Query>, PackError> {
+    rel.map(|p| read_query(dir, p, grammar)).transpose()
+}
+
 fn compile_operator(
     dir: &Path,
     raw: RawOperator,
@@ -165,11 +177,8 @@ fn compile_operator(
             raw.id, raw.capture, raw.query
         ))
     })?;
-    let exclude_query = raw
-        .exclude_query
-        .as_deref()
-        .map(|rel| read_query(dir, rel, grammar))
-        .transpose()?;
+    let exclude_query = read_optional_query(dir, raw.exclude_query.as_deref(), grammar)?;
+    let include_query = read_optional_query(dir, raw.include_query.as_deref(), grammar)?;
     Ok(CompiledOperator {
         meta: Operator {
             id: raw.id,
@@ -184,6 +193,7 @@ fn compile_operator(
         replace_with: raw.replace_with,
         template: raw.template,
         exclude_query,
+        include_query,
     })
 }
 
