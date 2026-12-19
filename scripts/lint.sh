@@ -41,6 +41,10 @@ passes note.ospml 'let x = 1 // the dart pack'
 passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
 passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
 
+echo "==> Editor colours come from the design system (docs/design/mutantkit.css)"
+stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)
+[ -z "$stray" ] || { echo ".vscode/settings.json colours not in docs/design/mutantkit.css: $stray"; exit 1; }
+
 echo "==> The model is valid typeDiagram, frames as tdbin, and its generated code is current [MODEL-SOURCE]"
 npx --yes typediagram@0.14.0 verify docs/models/mutation.td
 scripts/models.sh --check
