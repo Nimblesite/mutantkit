@@ -260,7 +260,7 @@ Schemata are an optimization with a proof obligation: with the switch unset the 
 
 ### Nothing escapes [SAFETY-CLEANUP]
 
-When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner).
+When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner). On Osprey 0.46.2 a child outlives a `SIGKILL`ed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), and the engine does not ship before that is fixed.
 
 ### Untrusted input [SAFETY-INPUT]
 
