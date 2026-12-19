@@ -8,7 +8,8 @@ mod windows;
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Parsed CLI invocation for `mutantkit-exec`.
@@ -80,13 +81,25 @@ pub(crate) fn timed_out_json(millis: u64) -> String {
     format!(r#"{{"TimedOut":{{"millis":{millis}}}}}"#)
 }
 
+fn write_status(path: &Path, json: &str) -> std::io::Result<()> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = opts.open(path)?;
+    writeln!(file, "{json}")
+}
+
 fn run(argv: &[String]) -> Result<(), String> {
     let cfg = parse_args(argv)?;
     #[cfg(unix)]
     let json = unix::execute(&cfg.program, &cfg.args, cfg.deadline_ms);
     #[cfg(windows)]
     let json = windows::execute(&cfg.program, &cfg.args, cfg.deadline_ms);
-    fs::write(&cfg.status_path, format!("{json}\n"))
+    write_status(&cfg.status_path, &json)
         .map_err(|err| format!("cannot write status {}: {err}", cfg.status_path.display()))
 }
 

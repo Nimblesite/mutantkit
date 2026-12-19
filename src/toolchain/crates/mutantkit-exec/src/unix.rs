@@ -2,12 +2,30 @@
 
 use std::os::unix::process::{CommandExt, ExitStatusExt, parent_id};
 use std::process::{Child, Command, ExitStatus};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::{died_json, exited_json, timed_out_json};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+static SIGNALED: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn record_signal(sig: libc::c_int) {
+    SIGNALED.store(sig, Ordering::SeqCst);
+}
+
+#[allow(unsafe_code)]
+fn install_signal_handlers() {
+    let handler = record_signal as *const () as libc::sighandler_t;
+    for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: `record_signal` only stores to an `AtomicI32` (async-signal-safe).
+        unsafe {
+            let _ = libc::signal(sig, handler);
+        }
+    }
+}
 
 #[allow(unsafe_code)]
 fn kill_group(leader: u32) {
@@ -48,6 +66,11 @@ fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String 
             kill_group(child.id());
             return status_json(status);
         }
+        let sig = SIGNALED.load(Ordering::SeqCst);
+        if sig != 0 {
+            kill_and_reap(child);
+            return died_json(&format!("interrupted by signal {sig}"));
+        }
         if parent_id() != initial_ppid {
             kill_and_reap(child);
             return died_json("parent process died");
@@ -61,6 +84,7 @@ fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String 
 }
 
 pub(crate) fn execute(program: &str, args: &[String], deadline_ms: u64) -> String {
+    install_signal_handlers();
     let initial_ppid = parent_id();
     let mut child = match Command::new(program).args(args).process_group(0).spawn() {
         Ok(child) => child,
