@@ -459,7 +459,7 @@ dart_mutant today is 5,100 lines of Rust that parse Dart, generate mutants, run 
 | `ai/` | A learned generator ([GENERATOR-LEARNED]) |
 | `cli/`, the name, the website, Homebrew and Scoop | Stay: dart_mutant is the `dart` preset under its own name |
 
-The engine is a port: each piece of it starts from how dart_mutant does that thing, and a difference is written here with its reason (dart_mutant edits files in place, MutantKit never does; dart_mutant counts a mutant that does not compile as it falls, MutantKit builds first; dart_mutant keeps a timeout reached under parallel load, MutantKit judges it again alone, [EXEC-LOAD]). Every dart_mutant flag keeps working or is rejected with the flag that replaces it. Its end-to-end fixtures become conformance fixtures, and must give the same survivors before and after.
+The engine is a port: each piece of it starts from how dart_mutant does that thing, and a difference is written here with its reason (dart_mutant edits files in place, MutantKit never does; dart_mutant counts any non-zero exit of `dart test` as a kill, so a mutant that does not compile is one; MutantKit builds first, [RUNNER-OUTCOME]; dart_mutant keeps a timeout reached under parallel load, MutantKit judges it again alone, [EXEC-LOAD]). Every dart_mutant flag keeps working or is rejected with the flag that replaces it. Its end-to-end fixtures become conformance fixtures, and must give the same survivors before and after.
 
 ### Dart on Osprey [MIGRATE-DART-OSPREY]
 

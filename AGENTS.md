@@ -8,8 +8,9 @@
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
-- ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]). False positive or false negative = 🛑 stop and tell the user
-- 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves
+- ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]), and neither is load: a verdict must be the same at `--jobs 1` and `--jobs N` ([EXEC-LOAD]). False positive or false negative = 🛑 stop and tell the user
+- 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves. A formula in a cited source (score, deadline, sampling, subsumption) is the definition: the code implements it, names its key, and is proved or tested against it. ❌ an invented formula where a cited one exists
+- 🚚 **A port, not a rewrite.** The engine is a synthesis of [dart_mutant](https://github.com/Nimblesite/dart_mutant) and the specs ([MIGRATE-DART-MUTANT]): read how dart_mutant does a thing before writing it, carry its behaviour, flags and fixtures over, and say in the spec where MutantKit differs and why
 - 🧩 **One model.** [docs/models/mutation.td](docs/models/mutation.td) is the only definition of every type that crosses a role boundary ([MODEL-SOURCE]); code is generated from it
 
 ## 🏗️ Workspace
@@ -30,7 +31,7 @@
 ## 🔒 Safety
 - 1️⃣ Memory safety first, 0️⃣ tolerance. MutantKit runs other people's build commands and plugin programs: every path and message is untrusted ([SAFETY-INPUT])
 - 🛑 Osprey never panics, aborts or exits: `Result` or a handled effect ([FAILURE-EXPLICIT])
-- 🔒 What the proof kernel can prove is proved, and the proved share only goes up ([PROOF-ENGINE])
+- 🔒 **Formal verification first ([PROOF-ENGINE]).** Anything a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures`) can state MUST be stated that way, before a test. The proved share only goes up. The released compiler cannot check it yet → an osprey issue with the repro, a row in [DEPEND-OSPREY], and an end-to-end test pinning the same property until it ships. ❌ a verdict, score, deadline or splice rule with neither
 
 ## 🧪 Tests
 - ✅ End to end, many inputs, many assertions. Test before fix. ❌ weaken, skip or delete a test
