@@ -61,6 +61,18 @@ printf '{"files":{"packages/p/src/a.osp":{"lines":{"1":0,"2":1,"3":0,"4":5}},"pa
 gate2() { printf '{"rust": 50, "osprey": %s}' "$1" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" "$cases/osprey-2.json" > /dev/null; }
 gate2 80 || { echo "coverage gate did not merge two Osprey reports to 80%"; exit 1; }
 ! gate2 80.01 || { echo "coverage gate passed merged Osprey 80% under an 80.01% floor"; exit 1; }
+printf '{"rust": 0, "osprey": 0}' > "$cases/floors-zero.json"
+printf '' > "$cases/empty.lcov"
+printf '{"files":{"packages/p/tests/t.osp":{"lines":{"1":1}}}}' > "$cases/osprey-no-prod.json"
+! python3 scripts/coverage-gate.py "$cases/floors-zero.json" "$cases/rust.lcov" "$cases/osprey-no-prod.json" > /dev/null || { echo "coverage gate passed when 0 Osprey product files matched"; exit 1; }
+! python3 scripts/coverage-gate.py "$cases/floors-zero.json" "$cases/empty.lcov" "$cases/osprey.json" > /dev/null || { echo "coverage gate passed when 0 Rust lines matched"; exit 1; }
+printf '{"files":{"src\\\\osprey\\\\packages\\\\engine\\\\src\\\\run.ospml":{"lines":{"1":0,"2":0}}}}' > "$cases/osprey-win.json"
+printf '{"rust": 50, "osprey": 100}' > "$cases/floors-100.json"
+! python3 scripts/coverage-gate.py "$cases/floors-100.json" "$cases/rust.lcov" "$cases/osprey-win.json" > /dev/null || { echo "coverage gate passed 0%-covered Windows path"; exit 1; }
+printf '{"files":{"packages/engine/src/a.ospml":{"lines":{"1":1,"2":1}},"packages/engine/cli/main.ospml":{"lines":{"1":0,"2":0}}}}' > "$cases/osprey-cli.json"
+! python3 scripts/coverage-gate.py "$cases/floors-100.json" "$cases/rust.lcov" "$cases/osprey-cli.json" > /dev/null || { echo "coverage gate excluded packages/engine/cli/main.ospml"; exit 1; }
+printf '{"rust": 50, "osprey": 50}' > "$cases/floors-50.json"
+python3 scripts/coverage-gate.py "$cases/floors-50.json" "$cases/rust.lcov" "$cases/osprey-cli.json" > /dev/null || { echo "coverage gate did not count packages/engine/cli/main.ospml at 50%"; exit 1; }
 
 echo "==> Editor colours come from the design system (docs/design/mutantkit.css)"
 stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)
