@@ -1,0 +1,18 @@
+// Shared fixtures for the engine's end-to-end tests.
+
+spanAt(a, b) = Span(startByte = a, endByte = b, startLine = 1, startColumn = a, endLine = 1, endColumn = b)
+
+editAt(id, file, sp, orig, repl) =
+    Mutant(id = id, file = file, span = sp, original = orig, replacement = repl, operatorId = "core/arithmetic.add-sub", generator = "gen-a", description = "a + b becomes a - b", confidence = None)
+
+resultFor(m, status) = MutantResult(mutant = m, status = status, durationMillis = 7, cached = false)
+
+isError res =
+    match res
+        Success _ => false
+        Error _ => true
+
+repeat(n, x) =
+    match n <= 0
+        true => []
+        false => listConcat [x] (repeat(wrapSub n 1, x))

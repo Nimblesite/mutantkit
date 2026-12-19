@@ -1,20 +1,12 @@
 // End-to-end engine core tests: splice, outcome mapping, score and honesty
 // [MODEL-MUTANT] [RUNNER-OUTCOME] [SCORE-DEFINITION] [SCORE-INVALID] [SCORE-HONEST].
 
-spanAt(a, b) = Span(startByte = a, endByte = b, startLine = 1, startColumn = a, endLine = 1, endColumn = b)
-
-mutantAt(a, b, orig, repl) =
-    Mutant(id = "m${a}", file = "f.src", span = spanAt(a, b), original = orig, replacement = repl, operatorId = "core/arithmetic.add-sub", generator = "g", description = "d", confidence = None)
+mutantAt(a, b, orig, repl) = editAt("m${a}", "f.src", spanAt(a, b), orig, repl)
 
 applied(source, m) =
     match applyMutant(source, m)
         Success v => v
         Error e => "ERR ${e}"
-
-failed(source, m) =
-    match applyMutant(source, m)
-        Success _ => false
-        Error _ => true
 
 testSplice () =
     src = "x = a + b\ny = é + c\n"
@@ -25,7 +17,7 @@ testSplice () =
     expect (applied(src, mutantAt(20, 21, "\n", ""))) "x = a + b\ny = é + c"
     expect (applied(src, mutantAt(10, 21, "y = é + c\n", ""))) "x = a + b\n"
     expect (applied("", mutantAt(0, 0, "", "z"))) "z"
-    forEachList [mutantAt(6, 7, "-", "+"), mutantAt(5, 7, "+", "-"), mutantAt(7, 6, "", "-"), mutantAt(-1, 1, "x", "y"), mutantAt(20, 22, "\n", ""), mutantAt(13, 14, "é", "e"), mutantAt(0, 99, "x", "y")] (\m => expect (failed(src, m)) true)
+    forEachList [mutantAt(6, 7, "-", "+"), mutantAt(5, 7, "+", "-"), mutantAt(7, 6, "", "-"), mutantAt(-1, 1, "x", "y"), mutantAt(20, 22, "\n", ""), mutantAt(13, 14, "é", "e"), mutantAt(0, 99, "x", "y")] (\m => expect (isError (applyMutant(src, m))) true)
 
 testOutcomeStatus () =
     expect (statusKey (outcomeStatus (Passed(_0 = TestIds(ids = ["t1"]))))) "survived"
@@ -34,12 +26,7 @@ testOutcomeStatus () =
     expect (statusKey (outcomeStatus (Crashed(_0 = "disk full")))) "runtimeError"
     expect (statusKey (unappliedStatus "stale")) "runtimeError"
 
-resultOf status = MutantResult(mutant = mutantAt(0, 1, "a", "b"), status = status, durationMillis = 1, cached = false)
-
-repeat(n, x) =
-    match n <= 0
-        true => []
-        false => listConcat [x] (repeat(wrapSub n 1, x))
+resultOf status = resultFor(mutantAt(0, 1, "a", "b"), status)
 
 optText o =
     match o
@@ -87,3 +74,5 @@ test "each runner outcome maps to exactly one status; a build failure is never a
 test "score counts detected over valid mutants and a run with over 1% RuntimeError is dishonest" testScore
 test "elements-json reports every finished mutant under its file with status, tests and reason" testElementsReport
 test "an empty stream is a valid empty report and every skip reason is spelled out" testEmptyStream
+test "a path that is empty, absolute, non-canonical or climbs out of the root is refused; others pass" testPathRefusal
+test "exit is 0 at or above the threshold, 1 below it, 2 when RuntimeError makes the score dishonest" testExitCodes

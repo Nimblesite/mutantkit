@@ -7,12 +7,9 @@ reportStart () =
     run = RunnerInfo(name = "run-b", version = "0.9", modelVersion = 2, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
     RunStart(root = "/w/proj", generators = [gen], runner = run)
 
-reportMutant(id, file, line) =
-    sp = Span(startByte = 4, endByte = 5, startLine = line, startColumn = 5, endLine = line, endColumn = 6)
-    Mutant(id = id, file = file, span = sp, original = "+", replacement = "-", operatorId = "core/arithmetic.add-sub", generator = "gen-a", description = "a + b becomes a - b", confidence = None)
-
 finished(id, file, status) =
-    MutantFinished(_0 = MutantResult(mutant = reportMutant(id, file, 2), status = status, durationMillis = 7, cached = false))
+    sp = Span(startByte = 4, endByte = 5, startLine = 2, startColumn = 5, endLine = 2, endColumn = 6)
+    MutantFinished(_0 = resultFor(editAt(id, file, sp, "+", "-"), status))
 
 reportStream () =
     files = [SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha"), SourceFile(path = "src/ü b.a", contentHash = "h2", language = "alpha"), SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha")]

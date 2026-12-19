@@ -1,0 +1,23 @@
+// Exit codes [CLI-EXIT]: 0 ran and met the threshold, 1 ran below it, 2 could not run or the score would be wrong.
+
+exitMet () = 0
+exitBelow () = 1
+exitCouldNotRun () = 2
+
+meets(score, threshold) =
+    match score.mutationScore
+        Some s => s >= threshold
+        _ => false
+
+// No threshold always passes. A threshold with no valid mutant to score is not met. A dishonest score is no score
+// at all [SCORE-HONEST].
+runExit(score, threshold) =
+    match scoreIsHonest score
+        false => exitCouldNotRun ()
+        true =>
+            match threshold
+                Some t =>
+                    match meets(score, t)
+                        true => exitMet ()
+                        false => exitBelow ()
+                _ => exitMet ()

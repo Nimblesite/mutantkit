@@ -1,0 +1,46 @@
+// End-to-end untrusted path refusal and exit codes [SAFETY-INPUT] [CLI-EXIT] [SCORE-HONEST].
+
+refused path = isError (checkedPath path)
+
+safeMutant file = editAt("m", file, spanAt(0, 1), "a", "b")
+
+reasonOf o =
+    match o
+        Some why => why
+        _ => "accepted"
+
+testPathRefusal () =
+    accepted = ["a", "src/a.src", "src/deep/er/x.y", "ü/日本/é.src", "a..b/c", ".hidden/x", "...", "a b/c d.e", "x/.git/y"]
+    forEachList accepted (\p => expect (refused p) false)
+    climbing = ["..", "../a", "a/../b", "a/..", "src/../../etc/passwd", "./a", "a/./b", "a//b", "a/", "/", "/etc/passwd", "/a/b", "", "a\\b", "..\\a", "C:/x", "c:\\x", "Z:"]
+    forEachList climbing (\p => expect (refused p) true)
+    expect (reasonOf (pathRefusal "../x")) "path `../x` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
+    expect (reasonOf (pathRefusal "/x")) "path `/x` is absolute, so it could leave the project root [SAFETY-INPUT]"
+    expect (reasonOf (pathRefusal "src/ok.a")) "accepted"
+    expect (reasonOf (mutantsRefusal [safeMutant "a", safeMutant "b/c"])) "accepted"
+    expect (reasonOf (mutantsRefusal [safeMutant "a", safeMutant "/tmp/x", safeMutant "../y"])) "path `/tmp/x` is absolute, so it could leave the project root [SAFETY-INPUT]"
+    expect (reasonOf (mutantsRefusal [])) "accepted"
+    ok = SourceFile(path = "s/a", contentHash = "h", language = "l")
+    bad = SourceFile(path = "s/../../a", contentHash = "h", language = "l")
+    expect (reasonOf (filesRefusal [ok, ok])) "accepted"
+    expect (reasonOf (filesRefusal [ok, bad])) "path `s/../../a` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
+
+exitFor(statuses, threshold) =
+    runExit(scoreOf (mapList statuses (\s => resultFor(safeMutant "a", s))), threshold)
+
+testExitCodes () =
+    k = Killed(_0 = TestIds(ids = []))
+    s = Survived(_0 = TestIds(ids = []))
+    re = RuntimeError(_0 = "crash")
+    expect (exitFor([k, s], None)) 0
+    expect (exitFor([k, s], Some(value = 50.0))) 0
+    expect (exitFor([k, s], Some(value = 50.1))) 1
+    expect (exitFor([k, k, k, s], Some(value = 75.0))) 0
+    expect (exitFor([s], Some(value = 0.0))) 0
+    expect (exitFor([], None)) 0
+    expect (exitFor([], Some(value = 0.0))) 1
+    expect (exitFor([re, k], None)) 2
+    expect (exitFor([re, k], Some(value = 0.0))) 2
+    expect (exitFor(listConcat [re] (repeat(100, k)), Some(value = 100.0))) 0
+    expect (exitFor(listConcat [re, re] (repeat(100, k)), Some(value = 0.0))) 2
+    expect (exitCouldNotRun ()) 2
