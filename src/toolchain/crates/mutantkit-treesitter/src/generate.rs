@@ -452,8 +452,15 @@ fn emit_file_mutants(
             description: cand.description,
             confidence: None,
         };
-        let line_usize = usize::try_from(start_line).unwrap_or(0);
-        if let Some(suppression) = match_suppression(directives, line_usize, &cand.operator_id, &cand.category) {
+        let start_line_usize = usize::try_from(start_line).unwrap_or(0);
+        let end_line_usize = usize::try_from(end_line).unwrap_or(0);
+        if let Some(suppression) = match_suppression(
+            directives,
+            start_line_usize,
+            end_line_usize,
+            &cand.operator_id,
+            &cand.category,
+        ) {
             skipped.push(Skipped { mutant, reason: SkipReason::Suppressed(suppression) });
         } else if let Some(rule) = find_covering_rule(&ranges.arid, cand.start, cand.end) {
             skipped.push(Skipped { mutant, reason: SkipReason::Arid(rule.to_owned()) });

@@ -234,3 +234,31 @@ fn issue_22_syntax_error_input_is_refused() {
         "expected GeneratorRefused naming m.py, got {reply:?}"
     );
 }
+
+/// Issue #23: stacked standalone suppressions, comment-separated directives, multiline trailing
+/// suppressions, and whitespace requirement after `mutantkit: ignore` (`[FILTER-SUPPRESS]`).
+#[test]
+fn issue_23_suppression_stacked_multiline_and_whitespace() {
+    let stacked = "\
+# mutantkit: ignore core/arithmetic.swap -- r1
+# mutantkit: ignore core/relational.boundary -- r2
+if a + b < c:
+    pass
+";
+    let g1 = expect_generated(gen_python("i23-stack", stacked, &[]));
+    assert!(g1.skipped.iter().any(|s| s.mutant.operator_id == "core/arithmetic.swap"));
+    assert!(g1.skipped.iter().any(|s| s.mutant.operator_id == "core/relational.boundary"));
+
+    let sep = "# mutantkit: ignore core/arithmetic.swap -- r1\n# helper note\nx = a + b\n";
+    let g2 = expect_generated(gen_python("i23-sep", sep, &["core/arithmetic.swap"]));
+    assert!(g2.mutants.is_empty() && g2.skipped.len() == 1);
+
+    let multi = "notify(\n    a,\n    b,\n)  # mutantkit: ignore core/call.remove -- ok\n";
+    let g3 = expect_generated(gen_python("i23-multi", multi, &["core/call.remove"]));
+    assert!(g3.mutants.is_empty() && g3.skipped.len() == 1);
+
+    let glued = "x = 1 + 2  # mutantkit: ignoreall -- oops\n";
+    let g4 = expect_generated(gen_python("i23-glued", glued, &["core/arithmetic.swap"]));
+    assert_eq!(g4.mutants.len(), 1, "ignoreall without whitespace must not suppress");
+    assert_eq!(g4.skipped.len(), 0);
+}

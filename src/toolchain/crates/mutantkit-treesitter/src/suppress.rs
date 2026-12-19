@@ -19,9 +19,19 @@ pub struct Directive {
     pub matched: bool,
 }
 
-fn next_code_line(lines: &[&str], from_idx: usize) -> usize {
-    for (offset, line) in lines.iter().enumerate().skip(from_idx + 1) {
-        if !line.trim().is_empty() {
+fn next_code_line(
+    lines: &[(&str, usize)],
+    from_idx: usize,
+    comment_prefix: &str,
+    is_comment: &impl Fn(usize) -> bool,
+) -> usize {
+    for (offset, &(line, start)) in lines.iter().enumerate().skip(from_idx + 1) {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with(comment_prefix) {
+            continue;
+        }
+        let indent = line.len() - trimmed.len();
+        if !is_comment(start + indent) {
             return offset + 1;
         }
     }
@@ -55,7 +65,10 @@ fn directive_at<'a>(
         .find(|&pos| is_comment(line_start + pos))
         .and_then(|pos| {
             let comment = line[pos + comment_prefix.len()..].trim();
-            comment.strip_prefix(DIRECTIVE).map(|rest| (pos, rest))
+            comment
+                .strip_prefix(DIRECTIVE)
+                .and_then(|rest| rest.chars().next().is_some_and(char::is_whitespace).then_some(rest))
+                .map(|rest| (pos, rest))
         })
 }
 
@@ -69,18 +82,25 @@ pub fn parse_suppressions(
     comment_prefix: &str,
     is_comment: impl Fn(usize) -> bool,
 ) -> Result<Vec<Directive>, String> {
-    let lines: Vec<&str> = source.lines().collect();
-    let mut directives = Vec::new();
+    let mut lines = Vec::new();
     let mut line_start = 0;
-    for (idx, raw_line) in source.split_inclusive('\n').enumerate() {
-        let line = lines.get(idx).copied().unwrap_or("");
-        if let Some((pos, rest)) = directive_at(line, line_start, comment_prefix, &is_comment) {
+    for raw_line in source.split_inclusive('\n') {
+        let trimmed = raw_line.trim_end_matches(['\r', '\n']);
+        lines.push((trimmed, line_start));
+        line_start += raw_line.len();
+    }
+    let mut directives = Vec::new();
+    for (idx, &(line, start)) in lines.iter().enumerate() {
+        if let Some((pos, rest)) = directive_at(line, start, comment_prefix, &is_comment) {
             let (target, reason) = parse_directive_body(rest, idx + 1)?;
             let on_own_line = line[..pos].trim().is_empty();
-            let target_line = if on_own_line { next_code_line(&lines, idx) } else { idx + 1 };
+            let target_line = if on_own_line {
+                next_code_line(&lines, idx, comment_prefix, &is_comment)
+            } else {
+                idx + 1
+            };
             directives.push(Directive { comment_line: idx + 1, target_line, target, reason, matched: false });
         }
-        line_start += raw_line.len();
     }
     Ok(directives)
 }
@@ -90,16 +110,17 @@ fn class_slug(category: &OperatorClass) -> String {
     dbg.split('(').next().unwrap_or(&dbg).to_ascii_lowercase()
 }
 
-/// Match a mutant at `line` against parsed directives, marking the matched directive as used.
+/// Match a mutant spanning `start_line..=end_line` against parsed directives.
 pub fn match_suppression(
     directives: &mut [Directive],
-    line: usize,
+    start_line: usize,
+    end_line: usize,
     operator_id: &str,
     category: &OperatorClass,
 ) -> Option<Suppression> {
     let slug = class_slug(category);
     for dir in directives.iter_mut() {
-        if dir.target_line != line {
+        if dir.target_line < start_line || dir.target_line > end_line {
             continue;
         }
         let target_lc = dir.target.to_ascii_lowercase();
