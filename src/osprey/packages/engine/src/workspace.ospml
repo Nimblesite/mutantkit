@@ -44,32 +44,43 @@ copyFile(from, to) =
     use _ <- andThen (writeFileBytes(to, bytes))
     keepExecutable(from, to)
 
-// Entries named in `skip` are left out, anywhere in the tree.
-copyEntry(skip, to, entry) =
+// What a copy leaves out and what it keeps as it is: entries named in `skip`, anywhere, and the project's links.
+type CopyRule =
+    skip : List<string>
+    links : Map<string, bool>
+
+// A link is copied as a link and never read through, so the copy holds nothing from outside the project. `listDir`
+// names a link to a folder like a file, as `find` does [SAFETY-INPUT].
+copyEntry(rule, to, entry) =
     name = entryName entry
     target = "${to}/${name}"
-    match isSkipped(skip, name)
+    match isSkipped(rule.skip, name)
         true => Success(value = "")
         false =>
-            match isDirEntry entry
-                true => copyTree(entry, target, skip)
-                false => copyFile(entry, target)
+            match mapContains(rule.links, trimSlash entry)
+                true => toolOutput("cp", ["-P", "--", entry, target])
+                false => copyKind(rule, target, entry)
 
-copyEach(skip, to, entries) =
+copyKind(rule, target, entry) =
+    match isDirEntry entry
+        true => copyTree(entry, target, rule)
+        false => copyFile(entry, target)
+
+copyEach(rule, to, entries) =
     match entries
         [] => Success(value = "")
         [head, ...tail] =>
-            use _ <- andThen (copyEntry(skip, to, head))
-            copyEach(skip, to, tail)
+            use _ <- andThen (copyEntry(rule, to, head))
+            copyEach(rule, to, tail)
 
 // Copy the tree at `from` into the folder `to`, which exists. `from` is only read.
-copyInto(from, to, skip) =
+copyInto(from, to, rule) =
     use entries <- andThen (listDir from)
-    copyEach(skip, to, entries)
+    copyEach(rule, to, entries)
 
-copyTree(from, to, skip) =
+copyTree(from, to, rule) =
     use _ <- andThen (makeDir to)
-    copyInto(from, to, skip)
+    copyInto(from, to, rule)
 
 trimSlash path =
     match endsWith(path, "/") && byteLength path > 1
@@ -91,14 +102,26 @@ firstSegmentInside(outer, inner) =
 // system's `realpath` answers [DEPEND-OSPREY].
 canonical path = toolOutput("realpath", ["--", path])
 
+// A project's canonical root and the links in it, by canonical path.
+type Links =
+    root : string
+    paths : Map<string, bool>
+
+// Osprey cannot tell a link from what it points to yet (osprey#493), so the system's `find` lists the project's
+// links [DEPEND-OSPREY].
+projectLinks project =
+    use real <- andThen (canonical project)
+    use found <- andThen (toolOutput("find", [real, "-type", "l"]))
+    Success(value = Links(root = real, paths = foldList (split(found, "\n") ?: []) (Map ()) (\(m, p) => mapSet(m, p, true))))
+
 // A copy of the project for one worker, in the new run folder, so nothing old is ever removed. The run folder is
 // outside the project by canonical path, so the copy never meets itself [SAFETY-SOURCE-UNTOUCHED].
 makeWorkspace(project, scratch, worker, extraSkip) =
     root = "${scratch}/worker-${worker}"
-    use _ <- andThen (listDir project)
+    use links <- andThen (projectLinks project)
     use _ <- andThen (makeDir scratch)
     use _ <- andThen (makeDir root)
-    use _ <- andThen (copyInto(project, root, listConcat (neverCopied ()) extraSkip))
+    use _ <- andThen (copyInto(links.root, root, CopyRule(skip = listConcat (neverCopied ()) extraSkip, links = links.paths)))
     Success(value = Workspace(root = root, worker = worker))
 
 // One mutant's edit of a workspace file: where, its original bytes, and the mutated text.

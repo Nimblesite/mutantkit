@@ -207,3 +207,19 @@ testRelativeAndExecutable () =
     failsWith(plain, "the test command could not run on the unmutated project (")
     expect (fileMode "${project}/test.sh" ?: 0) 420
     cleanBase ()
+
+// Every link in the project is a link in the copy, whatever it points to: a file or a folder of the project, a file
+// outside it, nothing at all. The test command sees them, and what they point to is never changed [SAFETY-INPUT].
+testLinksKept () =
+    project = shellProject ()
+    base = wsBase ()
+    succeeds (writeFile("${base}/outside.txt", "theirs"))
+    succeeds (makeDir "${project}/tools")
+    forEachList [["calc.src", "mirror"], ["tools", "folder"], ["${base}/outside.txt", "tools/out.txt"], ["${base}/nothing", "dangling"], [base, "back"]] (\l => succeeds (runArgv("ln", ["-s", listGet l 0 ?: "", "${project}/${listGet l 1 ?: ""}"], project)))
+    check = "test -L mirror && test -L folder && test -L tools/out.txt && test -L dangling && test -L back && sh test.sh \"$0\""
+    out = runWith(project, "links", oneMutant (), [], ["--exec", helperForTests (), "--test", "sh", "-c", check, logPath ()])
+    expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
+    expect out.code 0
+    expect [textOf "${base}/outside.txt", textOf "${project}/mirror", textOf "${project}/calc.src"] ["theirs", calcText (), calcText ()]
+    expect (isError (listDir "${base}/links/workspace")) true
+    cleanBase ()

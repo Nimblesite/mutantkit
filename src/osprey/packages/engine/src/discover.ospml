@@ -49,17 +49,15 @@ hashEach(root, language, paths) =
             use rest <- andThen (hashEach(root, language, tail))
             Success(value = listConcat [file] rest)
 
-linkedRefusal(links, real, path) =
-    match isSkipped(links, "${real}/${path}")
+linkedRefusal(links, path) =
+    match mapContains(links.paths, "${links.root}/${path}")
         true => Some(value = "source file `${path}` is a link, so it could be a file outside the project root or a second name for one inside [SAFETY-INPUT]")
         false => None
 
-// Osprey cannot tell a link from what it points to yet (osprey#493), so the system's `find` lists the project's
-// links, and a source file that is one is refused before it is read [SAFETY-INPUT] [DEPEND-OSPREY].
+// A source file that is a link is refused before it is read [SAFETY-INPUT].
 unlinked(root, paths) =
-    use real <- andThen (canonical root)
-    use links <- andThen (toolOutput("find", [real, "-type", "l"]))
-    match firstRefusalOf(paths, \p => linkedRefusal(split(links, "\n") ?: [], real, p))
+    use links <- andThen (projectLinks root)
+    match firstRefusalOf(paths, \p => linkedRefusal(links, p))
         Some why => Error(message = why)
         _ => Success(value = paths)
 

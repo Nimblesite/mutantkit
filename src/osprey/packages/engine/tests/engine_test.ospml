@@ -17,3 +17,4 @@ test "run: the run folder is new and outside the project; a failed start leaves 
 test "run: a run folder that leads into the project by `..`, a link or a relative path is refused before anything is made" testRunFolderAliases
 test "run: relative project, run folder and helper; an executable file of the project is executable in the copy" testRelativeAndExecutable
 test "run: options before commands with values of their kind, the last one wins; the helper defaults to MUTANTKIT_EXEC" testRunArguments
+test "run: every link in the project is a link in the copy, never read through, and its target is never changed" testLinksKept
