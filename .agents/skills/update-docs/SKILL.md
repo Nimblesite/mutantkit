@@ -4,7 +4,7 @@ description: Brings MutantKit's docs (README and the website once it exists, the
 ---
 # Update Docs 📝
 
-🎯 Accuracy first: wrong docs are bugs. Fluff second, style last. Scope: the branch's diff (`git diff origin/main...HEAD --stat`); standalone, everything since the docs last changed.
+🎯 Accuracy first: wrong docs are bugs. Fluff second, style last. 📣 Read [Osprey's messaging brief](https://github.com/Nimblesite/osprey/blob/main/docs/messaging/osprey.md) first (MutantKit has none of its own); every word follows it. Scope: the branch's diff (`git diff origin/main...HEAD --stat`); standalone, everything since the docs last changed.
 
 1. 🔎 **User-facing docs first** (README; the website when the plan adds one): each claim matches the code, never memory: CLI flags from `mutantkit --help`, statuses from [the model](../../../docs/models/mutation.td), versions from `gh release view`. Not shipped → `🚧 not released yet` or remove
 2. ✅ **Run every step** exactly as written, on the released build. A failing step is a doc bug or a `/fix-bug`
