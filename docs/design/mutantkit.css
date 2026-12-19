@@ -60,12 +60,12 @@
 .mk-display, .mk-heading, .mk-wordmark {
   font-weight: 700;
   line-height: 1.02;
-  letter-spacing: -.055em;
+  letter-spacing: -.042em;
   margin: 0;
 }
 .mk-display { font-size: var(--mk-display) }
 .mk-heading { font-size: var(--mk-heading); letter-spacing: -.035em; line-height: 1.2 }
-.mk-wordmark { font-size: 1.5em; letter-spacing: -.065em }
+.mk-wordmark { font: italic 900 1.5em/1 "Arial Black", var(--mk-sans); letter-spacing: -.04em }
 .mk-mono, .mk-label, .mk-badge, .mk-table { font: var(--mk-small)/1.5 var(--mk-mono) }
 .mk-label { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em }
 .mk-prose { max-width: 62ch; color: var(--mk-secondary) }
@@ -137,4 +137,20 @@
 }
 @media (forced-colors: active) {
   .mk-badge, .mk-meter { border: 1px solid CanvasText }
+}
+
+/* Split-wing pattern for wide brand surfaces. */
+.mk-banner {
+  background: var(--mk-cobalt) url("flight.svg") right center / 54% 100% no-repeat;
+  color: var(--mk-paper);
+  padding-block: clamp(42px, 4vw, 72px);
+}
+.mk-banner .mk-display {
+  font: italic 900 clamp(2rem, 5.35vw, 4.75rem)/1 "Arial Black", var(--mk-sans);
+  letter-spacing: -.055em;
+  text-transform: uppercase;
+}
+@media (max-width: 760px) {
+  .mk-banner { padding: 32px 0 72px; background-size: 70% 64px; background-position: bottom right }
+  .mk-banner .mk-display { font-size: 8.8vw }
 }

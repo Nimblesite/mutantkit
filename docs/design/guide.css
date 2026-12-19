@@ -45,12 +45,12 @@ section + section, footer { border-top: 1px solid var(--mk-line) }
 .modes { padding: 3px; border: 1px solid var(--mk-line); border-radius: 6px; background: var(--mk-surface) }
 .modes button { padding: 9px 18px; font-size: .875rem; font-weight: 600; color: var(--mk-secondary); border-radius: 3px }
 .modes [aria-pressed=true] { background: var(--mk-text); color: var(--mk-surface) }
-.showcase { margin-top: 32px; display: grid; grid-template-columns: 1.9fr 1fr }
+.showcase { margin-top: 16px; display: grid; grid-template-columns: 1.65fr 1fr }
 .plate {
   position: relative;
   display: grid;
   place-items: center;
-  min-height: clamp(420px, 36vw, 516px);
+  min-height: clamp(416px, 33vw, 488px);
   background: white;
   color: var(--mk-ink);
   border: 1px solid var(--mk-line);
@@ -67,7 +67,7 @@ section + section, footer { border-top: 1px solid var(--mk-line) }
 }
 .plate::after { top: auto; bottom: 18px }
 .lockup { width: 100%; display: flex; gap: 2.5cqw; align-items: center; justify-content: center; font-size: 7.4cqw }
-#symbol { width: min(49cqw, 365px) }
+#symbol { width: min(46cqw, 330px) }
 .lockup:has(span:not([hidden])) #symbol { width: 16cqw }
 .chooser {
   padding: clamp(28px, 3vw, 48px);
@@ -79,14 +79,14 @@ section + section, footer { border-top: 1px solid var(--mk-line) }
 }
 .chooser .mk-label { color: #b7bdd1 }
 .chooser #index { color: #92a6ff }
-.chooser h2 { font-size: 2.625rem; margin: 0; letter-spacing: -.05em; line-height: 1.1 }
+.chooser h3 { font: italic 900 3.1rem "Arial Black", var(--mk-sans); text-transform: uppercase; margin: 0; letter-spacing: -.035em; line-height: 1.1 }
 .chooser p { color: #c3c8d7; margin: 10px 0 0; max-width: 38ch; min-height: 4.5em }
 .chooser .mk-button { width: 100%; min-height: 50px; margin-top: auto; color: white; background: var(--mk-cobalt) }
 .chooser .mk-button:hover { background: #1833db }
 .chooser :focus-visible { outline-color: white }
-.options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px }
+.options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px }
 .options button { color: #afb4c6; font-size: .875rem; font-weight: 500 }
-.options img { display: block; width: 100%; padding: 15%; background: white; margin-bottom: 9px; border-radius: 3px }
+.options img { display: block; width: 100%; padding: 9%; background: white; margin-bottom: 9px; border-radius: 3px }
 .options button:hover, .options [aria-pressed=true] { color: white }
 .options [aria-pressed=true] img { outline: 3px solid #5474ff; outline-offset: 3px }
 .specs { margin-top: 14px; color: var(--mk-secondary); font-size: .75rem }
@@ -120,7 +120,7 @@ footer { padding-block: 32px; font-size: .875rem }
 footer a:last-child { margin-left: auto }
 @media (max-width: 950px) {
   .showcase { grid-template-columns: 1.3fr 1fr }
-  #symbol { width: 66cqw }
+  #symbol { width: 60cqw }
   #tokens { grid-template-columns: repeat(2, 1fr) }
   .samples { grid-template-columns: 1fr }
 }
@@ -131,11 +131,11 @@ footer a:last-child { margin-left: auto }
   section { scroll-margin-top: 110px; padding-block: 32px }
   .showcase { grid-template-columns: 1fr; margin-top: 20px }
   .plate { min-height: auto; height: min(72vw, 390px) }
-  #symbol { width: min(54cqw, 290px) }
-  .chooser { gap: 22px; padding: 24px }
+  #symbol { width: min(48cqw, 256px) }
+  .chooser { gap: 22px; padding: 20px }
   .chooser p { min-height: 0 }
-  .options { max-width: 340px }
-  .chooser h2 { font-size: 2rem }
+  .options { max-width: 390px; gap: 10px }
+  .chooser h3 { font-size: 2rem }
   .specs { gap: 4px; font-size: .7rem }
   .type > div { flex-direction: column; align-items: start }
   .type > div > :first-child { width: auto }
@@ -144,4 +144,45 @@ footer a:last-child { margin-left: auto }
   .mk-panel { padding: 16px }
   .chip { height: 80px }
   .modes button { padding: 8px 12px }
+}
+#identity { padding-top: 0 }
+.mk-banner .eyebrow { color: white; margin-bottom: 12px }
+.mk-banner .eyebrow::before { color: #a1e4ff }
+.toolbar { margin-top: 32px }
+.toolbar .mk-heading { font-size: 1.75rem }
+.chooser { position: relative; isolation: isolate }
+.chooser::before {
+  content: "";
+  position: absolute;
+  width: 28%;
+  height: 42px;
+  bottom: 0;
+  right: 0;
+  z-index: -1;
+  background: repeating-linear-gradient(-52deg, #1e2a73 0 3px, transparent 3px 9px);
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+}
+.chooser .mk-button { border-radius: 0; clip-path: polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px) }
+.chooser .mk-button:focus-visible { box-shadow: inset 0 0 0 3px white }
+.plate { overflow: hidden; isolation: isolate }
+.reticle {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#92a5d5 .9px, transparent 1px) center / 14px 14px;
+  mask-image: radial-gradient(ellipse, transparent 45%, #0008 98%);
+}
+.plate::before, .plate::after { color: var(--mk-cobalt) }
+.plate .lockup { mix-blend-mode: multiply }
+.options button { font-size: .8rem }
+.options img { transition: transform var(--mk-speed) }
+@media (prefers-reduced-motion: no-preference) {
+  .options button:hover img { transform: translateY(-3px) }
+  .lockup img { animation: dive 240ms ease-out }
+  @keyframes dive { from { opacity: 0; transform: translate(-18px,-14px) } }
+}
+@media (max-width: 500px) {
+  .toolbar { margin-top: 22px; gap: 8px }
+  .toolbar .mk-heading { font-size: 1.18rem }
+  .modes button { padding-inline: 8px; font-size: .8125rem }
+  .options button { font-size: .75rem }
 }

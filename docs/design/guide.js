@@ -16,16 +16,20 @@ function choices(selector, select) {
   buttons[0].click();
 }
 
-choices(".modes", (_, index) => one(".lockup span").hidden = index === 0);
+choices(".modes", (_, index) => {
+  one(".lockup span").hidden = index === 0;
+  one("#symbol").alt = index === 0 ? one('.options [aria-pressed="true"]').dataset.alt : "";
+});
 choices(".options", (button, index) => {
   const image = button.querySelector("img");
   one("#name").textContent = button.textContent.trim();
   one("#symbol").src = image.src;
-  one("#symbol").alt = button.dataset.alt;
+  one(".brand img").src = image.src;
+  one("#symbol").alt = one(".lockup span").hidden ? button.dataset.alt : "";
   one("#description").textContent = button.dataset.copy;
-  one("#index").textContent = "0" + (index + 1) + " / 03";
+  one("#index").textContent = "0" + (index + 1) + " / 0" + all(".options button").length;
   one("#download").href = image.src;
-  one("#download").download = "mutantkit-" + image.src.split("/").pop();
+  if (location.protocol !== "file:") one("#download").download = "mutantkit-" + image.src.split("/").pop();
 });
 
 let timer;
@@ -56,7 +60,7 @@ function swatch(token) {
 
 function setTheme(dark) {
   root.dataset.theme = dark ? "dark" : "light";
-  theme.setAttribute("aria-pressed", dark);
+  theme.setAttribute("aria-label", dark ? "Use light theme" : "Use dark theme");
   theme.querySelector("span").textContent = dark ? "Light" : "Dark";
   theme.querySelector("path").setAttribute("d", dark ?
     "M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0" :
@@ -92,8 +96,8 @@ for (const badge of all("tbody .mk-badge")) {
   one("#verdicts").append(badge.cloneNode(true));
   filter.add(new Option(badge.textContent, badge.dataset.status));
 }
-for (const cell of all("tbody td:empty")) {
-  cell.append(one('[data-status="Killed"]').cloneNode(true));
+for (const cell of all("tbody td[data-repeat]")) {
+  cell.append(one(`#verdicts [data-status="${cell.dataset.repeat}"]`).cloneNode(true));
 }
 filter.onchange = () => {
   for (const row of rows) {
@@ -113,3 +117,13 @@ function updateLocation() {
 }
 addEventListener("scroll", updateLocation, { passive: true });
 updateLocation();
+
+if (location.protocol === "file:") {
+  for (const link of all("a[download]")) {
+    link.removeAttribute("download");
+    link.target = "_blank";
+    link.rel = "noopener";
+    const label = link.querySelector("span") || link;
+    label.textContent = label.textContent.replace("Download", "Open");
+  }
+}

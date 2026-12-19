@@ -19,54 +19,68 @@
         <a href="#components">Components</a>
         <a href="#report">Report</a>
       </nav>
-      <button id="theme" class="mk-button mk-button--outline" type="button" aria-label="Dark theme" aria-pressed="false">
+      <button id="theme" class="mk-button mk-button--outline" type="button" aria-label="Use dark theme">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
         <span>Dark</span>
       </button>
     </div>
   </header>
-  <main class="wrap">
+  <main>
     <section id="identity">
-      <div class="eyebrow mk-label">MutantKit &nbsp;/&nbsp; Design system</div>
-      <div class="split">
-        <h1 class="mk-display">Brand identity</h1>
-        <div class="modes" role="group" aria-label="Logo preview">
-          <button aria-pressed="true">Symbol</button><button aria-pressed="false">Lockup</button>
+      <div class="mk-banner">
+        <div class="wrap">
+          <div class="eyebrow mk-label">MutantKit &nbsp;/&nbsp; Design system</div>
+          <h1 class="mk-display">Brand identity</h1>
         </div>
       </div>
-      <div class="showcase">
-        <div class="plate">
-          <div class="lockup">
-            <img id="symbol" src="marks/barb.png" alt="Diving osprey with four swept wings and twin blue eyes">
-            <span class="mk-wordmark" hidden>MutantKit</span>
+      <div class="wrap">
+        <div class="split toolbar">
+          <h2 class="mk-heading">Osprey marks</h2>
+          <div class="modes" role="group" aria-label="Logo preview">
+            <button aria-pressed="true">Symbol</button><button aria-pressed="false">Lockup</button>
           </div>
         </div>
-        <div class="chooser">
-          <div class="mk-label split"><span>Osprey marks</span><span id="index">01 / 03</span></div>
-          <div class="options" role="group" aria-label="Choose a mark">
-            <button aria-pressed="true" data-copy="Two slashes of blue cut through the eye stripe. A second pair of wings repeats the mutation." data-alt="Diving osprey with four swept wings and twin blue eyes">
-              <img src="marks/barb.png" alt="">Barb
-            </button>
-            <button aria-pressed="false" data-copy="A hooked beak leads the dive. Four curved blades follow the line of the osprey’s brow." data-alt="Diving osprey with four curved blade wings and a white slit eye">
-              <img src="marks/razor.png" alt="">Razor
-            </button>
-            <button aria-pressed="false" data-copy="Four angular wings fold into a steep dive. Straight edges make this the simplest mark to trace." data-alt="Angular osprey diving with two pairs of pointed wings">
-              <img src="marks/stoop.png" alt="">Stoop
-            </button>
+        <div class="showcase">
+          <div class="plate">
+            <div class="reticle" aria-hidden="true"></div>
+            <div class="lockup">
+              <img id="symbol" src="marks/barb.png" alt="Mutant osprey">
+              <span class="mk-wordmark" hidden>MutantKit</span>
+            </div>
           </div>
-          <div aria-live="polite">
-            <h2 id="name">Barb</h2>
-            <p id="description"></p>
+          <div class="chooser">
+            <div class="mk-label split"><span>Choose a variant</span><span id="index">01 / 05</span></div>
+            <div class="options" role="group" aria-label="Choose a mark">
+              <button aria-pressed="true" data-copy="Two slashes of blue cut through the eye stripe. A second pair of wings repeats the mutation." data-alt="Diving osprey with four swept wings and twin blue eyes">
+                <img src="marks/barb.png" alt="">Barb
+              </button>
+              <button aria-pressed="false" data-copy="A wider black mask frames two blue blades. The larger eyes keep the mutation visible at smaller sizes." data-alt="Diving osprey with two broad blue eyes and a smooth white crown">
+                <img src="marks/fang.png" alt="">Fang
+              </button>
+              <button aria-pressed="false" data-copy="The wings tuck close together. A single curve runs from the leading edge to the tip of the beak." data-alt="Twin-eyed osprey with four closely swept wings">
+                <img src="marks/talon.png" alt="">Talon
+              </button>
+              <button aria-pressed="false" data-copy="A hooked beak leads the dive. Four curved blades follow the line of the osprey’s brow." data-alt="Diving osprey with four curved blade wings and a white slit eye">
+                <img src="marks/razor.png" alt="">Razor
+              </button>
+              <button aria-pressed="false" data-copy="Four angular wings fold into a steep dive. Straight edges make this the simplest mark to trace." data-alt="Angular osprey diving with two pairs of pointed wings">
+                <img src="marks/stoop.png" alt="">Stoop
+              </button>
+            </div>
+            <div aria-live="polite">
+              <h3 id="name">Barb</h3>
+              <p id="description"></p>
+            </div>
+            <a class="mk-button" id="download" href="marks/barb.png" download="mutantkit-barb.png">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+              <span>Download PNG</span>
+            </a>
           </div>
-          <a class="mk-button" id="download" href="marks/barb.png" download="mutantkit-barb.png">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
-            Download PNG
-          </a>
         </div>
+        <div class="specs mk-mono split"><span>1254 × 1254 px &nbsp; / &nbsp; White background</span><span>Clear space ≥ ¼ mark width &nbsp; / &nbsp; Minimum 32 px</span></div>
       </div>
-      <div class="specs mk-mono split"><span>1254 × 1254 px &nbsp; / &nbsp; White background</span><span>Clear space ≥ ¼ mark width &nbsp; / &nbsp; Minimum 32 px</span></div>
     </section>
-    <section id="foundations">
+    <section class="wrap" id="foundations">
       <div class="eyebrow mk-label">Foundations</div>
       <h2 class="mk-display">Colour &amp; type</h2>
       <h3 class="mk-heading">Brand palette</h3>
@@ -85,7 +99,7 @@
       <h3 class="mk-heading">Spacing</h3>
       <div id="spacing" class="mk-panel mk-mono"></div>
     </section>
-    <section id="components">
+    <section class="wrap" id="components">
       <div class="eyebrow mk-label">Components</div>
       <h2 class="mk-display">Controls &amp; states</h2>
       <div class="samples">
@@ -93,7 +107,7 @@
           <h3 class="mk-heading">Actions</h3>
           <div class="mk-row">
             <a class="mk-button" href="#report">View report</a>
-            <button class="mk-button mk-button--outline" id="copy">Copy CSS link</button>
+            <button class="mk-button mk-button--outline" id="copy">Copy link tag</button>
             <button class="mk-button" disabled>Running…</button>
           </div>
         </div>
@@ -108,7 +122,7 @@
       <div class="mk-row" id="verdicts"></div>
       <p class="mk-prose">Always show the verdict in words. Keep tooling failures separate from kills, even if a test process exits early.</p>
     </section>
-    <section id="report">
+    <section class="wrap" id="report">
       <div class="eyebrow mk-label">Report &nbsp;/&nbsp; Sample data</div>
       <h2 class="mk-display">Mutation report</h2>
       <div class="mk-panel report">
@@ -133,18 +147,18 @@
               <tr><td>ledger:49</td><td>0 → 1</td><td><span class="mk-badge" data-status="CompileError">Compile error</span></td></tr>
               <tr><td>ledger:55</td><td>== → !=</td><td><span class="mk-badge" data-status="RuntimeError">Runtime error</span></td></tr>
               <tr><td>ledger:62</td><td>1 → 0</td><td><span class="mk-badge" data-status="Ignored">Ignored</span></td></tr>
-              <tr><td>orders:13</td><td>+ → −</td><td></td></tr>
-              <tr><td>orders:21</td><td>&lt; → &gt;</td><td></td></tr>
-              <tr><td>orders:33</td><td>1 → 0</td><td></td></tr>
-              <tr><td>orders:58</td><td>== → !=</td><td></td></tr>
+              <tr><td>orders:13</td><td>+ → −</td><td data-repeat="Killed"></td></tr>
+              <tr><td>orders:21</td><td>&lt; → &gt;</td><td data-repeat="Killed"></td></tr>
+              <tr><td>orders:33</td><td>1 → 0</td><td data-repeat="Killed"></td></tr>
+              <tr><td>orders:58</td><td>== → !=</td><td data-repeat="Killed"></td></tr>
             </tbody>
           </table>
         </div>
         <output class="mk-mono" id="count" for="filter"></output>
       </div>
     </section>
-    <footer class="mk-row">
-      <a href="mutantkit.css" download>Download CSS</a><a href="README.md">Usage guide</a><a href="#identity">Back to top ↑</a>
+    <footer class="mk-row wrap">
+      <a href="mutantkit.css" download>Download CSS</a><a href="flight.svg" download>Download pattern</a><a href="README.md">Usage guide</a><a href="#identity">Back to top ↑</a>
     </footer>
   </main>
   <output class="mk-mono" id="notice" role="status"></output>
