@@ -2,12 +2,14 @@
 //! (`[MODEL-SOURCE]`, `[MODEL-MUTANT-ID]`, `[PROTOCOL-MESSAGES]`, `[PROTOCOL-VERSION]`, `[PROTOCOL-FAILURE]`).
 
 use std::fs;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use mutantkit_model::{
-    Event, GeneratorInfo, GeneratorReply, GeneratorRequest, MODEL_VERSION, MutantIdInput,
-    ProtocolError, RunnerInfo, RunnerReply, RunnerRequest, check_model_version,
-    collapse_whitespace, decode_json_line, decode_tdbin, encode_json_line, encode_tdbin, mutant_id,
+    CommandEnd, Deadline, Event, ExitCode, GeneratorInfo, GeneratorReply, GeneratorRequest,
+    MODEL_VERSION, MutantIdInput, OperatorClass, ProtocolError, RunOutcome, RunnerInfo,
+    RunnerReply, RunnerRequest, SkipReason, Status, check_model_version, collapse_whitespace,
+    decode_json_line, decode_tdbin, encode_json_line, encode_tdbin, mutant_id,
     validate_generator_reply, validate_runner_reply,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -254,4 +256,97 @@ fn malformed_json_and_tdbin_frames_are_refused() {
         .to_string()
         .contains("runner refused request: denied")
     );
+}
+
+struct BadJson;
+
+impl Serialize for BadJson {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("unserializable value"))
+    }
+}
+
+struct BadTdbin;
+
+impl tdbin::Struct for BadTdbin {
+    const DATA_WORDS: u16 = 0;
+    const PTR_WORDS: u16 = 0;
+    const LAYOUT_HASH: u64 = 1;
+
+    fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
+        w.scalar(at, 99, 0)
+    }
+
+    fn read_struct(_: &tdbin::Reader<'_>, _: usize) -> Result<Self, tdbin::DecodeError> {
+        Ok(Self)
+    }
+}
+
+struct BadOrdinal<T>(PhantomData<T>);
+
+impl<T: tdbin::Struct> tdbin::Struct for BadOrdinal<T> {
+    const DATA_WORDS: u16 = T::DATA_WORDS;
+    const PTR_WORDS: u16 = T::PTR_WORDS;
+    const LAYOUT_HASH: u64 = T::LAYOUT_HASH;
+
+    fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
+        w.scalar(at, 0, 99)
+    }
+
+    fn read_struct(_: &tdbin::Reader<'_>, _: usize) -> Result<Self, tdbin::DecodeError> {
+        Ok(Self(PhantomData))
+    }
+}
+
+fn assert_unknown_variant_refused<T: tdbin::Struct + std::fmt::Debug>(label: &'static str) {
+    let encoded = encode_tdbin(label, &BadOrdinal::<T>(PhantomData));
+    assert!(encoded.is_ok(), "{label} forged ordinal frame must encode");
+    if let Ok(bytes) = encoded {
+        let decoded: Result<T, ProtocolError> = decode_tdbin(label, &bytes);
+        assert!(
+            matches!(decoded, Err(ProtocolError::MalformedTdbin { .. })),
+            "{label} unknown ordinal must return MalformedTdbin, got {decoded:?}"
+        );
+    }
+}
+
+#[test]
+fn command_end_defaults_unknown_ordinals_and_encode_errors() {
+    assert_roundtrip_all(
+        "CommandEnd",
+        &[
+            CommandEnd::Exited(ExitCode { code: 0 }),
+            CommandEnd::Exited(ExitCode { code: 137 }),
+            CommandEnd::TimedOut(Deadline { millis: 6500 }),
+            CommandEnd::Died("killed by signal 9".to_owned()),
+        ],
+    );
+
+    assert_roundtrip_all("SkipReason", &[SkipReason::default()]);
+    assert_roundtrip_all("Status", &[Status::default()]);
+    assert_roundtrip_all("RunOutcome", &[RunOutcome::default()]);
+    assert_roundtrip_all("CommandEnd", &[CommandEnd::default()]);
+    assert_roundtrip_all("GeneratorReply", &[GeneratorReply::default()]);
+    assert_roundtrip_all("RunnerReply", &[RunnerReply::default()]);
+    assert_roundtrip_all("Event", &[Event::default()]);
+
+    assert_unknown_variant_refused::<OperatorClass>("OperatorClass");
+    assert_unknown_variant_refused::<SkipReason>("SkipReason");
+    assert_unknown_variant_refused::<Status>("Status");
+    assert_unknown_variant_refused::<RunOutcome>("RunOutcome");
+    assert_unknown_variant_refused::<CommandEnd>("CommandEnd");
+    assert_unknown_variant_refused::<GeneratorRequest>("GeneratorRequest");
+    assert_unknown_variant_refused::<GeneratorReply>("GeneratorReply");
+    assert_unknown_variant_refused::<RunnerRequest>("RunnerRequest");
+    assert_unknown_variant_refused::<RunnerReply>("RunnerReply");
+    assert_unknown_variant_refused::<Event>("Event");
+
+    assert!(matches!(
+        encode_json_line("BadJson", &BadJson),
+        Err(ProtocolError::MalformedJson { context: "BadJson", .. })
+    ));
+    assert!(matches!(
+        encode_tdbin("BadTdbin", &BadTdbin),
+        Err(ProtocolError::MalformedTdbin { context: "BadTdbin", .. })
+    ));
 }
