@@ -49,6 +49,10 @@ type Dispatch =
     remaining : List<IndexedMutant>
     sent : bool
 
+type FlushStep =
+    flush : FlushState
+    fatal : string
+
 maxWorkerBudgetMillis () = 604800000
 
 workerBudget(deadlines, count) =
@@ -125,21 +129,32 @@ dispatchOne(inCh, remaining, fatal) =
                     send inCh (RunJob(_0 = head))
                     Dispatch(remaining = tail, sent = true)
 
+// Flush newly ready results while healthy; a write failure turns fatal without aborting the loop so every live worker
+// still gets `Shutdown` before `await` [EXEC-WORKERS] [REPORT-EVENTS].
+advanceFlush(st, d) =
+    match st.fatal == ""
+        false => FlushStep(flush = st.flush, fatal = st.fatal)
+        true =>
+            added = FlushState(ctx = st.flush.ctx, pending = mapSet(st.flush.pending, "${d.index}", d.result), nextIndex = st.flush.nextIndex, results = st.flush.results)
+            match flushReady added
+                Success flushed => FlushStep(flush = flushed, fatal = "")
+                Error why => FlushStep(flush = st.flush, fatal = why)
+
 handleDone(doneCh, st, d) =
-    added = FlushState(ctx = st.flush.ctx, pending = mapSet(st.flush.pending, "${d.index}", d.result), nextIndex = st.flush.nextIndex, results = st.flush.results)
-    use flushed <- andThen (flushReady added)
+    step = advanceFlush(st, d)
     match d.retired
-        true => coordLoop(doneCh, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, flush = flushed, fatal = st.fatal))
+        true => coordLoop(doneCh, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, flush = step.flush, fatal = step.fatal))
         false =>
-            step = dispatchOne(d.inCh, st.remaining, st.fatal)
-            nextFlight = match step.sent
+            next = dispatchOne(d.inCh, st.remaining, step.fatal)
+            nextFlight = match next.sent
                 true => st.inFlight
                 false => wrapSub st.inFlight 1
-            coordLoop(doneCh, CoordState(remaining = step.remaining, inFlight = nextFlight, flush = flushed, fatal = st.fatal))
+            coordLoop(doneCh, CoordState(remaining = next.remaining, inFlight = nextFlight, flush = step.flush, fatal = step.fatal))
 
+// Never exits while any worker is in flight: every live worker receives `Shutdown` on every exit path [EXEC-WORKERS].
 coordLoop(doneCh, st) =
     match st.inFlight <= 0
-        true => Success(value = st)
+        true => st
         false =>
             match recv doneCh
                 WorkerFailed why => coordLoop(doneCh, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, flush = st.flush, fatal = firstError(st.fatal, why)))
@@ -185,7 +200,6 @@ runWorkerPool(root, jobs, ctx, skipped, mutants) =
     budget = workerBudget(ctx.deadlines, listLength mutants)
     fibers = mapList slots (\s => spawn(deadline: budget) workerLoop(ctx, s.workspace, s.inCh, doneCh, 0))
     initial = seedSlots(slots, indexMutants mutants, 0, FlushState(ctx = ctx, pending = Map (), nextIndex = 0, results = skipped))
-    result = coordLoop(doneCh, initial)
+    done = coordLoop(doneCh, initial)
     _ = mapList fibers (\f => await f ?: 0)
-    use done <- andThen result
     finishPool done
