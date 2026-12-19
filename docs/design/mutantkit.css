@@ -1,0 +1,140 @@
+/* MutantKit · Apply .mk to the document or an isolated component root. */
+.mk {
+  --mk-ink: #090a10;
+  --mk-paper: #ffffff;
+  --mk-cobalt: #203cff;
+  --mk-canvas: #f5f6f9;
+  --mk-surface: var(--mk-paper);
+  --mk-text: var(--mk-ink);
+  --mk-secondary: #52596a;
+  --mk-line: #d6d9e2;
+  --mk-border: #777f90;
+  --mk-action: var(--mk-cobalt);
+  --mk-hover: #142bcc;
+  --mk-on-action: var(--mk-paper);
+  --mk-positive: #006644;
+  --mk-negative: #af2636;
+  --mk-warning: #885000;
+  --mk-error: #7c27ae;
+  --mk-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mk-mono: "SFMono-Regular", Menlo, Consolas, monospace;
+  --mk-small: .8125rem;
+  --mk-body: 1rem;
+  --mk-heading: 1.5rem;
+  --mk-display: clamp(2.5rem, 5vw, 4.5rem);
+  --mk-1: 4px;
+  --mk-2: 8px;
+  --mk-3: 12px;
+  --mk-4: 16px;
+  --mk-6: 24px;
+  --mk-8: 32px;
+  --mk-12: 48px;
+  --mk-16: 64px;
+  --mk-radius: 4px;
+  --mk-target: 44px;
+  --mk-speed: 140ms;
+  color-scheme: light;
+  color: var(--mk-text);
+  background: var(--mk-canvas);
+  font: var(--mk-body)/1.5 var(--mk-sans);
+}
+.mk[data-theme="dark"] {
+  color-scheme: dark;
+  --mk-canvas: #0c0e15;
+  --mk-surface: #161923;
+  --mk-text: #f6f7fd;
+  --mk-secondary: #b4bacb;
+  --mk-line: #353a49;
+  --mk-border: #888fa2;
+  --mk-action: #98acff;
+  --mk-hover: #beccff;
+  --mk-on-action: var(--mk-ink);
+  --mk-positive: #63dfb3;
+  --mk-negative: #ff919d;
+  --mk-warning: #ffc364;
+  --mk-error: #d5a0ff;
+}
+.mk *, .mk *::before, .mk *::after { box-sizing: border-box }
+.mk :focus-visible { outline: 3px solid var(--mk-action); outline-offset: 4px }
+.mk :disabled { opacity: .48; cursor: not-allowed }
+.mk-display, .mk-heading, .mk-wordmark {
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -.055em;
+  margin: 0;
+}
+.mk-display { font-size: var(--mk-display) }
+.mk-heading { font-size: var(--mk-heading); letter-spacing: -.035em; line-height: 1.2 }
+.mk-wordmark { font-size: 1.5em; letter-spacing: -.065em }
+.mk-mono, .mk-label, .mk-badge, .mk-table { font: var(--mk-small)/1.5 var(--mk-mono) }
+.mk-label { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em }
+.mk-prose { max-width: 62ch; color: var(--mk-secondary) }
+.mk-panel { border: 1px solid var(--mk-line); background: var(--mk-surface); padding: var(--mk-6) }
+.mk-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--mk-3) }
+.mk-button, .mk-input {
+  border-radius: var(--mk-radius);
+  min-height: var(--mk-target);
+  padding: var(--mk-2) var(--mk-4);
+  font: 600 .9375rem/1.25 var(--mk-sans);
+  transition: background-color var(--mk-speed), border-color var(--mk-speed);
+}
+.mk-button {
+  display: inline-flex;
+  gap: var(--mk-2);
+  align-items: center;
+  justify-content: center;
+  background: var(--mk-action);
+  color: var(--mk-on-action);
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.mk-button:not(:disabled):hover { background: var(--mk-hover) }
+.mk-button--outline, .mk-input {
+  background: var(--mk-surface);
+  color: var(--mk-text);
+  border: 1px solid var(--mk-border);
+}
+.mk-button--outline:not(:disabled):hover { background: var(--mk-canvas); border-color: var(--mk-action) }
+.mk-button:active:not(:disabled) { transform: translateY(1px) }
+.mk-input { font-weight: 400; padding-inline: var(--mk-3); max-width: 100% }
+.mk-input[aria-invalid="true"] { border-color: var(--mk-negative) }
+.mk-input::placeholder { color: var(--mk-secondary); opacity: 1 }
+.mk-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+.mk-table :is(th, td) { text-align: left; border-bottom: 1px solid var(--mk-line); padding: var(--mk-3) var(--mk-2) }
+.mk-table th { color: var(--mk-secondary); font-weight: 500 }
+.mk-table tbody tr:last-child td { border-bottom: none }
+.mk-badge {
+  --tone: var(--mk-secondary);
+  display: inline-flex;
+  gap: var(--mk-2);
+  align-items: center;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 9%, var(--mk-surface));
+  padding: var(--mk-1) var(--mk-2);
+  border-radius: var(--mk-radius);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mk-badge::before { content: "–" / ""; font-weight: 700 }
+.mk-badge[data-status="Killed"] { --tone: var(--mk-positive) }
+.mk-badge[data-status="Killed"]::before { content: "✓" / "" }
+.mk-badge[data-status="Survived"] { --tone: var(--mk-negative) }
+.mk-badge[data-status="Survived"]::before { content: "◆" / "" }
+.mk-badge[data-status="NoCoverage"] { --tone: var(--mk-warning) }
+.mk-badge[data-status="NoCoverage"]::before { content: "○" / "" }
+.mk-badge[data-status="Timeout"] { --tone: var(--mk-action) }
+.mk-badge[data-status="Timeout"]::before { content: "◷" / "" }
+.mk-badge:is([data-status="CompileError"], [data-status="RuntimeError"]) { --tone: var(--mk-error) }
+.mk-badge:is([data-status="CompileError"], [data-status="RuntimeError"])::before { content: "!" / "" }
+.mk-meter { display: block; width: 100%; height: var(--mk-2); background: var(--mk-line); border: 0; appearance: none }
+.mk-meter::-webkit-progress-bar { background: var(--mk-line) }
+.mk-meter::-webkit-progress-value { background: var(--mk-action) }
+.mk-meter::-moz-progress-bar { background: var(--mk-action) }
+@media (prefers-reduced-motion: reduce) {
+  .mk { --mk-speed: 0ms }
+  .mk-button:active:not(:disabled) { transform: none }
+}
+@media (forced-colors: active) {
+  .mk-badge, .mk-meter { border: 1px solid CanvasText }
+}
