@@ -48,7 +48,7 @@ Three Rust crates remain under `src/toolchain/` from before this rule (`mutantki
 
 | Legacy crate | Becomes |
 | --- | --- |
-| `mutantkit-treesitter` | An Osprey program that calls tree-sitter's C library through Osprey's foreign function interface ([GENERATOR-TREESITTER]); the packs stay data |
+| `mutantkit-treesitter` | A pure Osprey program: an Osprey parser that reads each grammar's own `grammar.json` and an Osprey matcher for the packs' query files ([GENERATOR-TREESITTER]); no C, no foreign function interface, the packs stay data |
 | `mutantkit-model` | Deleted with the last Rust program: the Osprey model code generated from [docs/models/mutation.td](../models/mutation.td) is the only one |
 | `mutantkit-exec` | Osprey's own process builtins, when [osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787) and [#788](https://github.com/Nimblesite/osprey/issues/788) ship ([RUNNER-COMMAND-EXEC]) |
 
@@ -146,12 +146,17 @@ A generator answers one question: given these files, where could the code be wro
 
 One program serves every language that has a tree-sitter grammar. A language is a **pack**: data, not code.
 
-- A pack is a directory: the grammar, `operators.toml`, and tree-sitter query files.
+- A pack is a directory: the grammar's `grammar.json`, `operators.toml`, and tree-sitter query files.
 - Each operator is a query that captures a node, plus a replacement template over its captures. `core/relational.boundary` for Dart is a query matching a relational operator token and the table `<` → `<=`, `<=` → `<`, `>` → `>=`, `>=` → `>`.
 - Arid rules and suppression comments are queries too.
 - This is dart_mutant's parser and mutators, cut loose from Dart: the walker becomes generic, the Dart knowledge becomes the first pack.
 
-The generator is a program plugin ([ARCH-PLUGIN-FORMS]). Today it is legacy Rust under `src/toolchain/`; Rust is banned ([ARCH-OSPREY-ONLY]), so it is ported to an Osprey program that calls tree-sitter's C library through Osprey's foreign function interface, and the Rust is deleted.
+The generator is a program plugin ([ARCH-PLUGIN-FORMS]). Today it is legacy Rust under `src/toolchain/`; Rust is banned ([ARCH-OSPREY-ONLY]), so it is ported to pure Osprey and the Rust is deleted. No C is linked or called:
+
+- **Grammar = data.** Every tree-sitter grammar ships `src/grammar.json`, the rules its C parser is generated from. The Osprey parser interprets those rules (sequence, choice, repeat, precedence, token, pattern) and builds the same named-node tree, so the packs' queries are unchanged.
+- **External tokens = data.** What a grammar's hand-written C scanner recognises (Dart's string templates and nested block comments) becomes token rules in the pack.
+- **Queries in Osprey.** An Osprey matcher runs the packs' `.scm` patterns (node kinds, fields, captures, `#eq?` and `#match?`) and returns captures with byte spans.
+- **Proof of the port:** the corpora, the Dart compile test and every list and conformance fixture give the same mutants, byte for byte, as the Rust generator before it is deleted.
 
 ### The Osprey generator [GENERATOR-OSPREY]
 
@@ -517,7 +522,6 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Read `mutantkit.toml` | Missing: no TOML decoder in the standard library ([osprey#774](https://github.com/Nimblesite/osprey/issues/774)). Blocks [CONFIG-FILE]; `mutantkit list` takes arguments until it ships |
 | Prove a package's own functions | Missing: `osprey prove check` is not built, so no theorem can name MutantKit code ([osprey#775](https://github.com/Nimblesite/osprey/issues/775)). Until it ships the theorems of [PROOF-ENGINE] are proved in Lean about a mirror of the code (`proofs/`), and the end-to-end tests pin the same properties on the code itself |
 | Ranges the compiler checks (`types=bounded`, `@bound`, `@requires`, `@ensures`) | Documented, still not enforced on 0.47.0: an out-of-range call compiles (`--check --warnings-as-errors`, `--analyse`) and runs in both `.osp` and `.ospml` ([osprey#781](https://github.com/Nimblesite/osprey/issues/781)). Blocks the guarantees of [PROOF-ENGINE]; no annotation is written until it is checked, because an unchecked one reads as a guarantee and is not |
-| Call tree-sitter's C library ([ARCH-OSPREY-ONLY], [GENERATOR-TREESITTER]) | Pointer calls work on 0.47.0 (a parser is made, given a grammar and parses). Missing: a record in an `extern` is silently passed as a pointer, so every `TSNode` call segfaults ([osprey#795](https://github.com/Nimblesite/osprey/issues/795)), and the ML flavor cannot parse an `extern` with two or more parameters ([osprey#796](https://github.com/Nimblesite/osprey/issues/796)). Also missing: reading C memory behind a `Ptr` (a `uint32` out-parameter, a struct a call fills, an array of captures: [osprey#798](https://github.com/Nimblesite/osprey/issues/798)), and any way to get the grammar libraries, which only exist as C source ([osprey#799](https://github.com/Nimblesite/osprey/issues/799)). Blocks the Osprey port of the tree-sitter generator; the binding is written in the default flavor until #796 ships |
 | A canonical path, and a file's mode set | Still missing on 0.47.0: `realPath` and `setFileMode` are undefined (`fileMode` reads only) ([osprey#777](https://github.com/Nimblesite/osprey/issues/777)). Worked around by running the system's `realpath` for the run folder check ([SAFETY-SOURCE-UNTOUCHED]) and `cp -Pp` on the copy ([EXEC-WORKSPACE]) |
 | Read and set a file's modification time | Still missing on 0.47.0: `fileMtime` and `setFileMtime` are undefined ([osprey#782](https://github.com/Nimblesite/osprey/issues/782)). Worked around by `cp -Pp` when copying and `stat` + `touch -d` to advance every mutant write and restore past any previous second ([EXEC-WORKSPACE]) |
 | Unicode NFC normalization for file paths | Missing: no `normalizeNfc` in the standard library ([osprey#785](https://github.com/Nimblesite/osprey/issues/785)). Worked around by calling core `perl` (`Unicode::Normalize`) only when a non-ASCII reply path does not exact-match a discovered file ([SAFETY-INPUT]) |
