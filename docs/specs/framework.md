@@ -260,7 +260,7 @@ Schemata are an optimization with a proof obligation: with the switch unset the 
 
 ### Nothing escapes [SAFETY-CLEANUP]
 
-When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner). On Osprey 0.46.2 a child outlives a `SIGKILL`ed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), and the engine does not ship before that is fixed.
+When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner). On Osprey 0.46.3 a child outlives a `SIGKILL`ed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), and the engine does not ship before that is fixed.
 
 ### Untrusted input [SAFETY-INPUT]
 
@@ -456,7 +456,7 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Need | State |
 | --- | --- |
 | Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the first release |
-| Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.2 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Blocks [SAFETY-CLEANUP] |
+| Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.3 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Blocks [SAFETY-CLEANUP] |
 | Start a process from an argument list, in a folder, capturing output | Present (`runArgv`) |
 | Many child processes at once, from fibers | Present; to be measured at 16 workers |
 | Copy a directory tree | No builtin; written here over `listDir` and the byte file functions. Measured on 0.46.2: 10,000 files in 1.83 s against 1.96 s for `cp -R` |
