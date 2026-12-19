@@ -93,3 +93,22 @@ The interim generator lives here until the Osprey repository ships its own type-
 - [ ] `--matrix` and the subsumption-corrected score ([SCORE-SUBSUMED])
 - [ ] An editor extension over the `events` stream ([REPORT-EVENTS])
 - [ ] MutantKit run on itself in CI, with its own ratchet ([CONFORM-SUITE], [SCORE-THRESHOLD])
+
+## Review leads
+
+From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduced by a failing end-to-end test, then fixed; a lead that does not reproduce is deleted with the reason.
+
+- [x] 5. A Timeout reached beside other mutants is judged again alone ([EXEC-LOAD]) (6acd5e0)
+- [ ] 12. A link planted in the copy by a build or test makes the engine write the mutant into the user's tree ([SAFETY-SOURCE-UNTOUCHED])
+- [ ] 1. No limit on the share of mutants left out as CompileError: a run with most of them excluded passes ([SCORE-HONEST])
+- [ ] 2. `--build` is taken on trust: a build step that compiles nothing leaves false kills ([RUNNER-OUTCOME])
+- [ ] 3. The build deadline comes from one warm build; each extra worker's first build is cold ([EXEC-LOAD], side-by-side baseline)
+- [ ] 4, 8. File times in the copy: a same-second, same-size mutant is invisible to a cache keyed on time and size; the copy makes stale artifacts look fresh ([EXEC-WORKSPACE])
+- [ ] 6, 7. What a build or test leaves in the copy is never reset, and the copy is never checked against discovery again ([EXEC-WORKSPACE])
+- [ ] 10. The helper kills the process group, not the tree: a child in a new session survives and can hang the engine ([SAFETY-CLEANUP], [RUNNER-COMMAND-EXEC])
+- [ ] 11. A test process killed by a signal the mutant caused is a RuntimeError, not a kill ([RUNNER-OUTCOME])
+- [ ] 13. The same edit under two ids, or in both lists, runs and counts twice ([MODEL-MUTANT-ID])
+- [ ] 14. A killed engine leaves `workspace/` behind; a failed removal is swallowed ([SAFETY-CLEANUP])
+- [ ] 15. A file name in another Unicode normal form refuses the whole reply ([SAFETY-INPUT])
+- [ ] 16. Speed: the events file is rewritten for every event (osprey#778), copies are made one after another, no test selection ([SCHED-SELECT])
+
