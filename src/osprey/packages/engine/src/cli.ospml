@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit run <project-root> <generator-reply.json> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>]"
+usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit run <project-root> <generator-reply.json> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -36,14 +36,14 @@ listOutcome(root, reply, language, suffixes) =
 
 // The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
 // A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
-reportExit(events, threshold) =
+reportExit(events, threshold, maxCompileErrorPercent) =
     match isComplete events
-        true => runExit(scoreOf (finishedOf events), threshold)
+        true => runExit(scoreOf (finishedOf events), threshold, maxCompileErrorPercent)
         false => exitCouldNotRun ()
 
-reportOutcome(folder, threshold) =
+reportOutcome(folder, threshold, maxCompileErrorPercent) =
     match rebuildReports folder
-        Success events => CliOutcome(code = reportExit(events, threshold), text = terminalReport events)
+        Success events => CliOutcome(code = reportExit(events, threshold, maxCompileErrorPercent), text = terminalReport(events, maxCompileErrorPercent))
         Error why => cmdFailed("report", why)
 
 runFailed why = cmdFailed("run", why)
@@ -56,7 +56,7 @@ withNote(outcome, note) =
 // A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
 afterRun(a, result) =
     match result
-        Success done => withNote(reportOutcome(a.out, a.threshold), done.note)
+        Success done => withNote(reportOutcome(a.out, a.threshold, defaultMaxCompileErrorPercent ()), done.note)
         Error why =>
             match readFile "${a.out}/${eventsFileName ()}"
                 Success _ => runFailed why
@@ -79,16 +79,30 @@ runArgsOutcome(fixed, rest) =
         Success a => runOutcome a
         Error why => CliOutcome(code = exitCouldNotRun (), text = why)
 
-reportThreshold(folder, t) =
-    match isPercent t
-        true => reportOutcome(folder, Some(value = parseFloat t ?: 0.0))
-        false => CliOutcome(code = exitCouldNotRun (), text = usageText ())
+reportOptionFits(flag, value) =
+    match flag
+        "--threshold" => isPercent value
+        "--max-compile-error" => wholeWithin(value, 0, 100)
+        _ => false
+
+splitReportOptions(rest, options) =
+    match rest
+        [] => Success(value = options)
+        [flag, value, ...tail] =>
+            match reportOptionFits(flag, value)
+                true => splitReportOptions(tail, listAppend options [flag, value])
+                false => Error(message = usageText ())
+        _ => Error(message = usageText ())
+
+reportArgsOutcome(folder, rest) =
+    match splitReportOptions(rest, [])
+        Error why => CliOutcome(code = exitCouldNotRun (), text = why)
+        Success options => reportOutcome(folder, thresholdOf options, intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ()))
 
 // Exit 0 with the output, or 2 with the reason it could not run.
 cliMain argv =
     match argv
         ["list", root, reply, language, first, ...rest] => listOutcome(root, reply, language, listConcat [first] rest)
         ["run", root, reply, out, language, suffixes, ...rest] => runArgsOutcome([root, reply, out, language, suffixes], rest)
-        ["report", folder] => reportOutcome(folder, None)
-        ["report", folder, "--threshold", t] => reportThreshold(folder, t)
+        ["report", folder, ...rest] => reportArgsOutcome(folder, rest)
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())

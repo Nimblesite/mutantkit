@@ -107,7 +107,7 @@ From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduce
 - [ ] 6, 7. What a build or test leaves in the copy is never reset, and the copy is never checked against discovery again ([EXEC-WORKSPACE])
 - [ ] 10. The helper kills the process group, not the tree: a child in a new session survives and can hang the engine ([SAFETY-CLEANUP], [RUNNER-COMMAND-EXEC])
 - [ ] 11. A test process killed by a signal the mutant caused is a RuntimeError, not a kill ([RUNNER-OUTCOME])
-- [ ] 13. The same edit under two ids, or in both lists, runs and counts twice ([MODEL-MUTANT-ID])
+- [x] 13. The same edit under two ids, or in both lists, runs and counts twice ([MODEL-MUTANT-ID]) (a35e77e)
 - [ ] 14. A killed engine leaves `workspace/` behind; a failed removal is swallowed ([SAFETY-CLEANUP])
 - [ ] 15. A file name in another Unicode normal form refuses the whole reply ([SAFETY-INPUT])
 - [ ] 16. Speed: the events file is rewritten for every event (osprey#778), copies are made one after another, no test selection ([SCHED-SELECT])

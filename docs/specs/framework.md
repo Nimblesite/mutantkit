@@ -334,7 +334,7 @@ Both are percentages, absent when the denominator is zero. Only the engine compu
 
 ### Tooling failures are never kills [SCORE-HONEST]
 
-A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong. A run whose events end without `RunFinished` stopped or was killed: the terminal report says it is incomplete and how many mutants have a verdict, and the run fails (exit 2) whatever the partial score. The elements report keeps the verdicts it has; its format has no field for an unfinished run.
+A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong. Likewise, excluding too many non-compiling mutants biases the score over the remaining few ([Papadakis2019]): if more than 25% (configurable via `--max-compile-error`) of attempted (non-`Ignored`) mutants end in `CompileError`, the run fails (exit 2) whatever the score, and the terminal report says how many failed to compile. A run whose events end without `RunFinished` stopped or was killed: the terminal report says it is incomplete and how many mutants have a verdict, and the run fails (exit 2) whatever the partial score. The elements report keeps the verdicts it has; its format has no field for an unfinished run.
 
 ### Threshold [SCORE-THRESHOLD]
 
@@ -425,7 +425,7 @@ A preset is a named, versioned configuration shipped by a package: `mutantkit --
 | --- | --- |
 | 0 | Ran, and the score met the threshold |
 | 1 | Ran, and the score is below the threshold or the ratchet |
-| 2 | Could not run: bad configuration, red baseline, plugin failure, too many `RuntimeError` |
+| 2 | Could not run: bad configuration, red baseline, plugin failure, too many `RuntimeError` or `CompileError` |
 
 ## Conformance [CONFORM-SUITE]
 

@@ -99,12 +99,47 @@ theorem nothing_detected_scores_zero (rs : List Status) (h0 : detected rs = 0) (
     mutationScore rs = some 0 := by
   simp [mutationScore, percent, hv, h0]
 
-/-- More than 1% of mutants in `RuntimeError` fails the run: `scoreIsHonest` [SCORE-HONEST]. -/
-def honest (rs : List Status) : Bool := count .runtimeError rs * 100 ≤ rs.length
+/-- Attempted mutants: every mutant that was not `Ignored` (`attemptedOf` in `score.ospml`). -/
+def attempted (rs : List Status) : Nat := rs.length - count .ignored rs
 
-/-- A run with no runtime error is always honest. -/
-theorem no_runtime_error_is_honest (rs : List Status) (h : count .runtimeError rs = 0) : honest rs = true := by
-  simp [honest, h]
+/-- More than 1% of mutants in `RuntimeError` fails the run (`runtimeErrorsHonest`). -/
+def runtimeErrorsHonest (rs : List Status) : Bool := count .runtimeError rs * 100 ≤ rs.length
+
+/-- More than `maxCompileErrorPercent`% of attempted mutants in `CompileError` fails the run
+(`compileErrorsHonest` in `score.ospml`, [SCORE-HONEST] [Papadakis2019]). -/
+def compileErrorsHonest (rs : List Status) (maxCompileErrorPercent : Nat) : Bool :=
+  count .compileError rs * 100 ≤ maxCompileErrorPercent * attempted rs
+
+/-- `scoreIsHonest` in `score.ospml`: both `RuntimeError` and `CompileError` shares stay within their limits. -/
+def honest (rs : List Status) (maxCompileErrorPercent : Nat := 25) : Bool :=
+  runtimeErrorsHonest rs && compileErrorsHonest rs maxCompileErrorPercent
+
+/-- A run with no runtime error and no compile error is always honest, for any compile-error limit. -/
+theorem no_errors_is_honest (rs : List Status) (maxP : Nat)
+    (hr : count .runtimeError rs = 0) (hc : count .compileError rs = 0) :
+    honest rs maxP = true := by
+  simp [honest, runtimeErrorsHonest, compileErrorsHonest, hr, hc]
+
+/-- An all-`CompileError` attempted run (with at least one `CompileError`) fails honesty for every limit below 100%. -/
+theorem all_compile_error_is_dishonest (rs : List Status) (maxP : Nat)
+    (hlim : maxP < 100) (hpos : 0 < count .compileError rs)
+    (hall : attempted rs = count .compileError rs) :
+    honest rs maxP = false := by
+  have hlt : maxP * attempted rs < count .compileError rs * 100 := by
+    rw [hall]
+    have : maxP * count .compileError rs < 100 * count .compileError rs := Nat.mul_lt_mul_of_pos_right hlim hpos
+    omega
+  have hce : compileErrorsHonest rs maxP = false := by
+    simp [compileErrorsHonest]
+    omega
+  simp [honest, hce]
+
+/-- Adding `Ignored` mutants can never turn a dishonest `CompileError` share into an honest one. -/
+theorem ignored_never_hides_compile_errors (rs : List Status) (maxP : Nat) :
+    compileErrorsHonest (.ignored :: rs) maxP = compileErrorsHonest rs maxP := by
+  have ha : attempted (.ignored :: rs) = attempted rs := by
+    simp [attempted, count, List.filter]
+  simp [compileErrorsHonest, count, List.filter, ha]
 
 /-! ## Deadline [RUNNER-TIMEOUT] -/
 

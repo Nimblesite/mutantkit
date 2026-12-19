@@ -46,6 +46,20 @@ scoreOf results =
 totalOf s =
     wrapAdd (wrapAdd (wrapAdd s.killed s.timeout) (wrapAdd s.survived s.noCoverage)) (wrapAdd (wrapAdd s.compileErrors s.runtimeErrors) s.ignored)
 
+// Default maximum share of attempted (non-ignored) mutants that may end in CompileError before the remaining score
+// is too biased to trust ([SCORE-HONEST], [Papadakis2019]).
+defaultMaxCompileErrorPercent () = 25
+
+// Mutants the engine attempted to judge, excluding Ignored (out of scope, arid, suppressed, sampled, equivalent).
+attemptedOf s = wrapSub (totalOf s) s.ignored
+
 // More than 1% of mutants in RuntimeError fails the run whatever the score [SCORE-HONEST].
-scoreIsHonest s =
-    wrapMul s.runtimeErrors 100 <= totalOf s
+runtimeErrorsHonest s = wrapMul s.runtimeErrors 100 <= totalOf s
+
+// More than `maxCompileErrorPercent`% of attempted mutants in CompileError fails the run [SCORE-HONEST]
+// [Papadakis2019].
+compileErrorsHonest(s, maxCompileErrorPercent) =
+    wrapMul s.compileErrors 100 <= wrapMul maxCompileErrorPercent (attemptedOf s)
+
+scoreIsHonest(s, maxCompileErrorPercent) =
+    runtimeErrorsHonest s && compileErrorsHonest(s, maxCompileErrorPercent)

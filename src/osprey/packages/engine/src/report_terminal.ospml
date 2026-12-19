@@ -149,10 +149,18 @@ percentText p =
 countsLine s =
     "${totalOf s} mutants: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
 
-honestyLines s =
-    match scoreIsHonest s
+runtimeHonestyLines s =
+    match runtimeErrorsHonest s
         true => []
         false => ["RUN FAILED: ${s.runtimeErrors} of ${totalOf s} mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]"]
+
+compileHonestyLines(s, maxCompileErrorPercent) =
+    match compileErrorsHonest(s, maxCompileErrorPercent)
+        true => []
+        false => ["RUN FAILED: ${s.compileErrors} of ${attemptedOf s} attempted mutants are CompileError (over ${maxCompileErrorPercent}%), so the score would be biased [SCORE-HONEST]"]
+
+honestyLines(s, maxCompileErrorPercent) =
+    listConcat (compileHonestyLines(s, maxCompileErrorPercent)) (runtimeHonestyLines s)
 
 endedInto(acc, e) =
     match e
@@ -172,7 +180,7 @@ incompleteLines(events, results) =
         true => []
         false => ["RUN INCOMPLETE: no RunFinished event, so ${wrapSub (listLength results) (scoreOf results).ignored} of ${foldList events "an unknown number of" (\(acc, e) => toRunInto(acc, e))} mutants to run have a verdict and the score is partial [SCORE-HONEST]"]
 
-terminalReport events =
+terminalReport(events, maxCompileErrorPercent) =
     results = finishedOf events
     ops = defaultOps (foldList events None (\(acc, e) => startInto(acc, e)))
     survivors = foldList [0, 1, 2, 3] [] (\(acc, rank) => listConcat acc (linesOfRank(ops, results, rank)))
@@ -181,4 +189,4 @@ terminalReport events =
         [] => ["No survivors."]
         _ => listConcat ["Survivors (${survivorCount(ops, results)}):"] survivors
     tail = ["MutantKit: ${countsLine s}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
-    joinWith(listConcat (listConcat (listConcat head tail) (honestyLines s)) (incompleteLines(events, results)), "\n")
+    joinWith(listConcat (listConcat (listConcat head tail) (honestyLines(s, maxCompileErrorPercent))) (incompleteLines(events, results)), "\n")
