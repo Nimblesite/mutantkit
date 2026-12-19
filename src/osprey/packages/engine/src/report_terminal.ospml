@@ -100,14 +100,27 @@ lineDistance(r, other) =
         true => wrapSub 0 gap
         false => gap
 
-keepNearby(r, acc, other) =
-    match killedNearby(r, other) && listLength acc < maxNearbyKills
+nearbyInto(r, acc, other) =
+    match killedNearby(r, other)
+        true => listAppend acc other
+        false => acc
+
+keepNearest(acc, other) =
+    match listLength acc < maxNearbyKills
         true => listAppend acc "    killed nearby by the same tests: ${editText other.mutant}"
         false => acc
 
+// Nearest line first; at the same distance, earlier in the file first, so the order never depends on the sort.
+closer(r, a, b) =
+    gap = wrapSub (lineDistance(r, a)) (lineDistance(r, b))
+    match gap == 0
+        true => wrapSub a.mutant.span.startByte b.mutant.span.startByte
+        false => gap
+
 survivorLines(results, r) =
-    nearest = listSortBy results (\(a, b) => wrapSub (lineDistance(r, a)) (lineDistance(r, b)))
-    listConcat [survivorLine r] (foldList nearest [] (\(acc, o) => keepNearby(r, acc, o)))
+    kills = foldList results [] (\(acc, o) => nearbyInto(r, acc, o))
+    nearest = listSortBy kills (\(a, b) => closer(r, a, b))
+    listConcat [survivorLine r] (foldList nearest [] (\(acc, o) => keepNearest(acc, o)))
 
 lineIfRank(ops, results, rank, acc, r) =
     match survivorRank(ops, r) == rank
