@@ -1,80 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t d">
-  <title id="t">MutantKit</title>
-  <desc id="d">A mutant osprey: an angular raptor head with three glowing green eyes, a jagged crest, a hooked beak and a strand of DNA, inside a hexagon.</desc>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#14181f"/>
-      <stop offset="1" stop-color="#05070a"/>
-    </linearGradient>
-    <linearGradient id="head" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f4f7f2"/>
-      <stop offset="1" stop-color="#a9b4ad"/>
-    </linearGradient>
-    <linearGradient id="beak" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffd23f"/>
-      <stop offset="0.45" stop-color="#8a96a3"/>
-      <stop offset="1" stop-color="#252b33"/>
-    </linearGradient>
-    <radialGradient id="eye" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#f6ffd0"/>
-      <stop offset="0.45" stop-color="#b6ff2e"/>
-      <stop offset="1" stop-color="#39d400"/>
-    </radialGradient>
-    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
-      <feGaussianBlur stdDeviation="7" result="b"/>
-      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-  </defs>
-
-  <!-- Badge -->
-  <polygon points="256,14 466,135 466,377 256,498 46,377 46,135" fill="url(#bg)" stroke="#b6ff2e" stroke-width="10" stroke-linejoin="round"/>
-  <polygon points="256,40 443,148 443,364 256,472 69,364 69,148" fill="none" stroke="#39d400" stroke-opacity="0.35" stroke-width="2"/>
-
-  <!-- Crest: jagged feathers swept back, the outer ones mutated green -->
-  <polygon points="150,190 62,120 132,214" fill="#39d400"/>
-  <polygon points="168,168 92,78 160,196" fill="#b6ff2e"/>
-  <polygon points="186,156 128,50 214,160" fill="url(#head)"/>
-  <polygon points="224,146 198,40 262,150" fill="url(#head)"/>
-  <polygon points="146,232 52,196 138,258" fill="#39d400"/>
-
-  <!-- Neck -->
-  <polygon points="96,420 138,258 214,330 300,310 286,372 252,356 262,420 222,400 226,476 180,440 150,470 140,424" fill="url(#head)"/>
-  <polygon points="138,258 214,330 176,356 196,392 150,384 140,424 96,420" fill="#2a3038"/>
-
-  <!-- Head -->
-  <polygon points="132,214 196,150 268,138 336,160 372,206 352,262 300,310 214,330 138,258" fill="url(#head)"/>
-
-  <!-- The osprey's dark eye stripe, running from the beak back down the neck -->
-  <polygon points="356,214 300,196 232,206 168,246 138,258 176,300 236,270 300,252 352,262" fill="#11151a"/>
-
-  <!-- Beak: heavy, hooked, with a notch torn out of it -->
-  <polygon points="336,160 408,188 452,244 446,322 418,372 424,300 396,264 352,262 372,206" fill="url(#beak)" stroke="#05070a" stroke-width="3" stroke-linejoin="round"/>
-  <polygon points="352,262 396,264 408,290 384,312 336,300 300,310" fill="#4a535e" stroke="#05070a" stroke-width="3" stroke-linejoin="round"/>
-  <polygon points="446,322 418,372 430,330" fill="#b6ff2e"/>
-  <polygon points="380,204 400,212 388,224" fill="#05070a"/>
-
-  <!-- Scar across the brow -->
-  <polygon points="250,146 262,144 300,206 290,208" fill="#7c1d1d"/>
-
-  <!-- Three eyes -->
-  <g filter="url(#glow)">
-    <polygon points="268,222 302,212 320,230 296,240 272,236" fill="url(#eye)"/>
-    <polygon points="214,238 240,228 252,244 232,254 212,250" fill="url(#eye)"/>
-    <polygon points="176,260 194,252 202,266 188,274 174,270" fill="url(#eye)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254" role="img" aria-labelledby="title">
+  <title id="title">Fang, the MutantKit osprey</title>
+  <g stroke="#fff" stroke-width="18" stroke-linejoin="round" paint-order="stroke fill">
+    <path fill="#000" d="M297 12
+      C372 211 654 421 776 534 Q892 634 939 760
+      Q1078 872 1134 1024 C1156 1052 1170 1072 1167 1112 Q1163 1167 1111 1223
+      C1134 1118 1060 1101 998 1093 C936 1084 824 1073 779 1097 Q715 1126 728 1234
+      C462 991 305 1011 160 955 C340 947 457 846 686 909
+      C550 794 348 811 229 707 Q89 580 64 347 C250 619 571 692 757 801
+      Q768 809 778 802 Q709 682 608 600 C430 450 258 343 297 12Z"/>
+    <path fill="#0025ff" d="M200 216 C289 373 441 504 597 621 Q681 692 725 763
+      C597 666 349 621 246 457 Q201 356 200 216Z"/>
+    <path fill="#0025ff" d="M117 669 C241 795 481 816 595 871
+      C481 862 394 890 317 874 C232 856 172 801 117 669Z"/>
   </g>
-  <polygon points="290,216 296,216 294,238 288,238" fill="#05070a"/>
-  <polygon points="230,232 235,232 233,252 228,252" fill="#05070a"/>
-  <polygon points="186,256 190,256 188,272 184,272" fill="#05070a"/>
-
-  <!-- A strand of DNA where feathers should be -->
-  <g fill="none" stroke-linecap="round" filter="url(#glow)">
-    <path d="M300 346 C330 362 290 384 320 402 C350 420 310 440 336 456" stroke="#b6ff2e" stroke-width="6"/>
-    <path d="M336 346 C306 362 346 384 316 402 C286 420 340 440 306 456" stroke="#39d400" stroke-width="6"/>
-  </g>
-  <g stroke="#f6ffd0" stroke-width="3" stroke-linecap="round">
-    <line x1="308" y1="356" x2="328" y2="356"/>
-    <line x1="304" y1="392" x2="332" y2="392"/>
-    <line x1="308" y1="412" x2="326" y2="412"/>
-    <line x1="312" y1="446" x2="330" y2="446"/>
-  </g>
+  <path fill="#fff" d="M605 796 Q680 792 757 801 L778 802 Q837 810 896 832 L834 730
+    C941 780 1100 884 1114 1040 C935 906 761 913 605 796Z"/>
+  <path fill="#fff" d="M513 993 C638 974 729 1012 808 1069 Q743 1068 699 1133 Q629 1028 513 993Z"/>
+  <path fill="#0025ff" d="M737 916 846 969 902 1009 819 1001Z M863 938 1076 1039 958 1032Z"/>
 </svg>

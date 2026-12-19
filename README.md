@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="MutantKit logo: a mutant osprey with three glowing green eyes" height="200">
+  <img src="docs/assets/logo.svg" alt="Fang, the four-winged MutantKit osprey with twin blue eyes" height="200">
 </p>
 
 <h1 align="center">MutantKit</h1>
@@ -13,7 +13,8 @@
   <a href="docs/specs/framework.md"><b>Spec</b></a> ·
   <a href="docs/specs/research.md">Research</a> ·
   <a href="docs/models/mutation.td">Model</a> ·
-  <a href="docs/plans/framework.md">Plan</a>
+  <a href="docs/plans/framework.md">Plan</a> ·
+  <a href="docs/design/README.md">Design system</a>
 </p>
 
 <h2>What this is</h2>
@@ -66,4 +67,11 @@
 
 <h2>Licence</h2>
 
-<p>MIT, © NIMBLESITE PTY LTD, Australia (<a href="LICENSE">LICENSE</a>). MutantKit is an independent project. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
+<p>MutantKit is an independent project. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
+
+<hr>
+<p align="center">
+  © 2025–2026 <a href="https://www.nimblesite.co/">NIMBLESITE PTY LTD</a>, Australia ·
+  <a href="https://github.com/Nimblesite/osprey">Osprey on GitHub</a> ·
+  <a href="LICENSE">MIT licence</a>
+</p>
