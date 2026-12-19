@@ -359,6 +359,22 @@ fn safety_refusals_bad_cli_and_compiler_faults() {
     #[cfg(unix)]
     check_unix_refusals(&compiler, proj.path(), &root, ok_osp);
 
+    // Duplicate entries in GenerateJob.files (exact and canonical alias) are refused.
+    let dup_rep = call_ospreyast(
+        &compiler,
+        &[],
+        WireProtocol::Json,
+        &[
+            GeneratorRequest::Generate(GenerateJob {
+                root: root.clone(),
+                files: vec![file_entry("ok.osp", ok_osp, "osprey"), file_entry("./ok.osp", ok_osp, "osprey")],
+                operator_ids: vec![],
+            }),
+            GeneratorRequest::StopGenerator,
+        ],
+    );
+    assert!(matches!(dup_rep.first(), Some(GeneratorReply::GeneratorRefused(m)) if m.contains("duplicate file")));
+
     let bad_cli: &[&[&str]] = &[
         &[],
         &["--compiler"],

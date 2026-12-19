@@ -99,9 +99,25 @@ where
         Err(err) => return GeneratorReply::GeneratorRefused(format!("invalid project root '{}': {err}", job.root)),
     };
     let enabled: BTreeSet<&str> = job.operator_ids.iter().map(String::as_str).collect();
+    let mut seen_paths = BTreeSet::new();
+    let mut seen_targets = BTreeSet::new();
     let mut mutants = Vec::new();
     let mut skipped = Vec::new();
     for source_file in &job.files {
+        if !seen_paths.insert(source_file.path.as_str()) {
+            return GeneratorReply::GeneratorRefused(format!(
+                "duplicate file '{}' in GenerateJob",
+                source_file.path
+            ));
+        }
+        if let Ok(target) = safe_join(&root, &source_file.path)
+            && !seen_targets.insert(target)
+        {
+            return GeneratorReply::GeneratorRefused(format!(
+                "duplicate file target '{}' in GenerateJob",
+                source_file.path
+            ));
+        }
         if let Err(reason) = on_file(&root, source_file, &enabled, &mut mutants, &mut skipped) {
             return GeneratorReply::GeneratorRefused(reason);
         }

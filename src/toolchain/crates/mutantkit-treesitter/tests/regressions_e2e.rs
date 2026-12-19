@@ -426,3 +426,37 @@ fn safety_refuses_symlink_escapes_and_invalid_utf8() {
     }
     let _ = fs::remove_dir_all(&root);
 }
+
+/// `[GENERATOR-CONTRACT]` `[MODEL-MUTANT-ID]`: duplicate entries in `GenerateJob.files`
+/// (exact path or canonical alias like `./dup.py`) must be refused rather than emitting
+/// duplicate mutant IDs and edits.
+#[test]
+fn duplicate_files_in_generate_job_are_refused() {
+    let src = "def f(a, b):\n    return a + b\n";
+    let Some(root) = make_temp_project("dup-files", &[("dup.py", src)]) else {
+        assert_eq!(0, 1, "temp root failed");
+        return;
+    };
+    let hash = mutantkit_model::plugin::sha256_hex(src.as_bytes());
+    let mk = |path: &str| mutantkit_model::SourceFile {
+        path: path.to_owned(),
+        content_hash: hash.clone(),
+        language: "python".to_owned(),
+    };
+    for pair in [vec![mk("dup.py"), mk("dup.py")], vec![mk("dup.py"), mk("./dup.py")]] {
+        let reqs = vec![
+            GeneratorRequest::Generate(mutantkit_model::GenerateJob {
+                root: root.to_string_lossy().into_owned(),
+                files: pair,
+                operator_ids: vec![],
+            }),
+            GeneratorRequest::StopGenerator,
+        ];
+        let replies = common::run_plugin(&[pack_dir("python")], WireProtocol::Json, &reqs).unwrap_or_default();
+        assert!(
+            matches!(replies.first(), Some(GeneratorReply::GeneratorRefused(m)) if m.contains("duplicate file")),
+            "expected duplicate file refusal, got {replies:?}"
+        );
+    }
+    let _ = fs::remove_dir_all(&root);
+}
