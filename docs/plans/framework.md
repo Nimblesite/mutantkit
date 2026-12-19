@@ -32,7 +32,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET])
 - [ ] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT])
 - [ ] Generator conformance over a Dart corpus ([CONFORM-SUITE])
-- [ ] A second pack in an unrelated language (Python or Go), written only as data. If it needs a change to the generator's code, the pack format is wrong: fix the format ([GENERATOR-TREESITTER], [ARCH-AXES])
+- [ ] A second pack in an unrelated language (Python or Go), written only as data. If it needs a change to the generator's code, the pack format is wrong: fix the format. Today a grammar is chosen in code (`grammar_by_name` knows only `python`), so this proves adding a language is adding data ([GOALS-SCOPE], [GENERATOR-TREESITTER], [ARCH-AXES])
 
 ## Phase 4: fast [SCHED-SELECT]
 
