@@ -1,0 +1,130 @@
+//! End-to-end regression tests for issues #17–#23 (`[SCORE-HONEST]`, `[FILTER-EQUIV-RULES]`,
+//! `[MODEL-MUTANT-ID]`, `[OPERATOR-DEFAULT-SET]`, `[CONFORM-SUITE]`, `[PROTOCOL-FRAMING]`,
+//! `[SAFETY-INPUT]`, `[FILTER-SUPPRESS]`).
+
+use std::fmt::Write as _;
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use mutantkit_model::{
+    GenerateJob, Generation, GeneratorReply, GeneratorRequest, SkipReason, SourceFile,
+    decode_json_line, encode_json_line,
+};
+use sha2::{Digest, Sha256};
+
+fn pack_dir(lang: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../../../packs/{lang}"))
+}
+
+fn digest_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn temp_file(label: &str, name: &str, src: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("mk-reg-{label}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(fs::create_dir_all(&dir).is_ok());
+    assert!(fs::write(dir.join(name), src).is_ok());
+    dir
+}
+
+fn run_json(pack: &Path, reqs: &[GeneratorRequest]) -> Vec<GeneratorReply> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mutantkit-treesitter"))
+        .args(["--pack", &pack.to_string_lossy(), "--protocol", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok();
+    assert!(child.is_some());
+    let Some(mut child) = child.take() else {
+        return Vec::new();
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        for req in reqs {
+            if let Ok(line) = encode_json_line("GeneratorRequest", req) {
+                let _ = writeln!(stdin, "{line}");
+            }
+        }
+    }
+    let Ok(out) = child.wait_with_output() else {
+        return Vec::new();
+    };
+    assert!(out.status.success(), "plugin failed: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| decode_json_line("GeneratorReply", line).ok())
+        .collect()
+}
+
+fn gen_python(label: &str, src: &str, ops: &[&str]) -> GeneratorReply {
+    let dir = temp_file(label, "m.py", src);
+    let req = GeneratorRequest::Generate(GenerateJob {
+        root: dir.to_string_lossy().into_owned(),
+        files: vec![SourceFile {
+            path: "m.py".to_owned(),
+            content_hash: digest_hex(src.as_bytes()),
+            language: "python".to_owned(),
+        }],
+        operator_ids: ops.iter().map(|s| (*s).to_owned()).collect(),
+    });
+    let replies = run_json(&pack_dir("python"), &[req, GeneratorRequest::StopGenerator]);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(replies.len(), 1);
+    replies.into_iter().next().unwrap_or_else(|| GeneratorReply::GeneratorRefused("empty".to_owned()))
+}
+
+fn expect_generated(reply: GeneratorReply) -> Generation {
+    match reply {
+        GeneratorReply::Generated(g) => g,
+        other => {
+            assert_eq!(format!("{other:?}"), "Generated(..)");
+            Generation { mutants: vec![], skipped: vec![] }
+        }
+    }
+}
+
+/// Issue #17: walrus (`:=`), `super()`, `__class__`, `global`, `nonlocal` inside `if False:`
+/// have compile-time scope effects in Python and must NOT be marked Equivalent.
+#[test]
+fn issue_17_python_unreachable_scope_effects_stay_active() {
+    let src = "\
+x = 42
+def walrus_call():
+    if False:
+        notify(x := 1)
+    return x
+
+def walrus_cond():
+    if False:
+        if (x := 1):
+            pass
+    return x
+
+class Child:
+    def method(self):
+        if False:
+            super()
+        return 1
+
+def still_dead(a, b):
+    if False:
+        y = a - b
+    return a
+";
+    let generated = expect_generated(gen_python("i17", src, &[]));
+    assert!(generated.mutants.iter().any(|m| m.original == "notify(x := 1)" && m.replacement == "pass"));
+    assert!(generated.mutants.iter().any(|m| m.original == "(x := 1)" && m.replacement == "True"));
+    assert!(generated.mutants.iter().any(|m| m.original == "super()" && m.replacement == "pass"));
+    assert!(!generated.skipped.iter().any(|s| s.mutant.original.contains(":=") || s.mutant.original.contains("super")));
+    assert!(generated.skipped.iter().any(|s| {
+        s.mutant.original == "-"
+            && s.mutant.replacement == "+"
+            && matches!(s.reason, SkipReason::Equivalent(_))
+    }));
+}
