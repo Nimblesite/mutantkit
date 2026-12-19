@@ -5,8 +5,8 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
 - [ ] **Blocker:** `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)). No engine code before this: a deadline that cannot kill is not a deadline ([RUNNER-TIMEOUT])
-- [ ] Probe, with a throwaway program on the released compiler, and file an Osprey issue with a repro for each one that fails ([DEPEND-OSPREY]):
-  - [ ] 16 fibers each driving a `runArgv` child, output captured, for ten minutes, with no leaked process or handle ([EXEC-WORKERS])
+- [x] Probe, with a throwaway program on the released compiler, and file an Osprey issue with a repro for each one that fails ([DEPEND-OSPREY]):
+  - [x] 16 fibers each driving a `runArgv` child, output captured, for ten minutes, with no leaked process or handle ([EXEC-WORKERS]): passes on 0.46.2, 486,921 runs all correct, 29 to 64 open handles throughout, no child left
   - [x] Copy a 10,000-file tree with `listDir` and the byte file functions, and time it against `cp -R` ([EXEC-WORKSPACE]): passes on 0.46.2, byte-identical, 1.83 s against 1.96 s
   - [x] SHA-256 of a file from the standard library ([MODEL-SOURCE-FILE]): missing, [osprey#771](https://github.com/Nimblesite/osprey/issues/771)
   - [x] A child process dies when its Osprey parent is killed with `SIGKILL` ([SAFETY-CLEANUP]): it does not, [osprey#770](https://github.com/Nimblesite/osprey/issues/770)

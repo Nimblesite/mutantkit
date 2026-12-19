@@ -458,7 +458,7 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the first release |
 | Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.3 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Blocks [SAFETY-CLEANUP] |
 | Start a process from an argument list, in a folder, capturing output | Present (`runArgv`) |
-| Many child processes at once, from fibers | Present; to be measured at 16 workers |
+| Many child processes at once, from fibers | Present. Measured on 0.46.2: 16 fibers, ten minutes, 486,921 `runArgv` runs all correct, open handles flat, no child left |
 | Copy a directory tree | No builtin; written here over `listDir` and the byte file functions. Measured on 0.46.2: 10,000 files in 1.83 s against 1.96 s for `cp -R` |
 | SHA-256 | Missing from the standard library: [osprey#771](https://github.com/Nimblesite/osprey/issues/771) |
 | Per-test coverage from `osprey test` | Missing: per suite only ([osprey#772](https://github.com/Nimblesite/osprey/issues/772)). `osprey-test` runs one filtered pass per case until it exists |
