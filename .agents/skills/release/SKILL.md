@@ -9,7 +9,7 @@ description: Drives the branch to a live, verified MutantKit release: /submit-pr
 1. **`/submit-pr`** to green.
 2. **Merge:** `gh pr merge <pr> --squash --delete-branch`; `git checkout main && git pull`. ❌ red, pending or skipped checks.
 3. **`/release-review`** of `main` HEAD. BLOCK → branch, fix with a pinning test, back to 1.
-4. **Tag** on SAFE: bump from `gh release view --json tagName -q .tagName` (minor for features or a model version change, patch for fixes); `git tag vX.Y.Z && git push origin vX.Y.Z`; watch `release.yml` to green. Every channel listed in `release.yml` must ship.
+4. **Tag** on SAFE: the tag is `v` + `src/toolchain/Cargo.toml`'s version, which step 1's PR bumped from `gh release view --json tagName -q .tagName` (minor for features or a model version change, patch for fixes) ([RELEASE-VERSION]); `git tag vX.Y.Z && git push origin vX.Y.Z`; watch `release.yml` to green. Every channel listed in `release.yml` must ship.
 5. **Unlock:** release `captain:mutantkit`; broadcast "vX.Y.Z live, pushes open."
 6. **Verify:** for each open issue touched since the last tag, reproduce its steps against the **released** build only (download it; prove the version), run its pinning test from the tag, then comment the evidence: version, steps, inputs, observed, verdict. ✅ all passed → `gh issue close`; 🔴 → keep open, label `regression`. ❌ closing on a dev build or via PR keywords. Then delete the verified `- [x]` plan items.
 

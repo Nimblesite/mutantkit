@@ -31,6 +31,13 @@ echo "==> The model and engine name no language or test tool [ARCH-ROLES]"
 python3 scripts/check-neutral.py
 cases=$(mktemp -d)
 trap 'rm -rf "$cases"' EXIT
+
+echo "==> A release tag must be the version every build reports [RELEASE-VERSION]"
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' src/toolchain/Cargo.toml | head -n 1)
+scripts/release-version.sh "v$version" > /dev/null
+! scripts/release-version.sh "v$version.1" > /dev/null || { echo "release-version.sh accepted a tag beside the version"; exit 1; }
+printf '[workspace]\n' > "$cases/noversion.toml"
+! scripts/release-version.sh "v" "$cases/noversion.toml" > /dev/null || { echo "release-version.sh accepted a manifest with no version"; exit 1; }
 fails() { printf '%s\n' "$2" > "$cases/$1"; ! python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral passed $1: $2"; exit 1; }; }
 passes() { printf '%s\n' "$2" > "$cases/$1"; python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral failed $1: $2"; exit 1; }; }
 fails type.td 'type DartMutant { x: Int }'
