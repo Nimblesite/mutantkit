@@ -31,6 +31,12 @@ struct RangeRule {
     name: String,
 }
 
+struct FileRanges {
+    enclosing: Vec<(usize, usize)>,
+    arid: Vec<RangeRule>,
+    equiv: Vec<RangeRule>,
+}
+
 struct RawCandidate {
     start: usize,
     end: usize,
@@ -111,22 +117,17 @@ impl GeneratorEngine {
         let pack = self.pack_for_file(file)?;
         let source = read_verified_source(root, file)?;
         let tree = parse_source(&pack.grammar, &source)?;
-        let mut directives = parse_suppressions(&source, &pack.comment_prefix)?;
-        let enclosing = collect_enclosing(&pack.enclosing_query, &tree, &source);
-        let arid = collect_rule_ranges(&pack.arid_rules, &tree, &source);
-        let equiv = collect_rule_ranges(&pack.equiv_rules, &tree, &source);
+        let is_comment = |byte: usize| {
+            tree.root_node().descendant_for_byte_range(byte, byte + 1).is_some_and(|n| n.is_extra())
+        };
+        let mut directives = parse_suppressions(&source, &pack.comment_prefix, is_comment)?;
+        let ranges = FileRanges {
+            enclosing: collect_enclosing(&pack.enclosing_query, &tree, &source),
+            arid: collect_rule_ranges(&pack.arid_rules, &tree, &source),
+            equiv: collect_rule_ranges(&pack.equiv_rules, &tree, &source),
+        };
         let candidates = collect_candidates(pack, &tree, &source, enabled);
-        emit_file_mutants(
-            &file.path,
-            &source,
-            &enclosing,
-            &arid,
-            &equiv,
-            &mut directives,
-            candidates,
-            mutants,
-            skipped,
-        );
+        emit_file_mutants(&file.path, &source, &ranges, &mut directives, candidates, mutants, skipped);
         ensure_all_matched(&file.path, &directives)
     }
 }
@@ -360,13 +361,10 @@ fn find_covering_rule(rules: &[RangeRule], start: usize, end: usize) -> Option<&
         .map(|r| r.name.as_str())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_file_mutants(
     file_path: &str,
     source: &str,
-    enclosing: &[(usize, usize)],
-    arid: &[RangeRule],
-    equiv: &[RangeRule],
+    ranges: &FileRanges,
     directives: &mut [crate::suppress::Directive],
     mut candidates: Vec<RawCandidate>,
     mutants: &mut Vec<Mutant>,
@@ -377,7 +375,7 @@ fn emit_file_mutants(
     for cand in candidates {
         let (start_line, start_col) = byte_to_line_col(source, cand.start);
         let (end_line, end_col) = byte_to_line_col(source, cand.end);
-        let decl = enclosing_text(source, enclosing, cand.start, cand.end);
+        let decl = enclosing_text(source, &ranges.enclosing, cand.start, cand.end);
         let occ_key = (
             cand.operator_id.clone(),
             cand.original.clone(),
@@ -414,9 +412,9 @@ fn emit_file_mutants(
         let line_usize = usize::try_from(start_line).unwrap_or(0);
         if let Some(suppression) = match_suppression(directives, line_usize, &cand.operator_id, &cand.category) {
             skipped.push(Skipped { mutant, reason: SkipReason::Suppressed(suppression) });
-        } else if let Some(rule) = find_covering_rule(arid, cand.start, cand.end) {
+        } else if let Some(rule) = find_covering_rule(&ranges.arid, cand.start, cand.end) {
             skipped.push(Skipped { mutant, reason: SkipReason::Arid(rule.to_owned()) });
-        } else if find_covering_rule(equiv, cand.start, cand.end).is_some() {
+        } else if find_covering_rule(&ranges.equiv, cand.start, cand.end).is_some() {
             skipped.push(Skipped { mutant, reason: SkipReason::Equivalent(Twin { mutant_id: None }) });
         } else {
             mutants.push(mutant);

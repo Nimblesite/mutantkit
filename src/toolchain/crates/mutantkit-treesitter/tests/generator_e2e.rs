@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use mutantkit_model::{
-    GenerateJob, GeneratorReply, GeneratorRequest, MODEL_VERSION, SkipReason, SourceFile, Twin,
+    GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, SkipReason, SourceFile, Twin,
     WeaveJob, decode_json_line, decode_tdbin, encode_json_line, encode_tdbin,
 };
 use mutantkit_treesitter::{GeneratorEngine, WireProtocol, load_pack, serve_stream};
@@ -136,6 +136,11 @@ def check(a, b, flag):
     if False:
         same = a - b
     return -b if same else False
+
+def gen():
+    if False:
+        notify((yield))
+    return 1
 "#;
 
 #[test]
@@ -211,6 +216,8 @@ fn plugin_json_and_tdbin_conformance_and_filters() {
             .map(|s| (s.mutant.original.as_str(), s.mutant.replacement.as_str(), s.mutant.span.start_line))
             .collect();
         assert_eq!(equivalent, vec![("-", "+", 13)]);
+        // [SCORE-HONEST] removing a `yield` makes `gen` a plain function, even when the yield never runs
+        assert!(generated.mutants.iter().any(|m| m.original == "notify((yield))" && m.replacement == "pass"));
     } else {
         assert_eq!(0, 1, "expected Generated");
     }
@@ -337,4 +344,72 @@ fn refuses_bad_hash_escape_path_suppressions_and_bad_cli() {
     }
 
     let _ = fs::remove_dir_all(&proj);
+}
+
+fn generate_one(engine: &GeneratorEngine, label: &str, source: &str) -> Option<Generation> {
+    let proj = make_temp_project(label, &[("m.py", source)])?;
+    let job = GenerateJob {
+        root: proj.to_string_lossy().into_owned(),
+        files: vec![SourceFile { path: "m.py".to_owned(), content_hash: sha256_hex(source), language: "python".to_owned() }],
+        operator_ids: vec!["core/arithmetic.swap".to_owned()],
+    };
+    let reply = engine.generate(&job);
+    let _ = fs::remove_dir_all(&proj);
+    match reply {
+        GeneratorReply::Generated(generated) => Some(generated),
+        _ => None,
+    }
+}
+
+fn generated_ids(engine: &GeneratorEngine, label: &str, source: &str) -> Vec<(String, String, i64)> {
+    generate_one(engine, label, source)
+        .map_or_else(Vec::new, |g| g.mutants.into_iter().map(|m| (m.original, m.id, m.span.start_line)).collect())
+}
+
+fn python_engine() -> Option<GeneratorEngine> {
+    load_pack(&python_pack_dir()).ok().map(|pack| GeneratorEngine::new(vec![pack]))
+}
+
+/// [FILTER-SUPPRESS] only a comment suppresses: a directive inside a string is text.
+#[test]
+fn suppression_only_from_comments() {
+    let Some(engine) = python_engine() else {
+        assert_eq!(0, 1, "python pack failed to load");
+        return;
+    };
+    let source = "a = 1 + 2; s = \"# mutantkit: ignore all -- in a string\"\nb = \"#\" + c  # mutantkit: ignore all -- a real comment\nd = 4 - 5\n";
+    let Some(generated) = generate_one(&engine, "suppress-strings", source) else {
+        assert_eq!(0, 1, "generation refused");
+        return;
+    };
+    let active: Vec<_> = generated.mutants.iter().map(|m| (m.original.as_str(), m.span.start_line)).collect();
+    assert_eq!(active, vec![("+", 1), ("-", 3)]);
+    let suppressed: Vec<_> = generated
+        .skipped
+        .iter()
+        .map(|s| (s.mutant.span.start_line, matches!(&s.reason, SkipReason::Suppressed(sup) if sup.reason == "a real comment")))
+        .collect();
+    assert_eq!(suppressed, vec![(2, true)]);
+    let only_string = "a = 1 + 2; s = \"# mutantkit: ignore all -- in a string\"\n";
+    assert!(generate_one(&engine, "suppress-only-string", only_string).is_some_and(|g| g.skipped.is_empty() && g.mutants.len() == 1));
+}
+
+/// [MODEL-MUTANT-ID] code moving up or down a file keeps its ids, at module level too.
+#[test]
+fn module_level_ids_survive_unrelated_edits() {
+    let Some(engine) = python_engine() else {
+        assert_eq!(0, 1, "python pack failed to load");
+        return;
+    };
+    let before = generated_ids(&engine, "ids-before", "x = 1 + 2\ndef f(a):\n    return a * 3\n");
+    let after = generated_ids(&engine, "ids-after", "import os\n\nx = 1 + 2\ndef f(a):\n    return a * 3\ny = 4\nz = 5 % 6\n");
+    assert_eq!(before.len(), 2);
+    assert_eq!(after.len(), 3);
+    for ((orig_b, id_b, line_b), (orig_a, id_a, line_a)) in before.iter().zip(&after) {
+        assert_eq!(orig_b, orig_a);
+        assert_eq!(id_b, id_a, "id of `{orig_b}` changed after an unrelated edit");
+        assert_eq!(line_a - line_b, 2, "the edit moved `{orig_b}` down two lines");
+    }
+    let distinct: HashSet<_> = after.iter().map(|(_, id, _)| id).collect();
+    assert_eq!(distinct.len(), 3);
 }
