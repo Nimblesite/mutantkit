@@ -100,7 +100,7 @@ From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduce
 
 - [x] 5. A Timeout reached beside other mutants is judged again alone ([EXEC-LOAD]) (6acd5e0)
 - [x] 12. A link planted in the copy by a build or test makes the engine write the mutant into the user's tree ([SAFETY-SOURCE-UNTOUCHED]) (c14e7cc)
-- [ ] 1. No limit on the share of mutants left out as CompileError: a run with most of them excluded passes ([SCORE-HONEST])
+- [x] 1. No limit on the share of mutants left out as CompileError: a run with most of them excluded passes ([SCORE-HONEST]) (a2e9916)
 - [ ] 2. `--build` is taken on trust: a build step that compiles nothing leaves false kills ([RUNNER-OUTCOME])
 - [ ] 3. The build deadline comes from one warm build; each extra worker's first build is cold ([EXEC-LOAD], side-by-side baseline)
 - [ ] 4, 8. File times in the copy: a same-second, same-size mutant is invisible to a cache keyed on time and size; the copy makes stale artifacts look fresh ([EXEC-WORKSPACE])
