@@ -29,7 +29,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
 - [x] `mutantkit list` from arguments, proved in CI on the real tree-sitter generator's reply ([CLI-COMMANDS], [CLI-EXIT]): cli.ospml (c6be9d4)
 - [x] The `events` reporter writes the run folder; `mutantkit report` rebuilds the elements and terminal reports from it ([REPORT-EVENTS], [REPORT-FORMATS]): run_folder.ospml (0ffe3bc)
-- [ ] `mutantkit run` ([CLI-COMMANDS]); `mutantkit.toml` replaces the arguments ([CONFIG-FILE])
+- [ ] `mutantkit run` ([CLI-COMMANDS]); `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
 - [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
 - [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (afc61f7)
 - [ ] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR])
@@ -38,9 +38,9 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 ## Phase 3: the tree-sitter generator and the Dart pack [GENERATOR-TREESITTER]
 
-- [ ] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET])
-- [ ] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT])
-- [ ] Generator conformance over a Dart corpus ([CONFORM-SUITE])
+- [x] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET]): `packs/dart/` (73283de)
+- [x] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT]): `NOTICE.md` (73283de)
+- [x] Generator conformance over a Dart corpus ([CONFORM-SUITE]): `packs/dart/conformance/` + `dart_conformance_e2e.rs` (55d4d39)
 - [ ] A second pack in an unrelated language (Python or Go), written only as data. If it needs a change to the generator's code, the pack format is wrong: fix the format. Today a grammar is chosen in code (`grammar_by_name` knows only `python`), so this proves adding a language is adding data ([GOALS-SCOPE], [GENERATOR-TREESITTER], [ARCH-AXES])
 
 ## Phase 4: fast [SCHED-SELECT]
