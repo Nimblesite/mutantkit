@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use common::{make_temp_project, pack_dir, run_plugin, sha256_hex as sha256_bytes};
+use common::{make_temp_project, mutant_byte_range, pack_dir, run_plugin, sha256_hex as sha256_bytes};
 use mutantkit_model::{
     GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, SkipReason, SourceFile, Twin,
     WeaveJob,
@@ -116,8 +116,7 @@ fn plugin_json_and_tdbin_conformance_and_filters() {
         assert!(generated.mutants.len() >= 10, "expected >= 10 active mutants");
         let mut seen = HashSet::new();
         for m in &generated.mutants {
-            let start = usize::try_from(m.span.start_byte).unwrap_or(0);
-            let end = usize::try_from(m.span.end_byte).unwrap_or(0);
+            let (start, end) = mutant_byte_range(m);
             assert_eq!(SAMPLE_SRC.get(start..end), Some(m.original.as_str()));
             assert!(seen.insert((m.span.start_byte, m.span.end_byte, m.replacement.clone())));
             assert_eq!(m.id.len(), 16);

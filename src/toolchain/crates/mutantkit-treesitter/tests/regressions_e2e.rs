@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-use common::{generate_one, make_temp_project, pack_dir};
+use common::{generate_one, make_temp_project, mutant_byte_range, pack_dir};
 use mutantkit_model::{Generation, GeneratorReply, GeneratorRequest, SkipReason};
 use mutantkit_treesitter::WireProtocol;
 
@@ -128,8 +128,7 @@ fn issue_20_splice_separates_adjacent_word_tokens() {
             .mutants
             .iter()
             .map(|m| {
-                let s = usize::try_from(m.span.start_byte).unwrap_or(0);
-                let e = usize::try_from(m.span.end_byte).unwrap_or(0);
+                let (s, e) = mutant_byte_range(m);
                 format!("{}{}{}", &src[..s], m.replacement, &src[e..])
             })
             .collect();

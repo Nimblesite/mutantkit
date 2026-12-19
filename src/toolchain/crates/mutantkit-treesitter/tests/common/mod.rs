@@ -9,9 +9,16 @@ use std::process::{Command, Stdio};
 
 pub use mutantkit_model::plugin::sha256_hex;
 use mutantkit_model::{
-    GenerateJob, GeneratorReply, GeneratorRequest, SourceFile, decode_json_line, decode_tdbin,
-    encode_json_line, encode_tdbin,
+    GenerateJob, GeneratorReply, GeneratorRequest, Mutant, SourceFile, decode_json_line,
+    decode_tdbin, encode_json_line, encode_tdbin,
 };
+
+pub fn mutant_byte_range(m: &Mutant) -> (usize, usize) {
+    (
+        usize::try_from(m.span.start_byte).unwrap_or(usize::MAX),
+        usize::try_from(m.span.end_byte).unwrap_or(usize::MAX),
+    )
+}
 use mutantkit_treesitter::WireProtocol;
 
 pub fn pack_dir(lang: &str) -> PathBuf {

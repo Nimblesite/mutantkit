@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{generate_one, pack_dir, run_plugin, sha256_hex};
+use common::{generate_one, make_temp_project, mutant_byte_range, pack_dir, run_plugin, sha256_hex};
 use mutantkit_model::{
     GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, Mutant, SkipReason,
     SourceFile, Twin, WeaveJob,
@@ -67,8 +67,7 @@ fn assert_mutant_invariants(texts: &BTreeMap<String, String>, mutants: &[Mutant]
     let mut ids = HashSet::new();
     for m in mutants {
         let src = texts.get(&m.file).map_or("", String::as_str);
-        let start = usize::try_from(m.span.start_byte).unwrap_or(usize::MAX);
-        let end = usize::try_from(m.span.end_byte).unwrap_or(usize::MAX);
+        let (start, end) = mutant_byte_range(m);
         assert_eq!(src.get(start..end), Some(m.original.as_str()), "span mismatch in {}", m.file);
         let mutated = format!("{}{}{}", &src[..start], m.replacement, &src[end..]);
         assert!(dart_parses_cleanly(&mutated), "invalid Dart mutant {} in {}", m.operator_id, m.file);
@@ -221,9 +220,10 @@ fn dart_corpus_json_tdbin_and_all_operators_conformance() {
 fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
     let root = corpus_root();
     let (texts, files) = load_corpus(&root, CORPUS_FILES);
-    let dir = std::env::temp_dir().join(format!("mk-dart-shift-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    assert!(fs::create_dir_all(&dir).is_ok());
+    let Some(dir) = make_temp_project("dart-shift", &[]) else {
+        assert_eq!(0, 1, "temp dir failed");
+        return;
+    };
     let mut shifted_files = Vec::new();
     for (name, body) in &texts {
         let shifted = format!("\n\n\n\n\n{body}");
@@ -273,9 +273,6 @@ fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
 
 #[test]
 fn dart_null_check_force_and_query_predicates_ignore_strings_and_comments() {
-    let dir = std::env::temp_dir().join(format!("mk-dart-pred-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    assert!(fs::create_dir_all(&dir).is_ok());
     let src = r"int compute(int n) => n;
 int f(String s, String? label, int a, bool flag) {
   if (s == 'x == null' && a > 0) return 1;
@@ -290,7 +287,10 @@ int f(String s, String? label, int a, bool flag) {
   return compute('print(x) logger.info(y)'.length + a) + empty.length + nonEmpty.length + interp.length;
 }
 ";
-    assert!(fs::write(dir.join("pred.dart"), src).is_ok());
+    let Some(dir) = make_temp_project("dart-pred", &[("pred.dart", src)]) else {
+        assert_eq!(0, 1, "temp dir failed");
+        return;
+    };
     let pack = pack_dir("dart");
     let run_ops = |ops: &[&str]| match generate_one(&pack, &dir, "pred.dart", src.as_bytes(), "dart", ops) {
         GeneratorReply::Generated(g) => g,

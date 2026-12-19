@@ -215,12 +215,17 @@ fn run_sh_exit(status: &Path, script: &str) -> i32 {
 }
 
 #[cfg(unix)]
+fn assert_guard_exit2(label: &str, args: &[String]) {
+    let out = run_piped_with_guard(args, Duration::from_secs(3));
+    assert!(out.is_some(), "{label}: helper hung");
+    assert_eq!(out.and_then(|o| o.status.code()), Some(2), "{label}: exit code");
+}
+
+#[cfg(unix)]
 fn assert_no_hang_exit2(label: &str, status: &Path, cmd: &[&str]) {
     let mut args = vec!["--deadline-ms".into(), "300".into(), "--status".into(), status.to_string_lossy().into_owned(), "--".into()];
     args.extend(cmd.iter().map(|s| (*s).to_owned()));
-    let out = run_piped_with_guard(&args, Duration::from_secs(3));
-    assert!(out.is_some(), "{label}: helper hung");
-    assert_eq!(out.and_then(|o| o.status.code()), Some(2), "{label}: exit code");
+    assert_guard_exit2(label, &args);
 }
 
 /// Replacing `--status` with a symlink, FIFO, forged file, or deleting it during execution,
@@ -375,9 +380,7 @@ fn assert_special_io_refused(dir: &Path, taken_err: &str) {
         let st = dir.join(format!("s-special-{idx}.json"));
         let args: Vec<String> = ["--deadline-ms", "200", "--status", &st.to_string_lossy(), flag, target, "--", "true"]
             .into_iter().map(str::to_owned).collect();
-        let out = run_piped_with_guard(&args, Duration::from_secs(2));
-        assert!(out.is_some(), "{flag} {target}: helper hung");
-        assert_eq!(out.and_then(|o| o.status.code()), Some(2), "{flag} {target}: exit code");
+        assert_guard_exit2(&format!("{flag} {target}"), &args);
         assert!(!st.exists(), "{flag} {target}: stale status left behind");
     }
     assert_no_hang_exit2("dev-null-status", Path::new("/dev/null"), &["true"]);

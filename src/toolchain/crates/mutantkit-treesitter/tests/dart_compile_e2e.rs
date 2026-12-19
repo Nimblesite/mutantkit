@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{generate_one, pack_dir};
+use common::{generate_one, make_temp_project, mutant_byte_range, pack_dir};
 use mutantkit_model::{GeneratorReply, Mutant};
 
 const CORPUS_FILES: &[&str] = &[
@@ -41,8 +41,7 @@ fn default_mutants(root: &Path, name: &str) -> Vec<Mutant> {
 
 fn mutated(root: &Path, m: &Mutant) -> Vec<u8> {
     let src = fs::read(root.join(&m.file)).unwrap_or_default();
-    let start = usize::try_from(m.span.start_byte).unwrap_or(usize::MAX);
-    let end = usize::try_from(m.span.end_byte).unwrap_or(usize::MAX);
+    let (start, end) = mutant_byte_range(m);
     [&src[..start], m.replacement.as_bytes(), &src[end..]].concat()
 }
 
@@ -84,9 +83,10 @@ fn describe(m: &Mutant) -> String {
 #[test]
 fn every_default_dart_mutant_compiles_except_the_pinned_type_dependent_ones() {
     let root = pack_dir("dart").join("conformance");
-    let dir = std::env::temp_dir().join(format!("mk-dart-compile-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    assert!(fs::create_dir_all(&dir).is_ok());
+    let Some(dir) = make_temp_project("dart-compile", &[]) else {
+        assert_eq!(0, 1, "temp dir failed");
+        return;
+    };
     let copies = write_copies(&root, &dir);
     let codes = error_codes(&dir);
     let none = BTreeSet::new();
