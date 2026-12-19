@@ -133,6 +133,8 @@ def check(a, b, flag):
         # mutantkit: ignore core/literal.boolean -- intentional sentinel
         return True
     same = a == a
+    if False:
+        same = a - b
     return -b if same else False
 "#;
 
@@ -199,7 +201,16 @@ fn plugin_json_and_tdbin_conformance_and_filters() {
         }
         assert!(generated.skipped.iter().any(|s| matches!(&s.reason, SkipReason::Arid(r) if r == "logging-call")));
         assert!(generated.skipped.iter().any(|s| matches!(&s.reason, SkipReason::Suppressed(sup) if sup.reason == "intentional sentinel")));
-        assert!(generated.skipped.iter().any(|s| matches!(&s.reason, SkipReason::Equivalent(Twin { mutant_id: None }))));
+        // [SCORE-HONEST] `a == a` -> `a != a` turns True into False: killable, so it stays active
+        assert!(generated.mutants.iter().any(|m| m.original == "==" && m.replacement == "!="));
+        // [FILTER-EQUIV-RULES] only code that never runs is equivalent: the `if False:` body
+        let equivalent: Vec<_> = generated
+            .skipped
+            .iter()
+            .filter(|s| matches!(&s.reason, SkipReason::Equivalent(Twin { mutant_id: None })))
+            .map(|s| (s.mutant.original.as_str(), s.mutant.replacement.as_str(), s.mutant.span.start_line))
+            .collect();
+        assert_eq!(equivalent, vec![("-", "+", 13)]);
     } else {
         assert_eq!(0, 1, "expected Generated");
     }

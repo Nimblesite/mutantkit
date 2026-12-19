@@ -12,8 +12,8 @@ name = "logging-call"
 query = "queries/arid_logging.scm"
 
 [[equivalent]]
-name = "self-equality"
-query = "queries/equiv_self_compare.scm"
+name = "unreachable-block"
+query = "queries/equiv_unreachable.scm"
 
 [[operator]]
 id = "core/arithmetic.swap"
