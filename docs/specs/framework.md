@@ -415,7 +415,7 @@ MutantKit ships the run that checks a plugin from outside. A plugin is conforman
 
 - **Generator:** over a corpus in its language, every mutant's `original` matches its span; every mutant parses; no two mutants are the same edit; two runs give identical output; arid and suppression rules fire where the corpus says; each `core/` operator makes exactly the edit its definition says.
 - **Runner:** over fixture projects, a green project is `Passed`; a project with one failing test is `Failed` naming it; a project that does not compile is `BuildFailed`; a hanging test is killed at its deadline with no process left; the workspace is the only folder written.
-- **End to end:** fixture projects with a known set of surviving mutants. The run must report exactly that set. This is dart_mutant's rule that its tests "must actually test tests", made a contract for every language.
+- **End to end:** fixture projects with a known set of surviving mutants. The run must report exactly that set, and an oracle that splices each mutant into a copy and runs the tests without the engine ([scripts/conform-oracle.py](../../scripts/conform-oracle.py)) proves the set in CI. This is dart_mutant's rule that its tests "must actually test tests", made a contract for every language.
 
 ## Proofs [PROOF-ENGINE]
 

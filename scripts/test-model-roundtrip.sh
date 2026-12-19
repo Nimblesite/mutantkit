@@ -112,4 +112,17 @@ assert "TOP_SECRET_OUTSIDE_ROOT_SENTINEL" not in report_text, "outside file leak
 PY
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-escape/mutation-report.json"
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, and untrusted paths refused"
+echo "==> Step 8: the conformance fixture's known survivors, proved by an independent oracle [CONFORM-SUITE]"
+conform=tests/fixtures/conform/python
+python3 - "$conform/project" > "$work/conform-request.json" <<'PY'
+import hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+code = (root / "calc.py").read_bytes()
+print(json.dumps({"Generate": {"root": str(root), "files": [{"path": "calc.py", "contentHash": hashlib.sha256(code).hexdigest(), "language": "python"}], "operatorIds": []}}))
+PY
+"src/toolchain/target/debug/mutantkit-treesitter${exe}" --pack packs/python < "$work/conform-request.json" > "$work/conform-reply.json"
+"$work/mutantkit${exe}" list "$conform/project" "$work/conform-reply.json" python .py > /dev/null
+python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-reply.json" | tr -d '\r' > "$work/conform-survivors.txt"
+diff -u "$conform/survivors.txt" "$work/conform-survivors.txt"
+
+echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, and the conformance fixture's survivors proved"
