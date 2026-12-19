@@ -57,6 +57,18 @@ echo "==> The model is valid typeDiagram, frames as tdbin, and its generated cod
 npx --yes typediagram@0.14.0 verify docs/models/mutation.td
 scripts/models.sh --check
 
+echo "==> Duplication under the .deslop.toml ceiling (https://deslop.live/docs/for-ai/)"
+deslop_version=0.53.2
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) deslop_platform=macos-arm64 deslop_sha=ea87179ba01db5b5ef0f042b26458e2e00f86d4dc28143251f07d6356f417f9a ;;
+  Linux-x86_64) deslop_platform=linux-x64 deslop_sha=025a902f51ca71a778731693bd01e84f139bcf1fba69812a7e746acd44bab9d1 ;;
+  *) echo "no deslop pinned for $(uname -s)-$(uname -m)"; exit 1 ;;
+esac
+deslop_dir="${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/deslop-$deslop_version-$deslop_platform"
+scripts/fetch-pinned.sh "https://github.com/Nimblesite/Deslop/releases/download/v$deslop_version/deslop-$deslop_version-$deslop_platform.tar.gz" "$deslop_sha" "$deslop_dir"
+"$deslop_dir/deslop-$deslop_version-$deslop_platform/deslop" . --nohtml --nojson --output "$cases/deslop" > /dev/null 2>&1 || { cat "$cases/deslop.txt"; exit 1; }
+head -2 "$cases/deslop.txt"
+
 echo "==> Shell, Python, workflows"
 tool shellcheck-py==0.12.0.1 shellcheck scripts/*.sh
 tool ruff==0.17.8 ruff check scripts/*.py
