@@ -334,7 +334,7 @@ replace_with = ["x", "=== broken ==="]
     assert!(g.mutants.iter().all(|m| !m.replacement.contains("broken")));
     assert!(g.mutants.iter().all(|m| m.operator_id != "test/noop"));
 
-    // Missing pack directory and query path pointing at a directory fail cleanly.
+    // Missing pack directory, query path pointing at a directory, and missing exclude_query fail cleanly.
     assert!(mutantkit_treesitter::load_pack(&pack.join("no-such-dir")).is_err());
     let Some(dir_q) = make_temp_project(
         "dir-query",
@@ -347,6 +347,18 @@ replace_with = ["x", "=== broken ==="]
         return;
     };
     assert!(mutantkit_treesitter::load_pack(&dir_q).is_err());
+    let Some(bad_ex) = make_temp_project(
+        "bad-exclude-query",
+        &[
+            ("operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='e.scm'\n[[operator]]\nid='t/o'\ncategory='Literal'\nreport_name='L'\nsummary='s'\nquery='e.scm'\nexclude_query='missing.scm'\ncapture='e'\n"),
+            ("e.scm", "(module (_) @e)\n"),
+        ],
+    ) else {
+        assert_eq!(0, 1, "temp bad_ex failed");
+        return;
+    };
+    assert!(mutantkit_treesitter::load_pack(&bad_ex).is_err());
+    let _ = fs::remove_dir_all(&bad_ex);
     let _ = fs::remove_dir_all(&dir_q);
     let _ = fs::remove_dir_all(&pack);
 }

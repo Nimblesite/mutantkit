@@ -65,6 +65,8 @@ struct RawOperator {
     replace_with: Vec<String>,
     #[serde(default)]
     template: Option<String>,
+    #[serde(default)]
+    exclude_query: Option<String>,
 }
 
 /// Compiled named query for arid or equivalence rules.
@@ -89,6 +91,8 @@ pub struct CompiledOperator {
     pub replace_with: Vec<String>,
     /// Optional template interpolating `{capture_name}` placeholders.
     pub template: Option<String>,
+    /// Optional query matching AST spans that exclude a candidate when enclosing or contained by it.
+    pub exclude_query: Option<Query>,
 }
 
 /// One loaded language operator pack.
@@ -154,6 +158,11 @@ fn compile_operator(
             raw.id, raw.capture, raw.query
         ))
     })?;
+    let exclude_query = raw
+        .exclude_query
+        .as_deref()
+        .map(|rel| read_query(dir, rel, grammar))
+        .transpose()?;
     Ok(CompiledOperator {
         meta: Operator {
             id: raw.id,
@@ -167,6 +176,7 @@ fn compile_operator(
         replacements: raw.replacements,
         replace_with: raw.replace_with,
         template: raw.template,
+        exclude_query,
     })
 }
 

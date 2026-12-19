@@ -13,8 +13,13 @@ use std::process::Command;
 use common::{generate_one, pack_dir};
 use mutantkit_model::{GeneratorReply, Mutant};
 
-const CORPUS_FILES: &[&str] =
-    &["arithmetic_logic.dart", "null_safety_async.dart", "filters.dart", "null_promotion.dart"];
+const CORPUS_FILES: &[&str] = &[
+    "arithmetic_logic.dart",
+    "null_safety_async.dart",
+    "filters.dart",
+    "null_promotion.dart",
+    "compile_guards.dart",
+];
 
 /// Default-set mutants that do not compile, each because of the types around it, which no syntax shows.
 const KNOWN_NOT_COMPILING: &[&str] = &[
@@ -98,10 +103,27 @@ fn every_default_dart_mutant_compiles_except_the_pinned_type_dependent_ones() {
     assert_eq!(broken, known, "default-set mutants that do not compile");
     assert!(copies.len() >= 60, "the corpus should yield at least 60 default mutants, got {}", copies.len());
     assert!(known.len() * 20 <= copies.len(), "at least 95% of default mutants must compile");
-    // The originals of the three clean corpus files compile; filters.dart only lacks its made-up imports.
-    for stem in ["arithmetic_logic", "null_safety_async", "null_promotion"] {
+    // The originals of the clean corpus files compile; filters.dart only lacks its made-up imports.
+    for stem in ["arithmetic_logic", "null_safety_async", "null_promotion", "compile_guards"] {
         assert_eq!(codes.get(&format!("{stem}_orig.dart")), None, "{stem} must compile unmutated");
     }
+    // String literals mentioning `== null` must NOT suppress real mutants on ==, &&, or if condition,
+    // and non-key boolean values in const maps (const {1: true, 2: false}) must still mutate.
+    let guard_muts: BTreeSet<(&str, &str)> = copies
+        .values()
+        .filter(|(_, m)| m.file == "compile_guards.dart")
+        .map(|(_, m)| (m.operator_id.as_str(), m.original.as_str()))
+        .collect();
+    assert!(guard_muts.contains(&("core/relational.negate", "==")), "string literal falsely skipped ==: {guard_muts:?}");
+    assert!(guard_muts.contains(&("core/logical.swap", "&&")), "string literal falsely skipped &&: {guard_muts:?}");
+    assert!(
+        guard_muts.contains(&("core/conditional.force", "s == 'x == null' && a > 0")),
+        "string literal falsely skipped conditional.force: {guard_muts:?}"
+    );
+    assert!(
+        guard_muts.contains(&("core/literal.boolean", "true")) && guard_muts.contains(&("core/literal.boolean", "false")),
+        "const map values (non-keys) should still mutate booleans: {guard_muts:?}"
+    );
     let imports = BTreeSet::from(["URI_DOES_NOT_EXIST".to_owned()]);
     assert_eq!(codes.get("filters_orig.dart"), Some(&imports));
     let _ = fs::remove_dir_all(&dir);

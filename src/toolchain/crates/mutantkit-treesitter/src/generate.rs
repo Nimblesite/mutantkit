@@ -112,7 +112,7 @@ impl GeneratorEngine {
         let is_comment = |byte: usize| is_extra_at(&tree, byte);
         let mut directives = parse_suppressions(&source, &pack.comment_prefix, is_comment)?;
         let ranges = FileRanges {
-            enclosing: collect_enclosing(&pack.enclosing_query, &tree, &source),
+            enclosing: collect_spans(&pack.enclosing_query, &tree, &source),
             arid: collect_rule_ranges(&pack.arid_rules, &tree, &source),
             equiv: collect_rule_ranges(&pack.equiv_rules, &tree, &source),
         };
@@ -162,7 +162,7 @@ fn for_each_match(
     }
 }
 
-fn collect_enclosing(query: &Query, tree: &Tree, source: &str) -> Vec<(usize, usize)> {
+fn collect_spans(query: &Query, tree: &Tree, source: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     for_each_match(query, tree, source, |caps| {
         ranges.extend(caps.iter().map(|c| (c.node.start_byte(), c.node.end_byte())));
@@ -271,6 +271,12 @@ fn separate_token_boundaries(source: &str, start: usize, end: usize, mut raw: St
     raw
 }
 
+fn is_excluded(excluded: &[(usize, usize)], target: (usize, usize), outer: (usize, usize)) -> bool {
+    excluded
+        .iter()
+        .any(|&(es, ee)| (es <= target.0 && target.1 <= ee) || (outer.0 <= es && ee <= outer.1))
+}
+
 fn collect_operator_candidates(
     pack: &LoadedPack,
     op: &CompiledOperator,
@@ -280,9 +286,20 @@ fn collect_operator_candidates(
     out: &mut Vec<CandidateEdit>,
 ) {
     let capture_names = op.query.capture_names();
+    let excluded = op
+        .exclude_query
+        .as_ref()
+        .map_or_else(Vec::new, |q| collect_spans(q, tree, source));
     for_each_match(&op.query, tree, source, |caps| {
+        let outer = caps
+            .iter()
+            .map(|c| (c.node.start_byte(), c.node.end_byte()))
+            .max_by_key(|&(s, e)| e.saturating_sub(s));
         for target in caps.iter().filter(|c| c.index == op.capture_index) {
             let (start, end) = (target.node.start_byte(), target.node.end_byte());
+            if is_excluded(&excluded, (start, end), outer.unwrap_or((start, end))) {
+                continue;
+            }
             let original = &source[start..end];
             let cap_map: BTreeMap<&str, &str> = caps
                 .iter()

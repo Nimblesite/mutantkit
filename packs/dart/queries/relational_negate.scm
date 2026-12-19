@@ -1,4 +1,3 @@
-; A comparison with null promotes its variable, so negating it does not compile: dart/null.check-negate.
-((equality_expression operator: (equality_operator) @op) @cmp
-  (#not-match? @cmp "[!=]=\\s*null\\b|\\bnull\\s*[!=]="))
+; Promotion checks (`== null`, `is`/`is!`) are excluded structurally via exclude_promotion.scm.
+(equality_expression operator: (equality_operator) @op) @cmp
 (relational_expression operator: (relational_operator) @op)

@@ -69,6 +69,7 @@ report_name = "EqualityOperator"
 summary = "Negate relational comparison"
 in_default_set = true
 query = "queries/relational_negate.scm"
+exclude_query = "queries/exclude_promotion.scm"
 capture = "op"
 [operator.replacements]
 "==" = ["!="]
@@ -85,6 +86,7 @@ report_name = "LogicalOperator"
 summary = "Swap logical connective"
 in_default_set = true
 query = "queries/logical_swap.scm"
+exclude_query = "queries/exclude_promotion.scm"
 capture = "op"
 [operator.replacements]
 "&&" = ["||"]
@@ -97,6 +99,7 @@ report_name = "UnaryOperator"
 summary = "Remove unary negation"
 in_default_set = true
 query = "queries/unary_remove.scm"
+exclude_query = "queries/exclude_promotion.scm"
 capture = "whole"
 template = "{inner}"
 
@@ -107,6 +110,7 @@ report_name = "BooleanLiteral"
 summary = "Flip boolean literal"
 in_default_set = true
 query = "queries/literal_boolean.scm"
+exclude_query = "queries/exclude_boolean_const.scm"
 capture = "lit"
 [operator.replacements]
 "true" = ["false"]
@@ -119,6 +123,7 @@ report_name = "ConditionalExpression"
 summary = "Force branch condition to true or false"
 in_default_set = true
 query = "queries/conditional_force.scm"
+exclude_query = "queries/exclude_promotion.scm"
 capture = "cond"
 replace_with = ["true", "false"]
 
