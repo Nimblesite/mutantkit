@@ -11,9 +11,11 @@ lastSegment path =
     parts = split(path, "/") ?: [path]
     listGet parts (wrapSub (listLength parts) 1) ?: path
 
+dropLastByte text = substring(text, 0, wrapSub (byteLength text) 1) ?: text
+
 entryName entry =
     match isDirEntry entry
-        true => lastSegment (substring(entry, 0, wrapSub (byteLength entry) 1) ?: entry)
+        true => lastSegment (dropLastByte entry)
         false => lastSegment entry
 
 isSkipped(skip, name) =
@@ -28,21 +30,50 @@ toolOutput(program, args) =
     match runFree run
         _ =>
             match code == 0
-                true => Success(value = substring(out, 0, wrapSub (byteLength out) 1) ?: out)
+                true => Success(value = dropLastByte out)
                 false => Error(message = "${program} failed: ${why}")
 
-// Osprey cannot set a file's mode yet (osprey#777), so the system's `chmod` marks the copy of a file its owner can
-// execute: a test command may be a script of the project [DEPEND-OSPREY].
-keepExecutable(from, to) =
-    match (fileMode from ?: 0) % 128 >= 64
-        true => toolOutput("chmod", ["--", "u+x", to])
-        false => Success(value = "")
+// Copy a regular file keeping its mode and modification time (`cp -p`) without following a link (`-P`). Osprey has no
+// setFileMode (osprey#777) or fileMtime/setFileMtime (osprey#782) yet [EXEC-WORKSPACE] [DEPEND-OSPREY].
+copyFile(from, to) = toolOutput("cp", ["-Pp", "--", from, to])
 
-copyFile(from, to) =
-    use size <- andThen (fileSize from)
-    use bytes <- andThen (readFileBytes(from, 0, size))
-    use _ <- andThen (writeFileBytes(to, bytes))
-    keepExecutable(from, to)
+pad2 n = "${intDiv n 10}${n % 10}"
+
+pad4 n = "${pad2 (intDiv n 100)}${pad2 (n % 100)}"
+
+// Branchless civil date from Unix epoch days (Howard Hinnant), as UTC YYYY-MM-DD for `touch -d`.
+civilDate days =
+    z = wrapAdd days 719468
+    era = intDiv z 146097
+    doe = wrapSub z (wrapMul era 146097)
+    yoe = intDiv (wrapSub (wrapAdd (wrapSub doe (intDiv doe 1460)) (intDiv doe 36524)) (intDiv doe 146096)) 365
+    doy = wrapSub doe (wrapSub (wrapAdd (wrapMul 365 yoe) (intDiv yoe 4)) (intDiv yoe 100))
+    mp = intDiv (wrapAdd (wrapMul 5 doy) 2) 153
+    day = wrapAdd (wrapSub doy (intDiv (wrapAdd (wrapMul 153 mp) 2) 5)) 1
+    carry = intDiv mp 10
+    "${pad4 (wrapAdd (wrapAdd yoe (wrapMul era 400)) carry)}-${pad2 (wrapSub (wrapAdd mp 3) (wrapMul carry 12))}-${pad2 day}"
+
+epochToIsoUtc sec =
+    rem = sec % 86400
+    "${civilDate (intDiv sec 86400)}T${pad2 (intDiv rem 3600)}:${pad2 (intDiv (rem % 3600) 60)}:${pad2 (rem % 60)}Z"
+
+// Osprey has no fileMtime builtin yet (osprey#782), so `stat` reads the modification time in seconds [DEPEND-OSPREY].
+fileMtimeSec path =
+    raw = toolOutput("stat", ["-c", "%Y", "--", path]) ?: (toolOutput("stat", ["-f", "%m", "--", path]) ?: "")
+    parseInt raw ?: 0
+
+// Strictly later than both the file's previous second and the current wall-clock second [EXEC-WORKSPACE].
+nextFileSecond(prevSec, nowSec) = wrapAdd (max prevSec nowSec) 1
+
+// Write `text` to `path` and advance its mtime past any previous second or artifact so time-and-size caches never
+// reuse stale compiled code (osprey#782) [EXEC-WORKSPACE] [DEPEND-OSPREY].
+writeWithFreshMtime(path, text, minPrevSec) =
+    prev = max minPrevSec (fileMtimeSec path)
+    use _ <- andThen (writeFile(path, text))
+    now = max (fileMtimeSec path) (intDiv (nowUnixMillis ()) 1000)
+    next = nextFileSecond(prev, now)
+    use _ <- andThen (toolOutput("touch", ["-d", epochToIsoUtc next, "--", path]))
+    Success(value = next)
 
 // The copy tool's flags that copy a link itself, not what it points to.
 asLink () = ["-P", "--"]
@@ -87,7 +118,7 @@ copyTree(from, to, rule) =
 
 trimSlash path =
     match endsWith(path, "/") && byteLength path > 1
-        true => trimSlash (substring(path, 0, wrapSub (byteLength path) 1) ?: path)
+        true => trimSlash (dropLastByte path)
         false => path
 
 // The first segment of `inner` below `outer`: "" when they are the same folder, None when it is outside.
@@ -158,15 +189,16 @@ editIn(ws, mutant) =
     use mutated <- andThen (applyMutant(original, mutant))
     Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated))
 
-restoreEdit(root, edit) =
+restoreEdit(root, edit, minSec) =
     use realPath <- andThen (plainWorkspacePath(root, edit.rel))
-    writeFile(realPath, edit.original)
+    writeWithFreshMtime(realPath, edit.original, minSec)
 
-// Write the edit into the copy, run, then put the original bytes back whatever the run did. A copy that cannot be put
-// back no longer matches the project for any later mutant, so that stops the run [EXEC-WORKSPACE] [SCORE-HONEST].
+// Write the edit into the copy, run, then put the original bytes back whatever the run did. Every write and restore
+// gets a strictly later modification time so time-and-size caches invalidate. A copy that cannot be put back no
+// longer matches the project for any later mutant, so that stops the run [EXEC-WORKSPACE] [SCORE-HONEST].
 withEdit(ws, edit, run) =
-    use _ <- andThen (writeFile(edit.path, edit.mutated))
+    use writtenSec <- andThen (writeWithFreshMtime(edit.path, edit.mutated, 0))
     outcome = run ws
-    match restoreEdit(ws.root, edit)
+    match restoreEdit(ws.root, edit, writtenSec)
         Success _ => Success(value = outcome)
         Error why => Error(message = "could not restore ${edit.path}, so the workspace no longer matches the project: ${why}")

@@ -1,0 +1,79 @@
+// End-to-end workspace integrity tests: preserved copy file times, strictly advancing mutant/restore times for
+// time-and-size caches, and copy drift detection [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED] [SCORE-HONEST].
+
+// Time-and-size build cache: only recompiles `calc.src` into `.cache.bin` when (integer mtime, byte size) changes;
+// logs every observed mtime second to $1.
+cacheBuildScript () = "mt=$(stat -c %Y -- calc.src 2>/dev/null || stat -f %m -- calc.src)\nsz=$(wc -c < calc.src | tr -d ' ')\nkey=\"$mt:$sz\"\nprintf '%s\\n' \"$mt\" >> \"$1\"\nif [ ! -f .cache.key ] || [ \"$(cat .cache.key)\" != \"$key\" ]; then\n  printf '%s' \"$key\" > .cache.key\n  cp calc.src .cache.bin\nfi\n"
+
+// Stale-artifact build: rebuilds `calc.bin` only when `calc.src` is strictly newer than `calc.bin`, like `make`.
+staleBuildScript () = "if [ calc.src -nt calc.bin ]; then cp calc.src calc.bin; fi\n"
+
+// Checks whether integer mtimes logged one per line advance by at least `step` on each write after baseline.
+strictlyRising(items, prev, count, step) =
+    match items
+        [] => count > 0
+        [head, ...tail] =>
+            match head == ""
+                true => strictlyRising(tail, prev, count, step)
+                false =>
+                    cur = parseInt head ?: -1
+                    need = match count > 1
+                        true => wrapAdd prev step
+                        false => wrapAdd prev 1
+                    match cur >= need
+                        true => strictlyRising(tail, cur, wrapAdd count 1, step)
+                        false => false
+
+sameSizeMutants () =
+    [calcEdit("k1", 10, 11, "+", "-"), calcEdit("s1", 27, 31, "keep", "kep1"), calcEdit("k2", 10, 11, "+", "*"), calcEdit("s2", 27, 31, "keep", "kep2"), calcEdit("k3", 10, 11, "+", "/"), calcEdit("s3", 27, 31, "keep", "kep3"), calcEdit("k4", 10, 11, "+", "%"), calcEdit("s4", 27, 31, "keep", "kep4")]
+
+expectedSameSizeSig () =
+    ["k1:killed", "s1:survived", "k2:killed", "s2:survived", "k3:killed", "s3:survived", "k4:killed", "s4:survived"]
+
+touchAt(stamp, path) = succeeds (toolOutput("touch", ["-d", stamp, "--", path]))
+
+stampOldNew(oldPath, newPath) =
+    touchAt("2024-01-01T00:00:00Z", oldPath)
+    touchAt("2024-01-02T00:00:00Z", newPath)
+
+// Verify the time-and-size cache invalidates on every same-length mutant and restore, even when all run in the same
+// second or when the project file starts with a future mtime [EXEC-WORKSPACE].
+checkTimeAndSizeCache(project, base, name, stamp) =
+    touchAt(stamp, "${project}/calc.src")
+    log = "${base}/${name}-mtimes.log"
+    cmd = ["--jobs", "1", "--build", "sh", "cache_build.sh", log, "--test", "sh", "-c", "grep -q 'a + b' .cache.bin"]
+    out = runWith(project, name, sameSizeMutants (), [], listConcat (fast ()) cmd)
+    expect out.code 0
+    expect (eventSignature "${base}/${name}") (expectedSameSizeSig ())
+    lines = split(textOf log, "\n") ?: []
+    expect (strictlyRising(lines, -1, 0, 2)) true
+    expect (listLength (filterList lines (\l => l != ""))) 9
+    noWorkspace "${base}/${name}"
+
+// Verify the worker copy keeps file modification times (`cp -p` semantics) so a stale artifact in the user's tree
+// triggers a rebuild at baseline instead of falsely looking fresh [EXEC-WORKSPACE].
+checkStaleArtifactBaseline(project, base) =
+    staleProj = "${base}/stale-proj"
+    succeeds (makeDir staleProj)
+    writeFiles(staleProj, [["calc.src", "total = a - b\nlimit = 10\n# keep\n"], ["calc.bin", calcText ()], ["build.sh", staleBuildScript ()]])
+    stampOldNew("${staleProj}/calc.bin", "${staleProj}/calc.src")
+    cmd = ["--jobs", "1", "--build", "sh", "build.sh", "--test", "sh", "-c", "grep -q 'a + b' calc.bin"]
+    red = runWith(staleProj, "stale-red", [calcEdit("m", 10, 11, "-", "+")], [], listConcat (fast ()) cmd)
+    failsWith(red, "the tests fail on the unmutated project")
+    // On a green project, verify the baseline worker copy kept the exact source and artifact mtimes.
+    mtimeLog = "${base}/copy-mtimes.log"
+    succeeds (writeFile("${project}/old.bin", "artifact"))
+    stampOldNew("${project}/old.bin", "${project}/calc.src")
+    checkCmd = ["--jobs", "1", "--build", "sh", "-c", "if [ ! -f \"$1\" ]; then (stat -c '%Y' -- old.bin calc.src 2>/dev/null || stat -f '%m' -- old.bin calc.src) > \"$1\"; fi", "_", mtimeLog, "--test", "sh", "-c", "grep -q 'a + b' calc.src"]
+    ok = runWith(project, "keep-mtime", [killer ()], [], listConcat (fast ()) checkCmd)
+    expectOneKilled ok
+    expect (textOf mtimeLog) "1704067200\n1704153600\n"
+
+testWorkspaceFileTimes () =
+    project = shellProject ()
+    base = wsBase ()
+    succeeds (writeFile("${project}/cache_build.sh", cacheBuildScript ()))
+    checkTimeAndSizeCache(project, base, "cache-past", "2024-01-02T00:00:00Z")
+    checkTimeAndSizeCache(project, base, "cache-future", "2035-06-15T12:00:00Z")
+    checkStaleArtifactBaseline(project, base)
+    finishCalcTest project

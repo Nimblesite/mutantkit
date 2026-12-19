@@ -262,4 +262,26 @@ theorem loaded_deadline_ge_every (factor slack : Nat) (times : List Nat) (t : Na
     deadline factor slack t ≤ deadline factor slack (maxLoaded times) :=
   deadline_mono factor slack t (maxLoaded times) (maxLoaded_ge_mem times t h)
 
+/-! ## File times in the worker copy [EXEC-WORKSPACE] -/
+
+/-- `nextFileSecond` in `workspace.ospml`: every mutant write and restore advances the file's modification time
+strictly past both its previous second and the current wall-clock second, so time-and-size caches never see
+two writes in the same second. -/
+def nextFileSecond (prev now : Nat) : Nat := max prev now + 1
+
+/-- A write never shares a second with the file's previous modification time. -/
+theorem nextFileSecond_gt_prev (prev now : Nat) : prev < nextFileSecond prev now := by
+  unfold nextFileSecond; omega
+
+/-- A write is strictly later than the current wall-clock second (and any artifact built at `now`). -/
+theorem nextFileSecond_gt_now (prev now : Nat) : now < nextFileSecond prev now := by
+  unfold nextFileSecond; omega
+
+/-- A mutant write followed by its restore produces three strictly increasing seconds: never the same second twice. -/
+theorem mutant_then_restore_strictly_later (base nowMut nowRest : Nat) :
+    let afterMut := nextFileSecond base nowMut
+    let afterRest := nextFileSecond afterMut nowRest
+    base < afterMut ∧ afterMut < afterRest ∧ base < afterRest := by
+  simp only [nextFileSecond]; omega
+
 end MutantKit
