@@ -308,6 +308,23 @@ fn collect_candidates(
     out
 }
 
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_' || ch == '$'
+}
+
+fn separate_token_boundaries(source: &str, start: usize, end: usize, raw: String) -> String {
+    let need_left = source[..start].chars().next_back().is_some_and(is_word_char)
+        && raw.chars().next().is_some_and(is_word_char);
+    let need_right = raw.chars().next_back().is_some_and(is_word_char)
+        && source[end..].chars().next().is_some_and(is_word_char);
+    match (need_left, need_right) {
+        (true, true) => format!(" {raw} "),
+        (true, false) => format!(" {raw}"),
+        (false, true) => format!("{raw} "),
+        (false, false) => raw,
+    }
+}
+
 fn collect_operator_candidates(
     pack: &LoadedPack,
     op: &CompiledOperator,
@@ -334,7 +351,8 @@ fn collect_operator_candidates(
                 cap_map.insert(*name, text);
             }
         }
-        for replacement in expand_replacements(op, original, &cap_map) {
+        for raw_replacement in expand_replacements(op, original, &cap_map) {
+            let replacement = separate_token_boundaries(source, start, end, raw_replacement);
             if !seen_edits.insert((start, end, replacement.clone())) {
                 continue;
             }

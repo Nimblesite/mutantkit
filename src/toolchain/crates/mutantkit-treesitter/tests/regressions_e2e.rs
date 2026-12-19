@@ -164,3 +164,30 @@ fn issue_19_template_rendering_is_single_pass() {
         assert_eq!(pairs, vec![(*orig, *repl)], "case {idx}: {src}");
     }
 }
+
+/// Issue #20: splicing must separate adjacent word/keyword tokens so `return-x` becomes
+/// `return x`, `not-x` becomes `not x`, and `if(a < b):` produces `if True:`/`if False:`.
+#[test]
+fn issue_20_splice_separates_adjacent_word_tokens() {
+    let apply = |src: &str, m: &mutantkit_model::Mutant| -> String {
+        let s = usize::try_from(m.span.start_byte).unwrap_or(0);
+        let e = usize::try_from(m.span.end_byte).unwrap_or(0);
+        format!("{}{}{}", &src[..s], m.replacement, &src[e..])
+    };
+    let s1 = "def f(x):\n    return-x\n";
+    let g1 = expect_generated(gen_python("i20-ret", s1, &["core/unary.remove"]));
+    let out1: Vec<_> = g1.mutants.iter().map(|m| apply(s1, m)).collect();
+    assert_eq!(out1, vec!["def f(x):\n    return x\n"]);
+
+    let s2 = "def f(x):\n    return not-x\n";
+    let g2 = expect_generated(gen_python("i20-not", s2, &["core/unary.remove"]));
+    let out2: Vec<_> = g2.mutants.iter().map(|m| apply(s2, m)).collect();
+    assert!(out2.contains(&"def f(x):\n    return not x\n".to_owned()), "got {out2:?}");
+
+    let s3 = "def f(a, b):\n    if(a < b):\n        return 1\n    return 0\n";
+    let g3 = expect_generated(gen_python("i20-if", s3, &["core/conditional.force"]));
+    let out3: Vec<_> = g3.mutants.iter().map(|m| apply(s3, m)).collect();
+    assert_eq!(out3.len(), 2, "got {out3:?}");
+    assert!(out3.iter().any(|o| o.contains("if True:")));
+    assert!(out3.iter().any(|o| o.contains("if False:")));
+}
