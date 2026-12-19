@@ -4,7 +4,7 @@
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** specification only. ❌ engine code before [the plan](docs/plans/framework.md) says its phase has started.
+**Stage:** the model is in code (Phase 1); the engine is not. ❌ engine code before [the plan](docs/plans/framework.md) says its phase has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
@@ -16,7 +16,7 @@
 - 🎯 `make _help` first: `make _lint`, `make _ci`
 - 🛠️ **Skills** (`.agents/skills`, linked from `.claude/skills`): `/factory` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` (runs `/release-review`, then verifies and closes issues). Upkeep: `/update-docs` (docs, specs, model, research), `/code-dedup`
 - 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
-- 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the tree-sitter generator). Neither exists yet
+- 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the model crate, later the tree-sitter generator)
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
 - 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [DEPEND-OSPREY]. ❌ work around it silently
 - 🧾 Specs and plans: `docs/`. Spec IDs are hierarchical slugs, each defined once
