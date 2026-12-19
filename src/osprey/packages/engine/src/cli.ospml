@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit run <project-root> <generator-reply.json> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--exec <helper>] [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -22,15 +22,25 @@ listText(files, g) =
     summary = "${counted(listing.total, "mutant")} in ${counted(listLength files, "file")}, ${listing.toRun} to run"
     joinWith(listConcat lines [summary], "\n")
 
-runList(root, reply, language, suffixes) =
-    use files <- andThen (discoverFiles(root, suffixes, language, []))
-    use g <- andThen (generationFromFile(reply, files))
-    Success(value = listText(files, g))
+runList a =
+    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, []))
+    scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
+    use _ <- andThen (makeDirExclusive scratch)
+    res = generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis)
+    match removeTree scratch
+        _ =>
+            use g <- andThen res
+            Success(value = listText(files, g))
 
 cmdFailed(cmd, why) = CliOutcome(code = exitCouldNotRun (), text = "mutantkit ${cmd}: ${escapeTerminal why}")
 
-listOutcome(root, reply, language, suffixes) =
-    match runList(root, reply, language, suffixes)
+parsedOutcome(parsed, run) =
+    match parsed
+        Success a => run a
+        Error why => CliOutcome(code = exitCouldNotRun (), text = why)
+
+listOutcome a =
+    match runList a
         Success text => CliOutcome(code = exitMet (), text = text)
         Error why => cmdFailed("list", why)
 
@@ -74,35 +84,24 @@ runOutcome a =
             match removeTree "${a.out}/workspace"
                 _ => afterRun(a, result)
 
-runArgsOutcome(fixed, rest) =
-    match parseRun(fixed, rest)
-        Success a => runOutcome a
-        Error why => CliOutcome(code = exitCouldNotRun (), text = why)
-
 reportOptionFits(flag, value) =
     match flag
         "--threshold" => isPercent value
         "--max-compile-error" => wholeWithin(value, 0, 100)
         _ => false
 
-splitReportOptions(rest, options) =
-    match rest
-        [] => Success(value = options)
-        [flag, value, ...tail] =>
-            match reportOptionFits(flag, value)
-                true => splitReportOptions(tail, listAppend options [flag, value])
-                false => Error(message = usageText ())
-        _ => Error(message = usageText ())
+finishReport(folder, options, tail) =
+    match tail
+        [] => reportOutcome(folder, thresholdOf options, intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ()))
+        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 reportArgsOutcome(folder, rest) =
-    match splitReportOptions(rest, [])
-        Error why => CliOutcome(code = exitCouldNotRun (), text = why)
-        Success options => reportOutcome(folder, thresholdOf options, intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ()))
+    parseWith(rest, \(f, v) => reportOptionFits(f, v), \(o, t) => finishReport(folder, o, t))
 
 // Exit 0 with the output, or 2 with the reason it could not run.
 cliMain argv =
     match argv
-        ["list", root, reply, language, first, ...rest] => listOutcome(root, reply, language, listConcat [first] rest)
-        ["run", root, reply, out, language, suffixes, ...rest] => runArgsOutcome([root, reply, out, language, suffixes], rest)
+        ["list", root, language, suffixes, ...rest] => parsedOutcome(parseList([root, language, suffixes], rest), \a => listOutcome a)
+        ["run", root, out, language, suffixes, ...rest] => parsedOutcome(parseRun([root, out, language, suffixes], rest), \a => runOutcome a)
         ["report", folder, ...rest] => reportArgsOutcome(folder, rest)
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())

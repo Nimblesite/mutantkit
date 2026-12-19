@@ -48,11 +48,34 @@ helperPath helper =
         true => canonical helper ?: helper
         false => helper
 
-fileGenerator(a) =
-    GeneratorInfo(name = "reply-file", version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
+programGenerator a =
+    GeneratorInfo(name = lastSegment (listGet a.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
 
 runStartOf a =
-    RunStarted(_0 = RunStart(root = a.root, generators = [fileGenerator a], runner = commandRunnerInfo (engineVersion ())))
+    RunStarted(_0 = RunStart(root = a.root, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
+
+// Judge how a generator process ended; only exit 0 is decoded, every other end stops the run [SCORE-HONEST].
+generatorResult(end, replyPath, files) =
+    match end
+        Exited e =>
+            match e.code == 0
+                true => generationFromFile(replyPath, files)
+                false => Error(message = "the generator exited ${e.code} [SCORE-HONEST]")
+        TimedOut d => Error(message = "the generator ran past its deadline of ${d.millis} ms [SCORE-HONEST]")
+        Died why => Error(message = "the generator failed (${why}) [SCORE-HONEST]")
+
+// Write the model GeneratorRequest to a new file in `scratch`, run the generator under the helper with `--stdin`
+// and `--stdout`, and validate the reply [GENERATOR-CONTRACT] [PROTOCOL-FRAMING] [RUNNER-COMMAND-EXEC].
+generateInScratch(helper, scratch, root, files, generator, deadline) =
+    use realRoot <- andThen (canonical root)
+    use _ <- andThen (makeDir scratch)
+    reqPath = "${scratch}/generator-request.json"
+    replyPath = "${scratch}/generator-reply.json"
+    statusPath = "${scratch}/status-generator.json"
+    use reqJson <- andThen (encodeGeneratorRequest (Generate(_0 = GenerateJob(root = realRoot, files = files, operatorIds = []))))
+    use _ <- andThen (writeFile(reqPath, "${reqJson}\n"))
+    end = runUnderIO(helperPath helper, statusPath, reqPath, replyPath, generator, deadline)
+    generatorResult(end, replyPath, files)
 
 baselineOf timed =
     BaselineFinished(_0 = Baseline(tests = [], coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
@@ -111,8 +134,8 @@ afterBaseline(a, ctx, g, started, timed) =
 runProject a =
     started = monotonicMillis ()
     use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, []))
-    use g <- andThen (generationFromFile(a.reply, files))
     scratch = "${a.out}/workspace"
+    use g <- andThen (generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis))
     use ws <- andThen (makeWorkspace(a.root, scratch, 0, []))
     exec = Exec(helper = helperPath a.helper, scratch = scratch, statusName = "status-baseline")
     fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], events = "", out = a.out)

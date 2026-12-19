@@ -1,20 +1,30 @@
-// The arguments of `mutantkit run` and `mutantkit report` until the configuration file lands [CONFIG-FILE]
-// [CLI-COMMANDS]. Options come first, each a flag and one value; then `--build` and its command, if any, then `--test`
-// and its command.
+// The arguments of `mutantkit list`, `mutantkit run` and `mutantkit report` until the configuration file lands
+// [CONFIG-FILE] [CLI-COMMANDS]. Options come first, each a flag and one value; then `--generator` and its command
+// (and for `run`, `--build` and `--test`).
+
+// What `mutantkit list` needs.
+type ListArgs =
+    root : string
+    language : string
+    suffixes : List<string>
+    generator : List<string>
+    helper : string
+    generatorMillis : int
 
 // What a run needs.
 type RunArgs =
     root : string
-    reply : string
     out : string
     language : string
     suffixes : List<string>
+    generator : List<string>
     commands : Commands
     helper : string
     jobs : int
     threshold : Option<float>
     rule : DeadlineRule
     baselineMillis : int
+    generatorMillis : int
 
 // The baseline gets ten minutes a command unless `--baseline-deadline` says otherwise [RUNNER-TIMEOUT].
 defaultBaselineMillis () = 600000
@@ -50,16 +60,25 @@ isPercent text =
         Success v => v >= 0.0 && v <= 100.0
         Error _ => false
 
-// A flag MutantKit knows, with a value of its kind and in its range.
-optionFits(flag, value) =
+// A flag `mutantkit list` knows, with a value of its kind and in its range.
+listOptionFits(flag, value) =
     match flag
         "--exec" => true
-        "--jobs" => wholeWithin(value, 1, maxJobs ())
-        "--threshold" => isPercent value
-        "--baseline-deadline" => wholeWithin(value, 1, maxMillis ())
-        "--deadline-slack" => wholeWithin(value, 0, maxMillis ())
-        "--deadline-factor" => wholeWithin(value, 0, maxFactorPercent ())
+        "--generator-deadline" => wholeWithin(value, 1, maxMillis ())
         _ => false
+
+// A flag `mutantkit run` knows, with a value of its kind and in its range.
+optionFits(flag, value) =
+    match listOptionFits(flag, value)
+        true => true
+        false =>
+            match flag
+                "--jobs" => wholeWithin(value, 1, maxJobs ())
+                "--threshold" => isPercent value
+                "--baseline-deadline" => wholeWithin(value, 1, maxMillis ())
+                "--deadline-slack" => wholeWithin(value, 0, maxMillis ())
+                "--deadline-factor" => wholeWithin(value, 0, maxFactorPercent ())
+                _ => false
 
 // The value of the last `flag` given, if any.
 optionValue(options, flag) =
@@ -94,14 +113,38 @@ thresholdOf options =
 // have one [RUNNER-OUTCOME] [SCORE-HONEST].
 buildRequired () = "mutantkit run: --build <program> <arg>... is required: without a build step, a mutant that does not compile would fail the tests and count as killed [RUNNER-OUTCOME] [SCORE-HONEST]"
 
-// Options, then the commands; the usage when anything does not fit.
-splitRun(rest, options) =
+type SplitOptions =
+    options : List<List<string>>
+    rest : List<string>
+
+// Consume leading `--flag value` pairs accepted by `fits`, returning the options and the remaining argv.
+splitOptions(rest, fits, options) =
     match rest
         [flag, value, ...tail] =>
-            match optionFits(flag, value)
-                true => splitRun(tail, listAppend options [flag, value])
-                false => commandsWith(rest, options)
+            match fits(flag, value)
+                true => splitOptions(tail, fits, listAppend options [flag, value])
+                false => SplitOptions(options = options, rest = rest)
+        _ => SplitOptions(options = options, rest = rest)
+
+listGenerator rest =
+    match rest
+        ["--generator", first, ...more] => Success(value = listConcat [first] more)
         _ => Error(message = usageText ())
+
+suffixList(fixed, i) = split(listGet fixed i ?: "", ",") ?: []
+
+generatorMillisOf options = intOption(options, "--generator-deadline", defaultBaselineMillis ())
+
+parseWith(rest, fits, finish) =
+    s = splitOptions(rest, fits, [])
+    finish(s.options, s.rest)
+
+finishList(fixed, o, tail) =
+    use gen <- andThen (listGenerator tail)
+    Success(value = ListArgs(root = listGet fixed 0 ?: "", language = listGet fixed 1 ?: "", suffixes = suffixList(fixed, 2), generator = gen, helper = helperOf o, generatorMillis = generatorMillisOf o))
+
+parseList(fixed, rest) =
+    parseWith(rest, \(f, v) => listOptionFits(f, v), \(o, t) => finishList(fixed, o, t))
 
 // The build command runs up to `--test`; the test command is everything after it. Neither may be empty.
 buildThenTest(items, build) =
@@ -113,26 +156,37 @@ buildThenTest(items, build) =
         [head, ...tail] => buildThenTest(tail, listAppend build head)
         _ => Error(message = usageText ())
 
-commandsOf rest =
-    match rest
-        ["--test", _, ..._] => Error(message = buildRequired ())
-        ["--build", ...tail] => buildThenTest(tail, [])
-        _ => Error(message = usageText ())
-
-type ParsedRun =
-    options : List<List<string>>
+type ParsedCmds =
+    generator : List<string>
     commands : Commands
 
-commandsWith(rest, options) =
-    use c <- andThen (commandsOf rest)
-    Success(value = ParsedRun(options = options, commands = c))
+// The generator command runs up to `--build`; a missing `--build` before `--test` explains why it is required.
+genThenBuild(items, gen) =
+    match items
+        ["--test", _, ..._] => Error(message = buildRequired ())
+        ["--build", ...tail] =>
+            match gen
+                [] => Error(message = usageText ())
+                _ =>
+                    use cmds <- andThen (buildThenTest(tail, []))
+                    Success(value = ParsedCmds(generator = gen, commands = cmds))
+        [head, ...tail] => genThenBuild(tail, listAppend gen head)
+        _ => Error(message = usageText ())
 
-runArgsOf(fixed, parsed) =
-    o = parsed.options
+commandsOf rest =
+    match rest
+        ["--generator", ...tail] => genThenBuild(tail, [])
+        ["--test", _, ..._] => Error(message = buildRequired ())
+        _ => Error(message = usageText ())
+
+runArgsOf(fixed, o, c) =
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", (defaultDeadlineRule ()).factorPercent), slackMillis = intOption(o, "--deadline-slack", (defaultDeadlineRule ()).slackMillis))
-    RunArgs(root = listGet fixed 0 ?: "", reply = listGet fixed 1 ?: "", out = listGet fixed 2 ?: "", language = listGet fixed 3 ?: "", suffixes = split(listGet fixed 4 ?: "", ",") ?: [], commands = parsed.commands, helper = helperOf o, jobs = jobsOf o, threshold = thresholdOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
+    RunArgs(root = listGet fixed 0 ?: "", out = listGet fixed 1 ?: "", language = listGet fixed 2 ?: "", suffixes = suffixList(fixed, 3), generator = c.generator, commands = c.commands, helper = helperOf o, jobs = jobsOf o, threshold = thresholdOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), generatorMillis = generatorMillisOf o)
 
-// `run`'s five fixed arguments, then options and commands; or what to print instead.
+finishRun(fixed, o, tail) =
+    use c <- andThen (commandsOf tail)
+    Success(value = runArgsOf(fixed, o, c))
+
+// `run`'s four fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =
-    use parsed <- andThen (splitRun(rest, []))
-    Success(value = runArgsOf(fixed, parsed))
+    parseWith(rest, \(f, v) => optionFits(f, v), \(o, t) => finishRun(fixed, o, t))

@@ -36,19 +36,14 @@ testElementsReport () =
     expect out.code 2
     hasAll(json, ["\"schemaVersion\":\"2\"", "\"thresholds\":{\"high\":80,\"low\":60}", "\"projectRoot\":\"${project}\"", "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]", "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}"])
     expect (count(json, "\"src/a.a\":{")) 1
-    expect (has(json, "\"src/a.a\":{\"language\":\"alpha\",\"source\":\"x = a + b\\n\"")) true
-    expect (has(json, "\"src/ü b.a\":{\"language\":\"alpha\",\"source\":\"y = \\\"q\\\" + é\\n\"")) true
-    expect (has(json, "\"gone/c.a\":{\"language\":\"\",\"source\":\"\"")) true
+    hasAll(json, ["\"src/a.a\":{\"language\":\"alpha\",\"source\":\"x = a + b\\n\"", "\"src/ü b.a\":{\"language\":\"alpha\",\"source\":\"y = \\\"q\\\" + é\\n\"", "\"gone/c.a\":{\"language\":\"\",\"source\":\"\"", "\"killedBy\":[\"t one\",\"t\\\"two\"]", "\"coveredBy\":[\"t3\"]", "\"replacement\":\"-\",\"description\":\"a + b becomes a - b\""])
     expect (count(json, "\"mutatorName\":\"core/arithmetic.add-sub\"")) 8
     expect (count(json, "\"location\":{\"start\":{\"line\":2,\"column\":5},\"end\":{\"line\":2,\"column\":6}}")) 8
     forEachList ["Killed", "Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeError"] (\s => expect (count(json, "\"status\":\"${s}\"")) 1)
     expect (count(json, "\"status\":\"Ignored\"")) 2
-    expect (has(json, "\"killedBy\":[\"t one\",\"t\\\"two\"]")) true
-    expect (has(json, "\"coveredBy\":[\"t3\"]")) true
     forEachList ["deadline 1500 ms", "no\\nbuild", "suppressed by comment: slow", "arid: logging", "disk full"] (\r => expect (has(json, "\"statusReason\":\"${r}\"")) true)
     expect (count(json, "\"statusReason\"")) 5
     expect (count(json, "\"duration\":7")) 8
-    expect (has(json, "\"replacement\":\"-\",\"description\":\"a + b becomes a - b\"")) true
     expect (startsWith(out.text, "Survivors (2):\n  SURVIVED src/a.a:2:5 core/arithmetic.add-sub: `+` -> `-` (passed: t3)\n  NO COVERAGE src/ü b.a:2:5")) true
     expect (endsWith(out.text, "RUN FAILED: 1 of 8 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")) true
     cleanBase ()
@@ -63,13 +58,11 @@ testEmptyAndSkipped () =
     skips = [Sampled(_0 = Seed(value = 42)), OutOfScope, Equivalent(_0 = Twin(mutantId = None))]
     hostPath = "${substring(project, 1, byteLength project) ?: ""}/a.src"
     stream = mapList skips (\r => finished("z", hostPath, Ignored(_0 = r)))
-    skipped = reportOf("skipped", listAppend stream (runFinishedFor stream), [])
+    skipped = reportOf("skipped", finishStream stream, [])
     json = elementsOf "${wsBase ()}/skipped"
     expect (count(json, "\"id\":\"z\"")) 3
-    forEachList ["not sampled (seed 42)", "out of scope", "equivalent"] (\w => expect (has(json, "\"statusReason\":\"${w}\"")) true)
-    expect (has(json, "projectRoot")) false
-    expect (has(json, "\"source\":\"\"")) true
-    expect (has(json, "a.src = a + b")) false
+    hasAll(json, ["\"statusReason\":\"not sampled (seed 42)\"", "\"statusReason\":\"out of scope\"", "\"statusReason\":\"equivalent\"", "\"source\":\"\""])
+    expect [has(json, "projectRoot"), has(json, "a.src = a + b")] [false, false]
     expect (startsWith(skipped.text, "No survivors.\nMutantKit: 3 mutants: 0 killed")) true
     expect skipped.code 0
     cleanBase ()
@@ -109,12 +102,12 @@ nearbyLine(line, repl) = "    killed nearby by the same tests: src/a.a:${line}:1
 testNearbyKills () =
     a = "src/a.a"
     stream = [lineResult(a, 10, "-", survivedBy ["t1", "t2"]), lineResult(a, 30, "*", killedBy ["t1"]), lineResult(a, 12, "/", killedBy ["t2"]), lineResult(a, 4, "%", killedBy ["t3", "t1"]), lineResult("src/b.a", 10, "*", killedBy ["t1"]), lineResult(a, 10, "/", killedBy ["t9"]), lineResult(a, 11, "*", survivedBy ["t1"]), lineResult(a, 9, "*", killedBy ["t1"]), lineResult(a, 20, "%", NoCoverage), lineResult(a, 13, "-", Timeout(_0 = Deadline(millis = 9)))]
-    lines = split((reportOf("nearby", listAppend stream (runFinishedFor stream), [])).text, "\n") ?: []
+    lines = split((reportOf("nearby", finishStream stream, [])).text, "\n") ?: []
     expect (firstOf(lines, 10)) ["Survivors (3):", "  SURVIVED src/a.a:10:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t2)", nearbyLine(9, "*"), nearbyLine(12, "/"), nearbyLine(4, "%"), "  SURVIVED src/a.a:11:1 core/arithmetic.add-sub: `+` -> `*` (passed: t1)", nearbyLine(9, "*"), nearbyLine(4, "%"), nearbyLine(30, "*"), "  NO COVERAGE src/a.a:20:1 core/arithmetic.add-sub: `+` -> `%`"]
     expect (startsWith(listGet lines 10 ?: "", "MutantKit: 10 mutants: 6 killed, 1 timeout, 2 survived, 1 no coverage")) true
     expect (listLength lines) 12
     tie = [lineResult(a, 5, "-", survivedBy ["t1"]), lineResult(a, 6, "*", killedBy ["t1"]), lineResult(a, 4, "/", killedBy ["t1"])]
-    tieLines = split((reportOf("tie", listAppend tie (runFinishedFor tie), [])).text, "\n") ?: []
+    tieLines = split((reportOf("tie", finishStream tie, [])).text, "\n") ?: []
     expect (firstOf(tieLines, 4)) ["Survivors (1):", "  SURVIVED src/a.a:5:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1)", nearbyLine(4, "/"), nearbyLine(6, "*")]
     cleanBase ()
 
@@ -137,7 +130,7 @@ scoreLineOf out =
 
 checkScore(n, c) =
     stream = mapList c.statuses statusResult
-    out = reportOf("score${n}", listAppend stream (runFinishedFor stream), c.extra)
+    out = reportOf("score${n}", finishStream stream, c.extra)
     expect "${out.code} ${scoreLineOf out}" "${c.code} ${c.score}"
 
 // Detected over valid mutants; CompileError, RuntimeError and Ignored never count; over 1% RuntimeError or over the
@@ -163,4 +156,4 @@ checkCompileHonesty(k, ce, ig) =
     cases = [ScoreCase(statuses = [ce], extra = [], code = 2, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [ce, ig, ig, ig, ig], extra = [], code = 2, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = biased, extra = ["--threshold", "80"], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [ce, k, k, k], extra = [], code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [ce, ce, k, k, k, k, k], extra = [], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [ce, k, k, k], extra = ["--max-compile-error", "24"], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [ce, ce, k, k, k, k, k], extra = ["--max-compile-error", "30", "--threshold", "50"], code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [ce], extra = ["--max-compile-error", "100"], code = 0, score = "Mutation score n/a (covered n/a)")]
     forEachList [0, 1, 2, 3, 4, 5, 6, 7] (\n => checkScore(wrapAdd n 20, listGet cases n ?: ScoreCase(statuses = [], extra = [], code = -1, score = "")))
     stream = mapList biased statusResult
-    failsWith(reportOf("ce-msg", listAppend stream (runFinishedFor stream), ["--threshold", "80"]), "RUN FAILED: 36 of 37 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]")
+    failsWith(reportOf("ce-msg", finishStream stream, ["--threshold", "80"]), "RUN FAILED: 36 of 37 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]")

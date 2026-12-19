@@ -40,6 +40,13 @@ runUnder(exec, tag, argv, deadline, cwd) =
     name = "${exec.statusName}-${tag}.json"
     helperEnd(exec.helper, "${exec.scratch}/${name}", runArgv(exec.helper, listConcat ["--deadline-ms", "${deadline}", "--status", "../${name}", "--"] argv, cwd))
 
+// Run a program plugin in the caller's working directory under the helper with its request on `--stdin` and its
+// reply written to a new `--stdout` file, under a deadline and parent-death guard [RUNNER-COMMAND-EXEC]
+// [PROTOCOL-FRAMING] [SAFETY-INPUT].
+runUnderIO(helper, statusPath, stdinPath, stdoutPath, argv, deadline) =
+    execArgs = listConcat ["--deadline-ms", "${deadline}", "--status", statusPath, "--stdin", stdinPath, "--stdout", stdoutPath, "--"] argv
+    helperEnd(helper, statusPath, runArgv(helper, execArgs, ""))
+
 helperEnd(helper, status, started) =
     match started
         Error why => Died(_0 = "could not start ${helper}: ${why}")

@@ -24,3 +24,5 @@ test "run: concurrent workspace restore failure drains in-flight workers and lea
 test "run: unwritable events file shuts down all workers promptly with exit 2 and no lingering processes" testRunEventsUnwritableStopsPromptly
 test "run: load is never a kill: a mutant slowed past its deadline by the mutants beside it is judged again alone" testRunLoadIsNeverAKill
 test "run: side-by-side baseline sets loaded deadlines and halves workers on failure down to one" testRunLoadedBaselineAndHalving
+test "generator: list and run invoke --generator under the helper with GeneratorRequest on stdin" testGeneratorProgram
+test "generator: non-zero exit, timeout, signal death, bad helper or bad reply stops list and run with exit 2" testGeneratorFailures

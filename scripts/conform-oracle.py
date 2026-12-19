@@ -1,7 +1,7 @@
 """Independent oracle for the conformance fixture [CONFORM-SUITE]: proves its expected survivors by splicing each
-mutant from a generator reply into a fresh copy of the project and running the project's test command.
+mutant from a run's events.jsonl into a fresh copy of the project and running the project's test command.
 
-Usage: conform-oracle.py <project> <reply.json> [--build <cmd...>] [--test <cmd...>].
+Usage: conform-oracle.py <project> <events.jsonl> [--build <cmd...>] [--test <cmd...>].
 Prints one line per surviving mutant, sorted.
 """
 
@@ -54,14 +54,26 @@ def line(mutant: dict) -> str:
     return f"{mutant['file']}:{span['startLine']}:{span['startColumn']} {mutant['operatorId']}: `{mutant['original']}` -> `{mutant['replacement']}`"
 
 
+def mutants_from_events(events_path: Path) -> list[dict]:
+    mutants = []
+    for raw in events_path.read_text(encoding="utf-8").splitlines():
+        if not raw.strip():
+            continue
+        event = json.loads(raw)
+        finished = event.get("MutantFinished")
+        if finished is not None and not (isinstance(finished["status"], dict) and "Ignored" in finished["status"]):
+            mutants.append(finished["mutant"])
+    return mutants
+
+
 def main(argv: list[str]) -> None:
-    project, reply = Path(argv[0]), Path(argv[1])
+    project, events_path = Path(argv[0]), Path(argv[1])
     build, test = parse_commands(argv[2:])
     if build is not None and subprocess.run(build, cwd=project, capture_output=True, check=False).returncode != 0:
         sys.exit("red baseline: the fixture's build fails unmutated")
     if subprocess.run(test, cwd=project, capture_output=True, check=False).returncode != 0:
         sys.exit("red baseline: the fixture's tests fail unmutated")
-    mutants = json.loads(reply.read_text(encoding="utf-8"))["Generated"]["mutants"]
+    mutants = mutants_from_events(events_path)
     survivors = sorted(line(m) for m in mutants if survives(project, m, build, test))
     if len(survivors) == len(mutants):
         sys.exit("every mutant survived: the fixture's tests test nothing")

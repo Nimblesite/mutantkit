@@ -98,8 +98,11 @@ hasAll(text, needles) = forEachList needles (\n => expect (has(text, n)) true)
 // The line a report ends with when the run never finished.
 incomplete what = "RUN INCOMPLETE: no RunFinished event, so ${what} mutants to run have a verdict and the score is partial [SCORE-HONEST]"
 
+// The stream with RunFinished appended.
+finishStream stream = listAppend stream (runFinishedFor stream)
+
 // The events of `stream` with RunFinished at the end, as the events file holds them.
-finishedText stream = eventsText (listAppend stream (runFinishedFor stream)) ?: ""
+finishedText stream = eventsText (finishStream stream) ?: ""
 
 // The command could not run, or ran and must not pass, and says `needle`.
 failsWith(out, needle) =
@@ -125,8 +128,19 @@ thenTest argv = listConcat ["--build", "true", "--test"] argv
 writeFiles(dir, files) =
     forEachList files (\f => succeeds (writeFile("${dir}/${listGet f 0 ?: ""}", listGet f 1 ?: "")))
 
+// `path` does not exist as a directory.
+noDir path = expect (isError (listDir path)) true
+
+// Every argv formed by prefixing `head` to each item of `tails` yields `want`.
+expectEachCli(head, tails, want) =
+    forEachList tails (\t => expect (outcomeText (cliMain (listConcat head t))) want)
+
+// `mutantkit run` with a canned reply printed by `cat` and extra command args.
+runCat(project, out, reply, extra) =
+    cliMain (listConcat ["run", project, out, "alpha", ".src", "--generator", "cat", reply] extra)
+
 // The run's scratch workspace folder is gone [SAFETY-CLEANUP].
-noWorkspace folder = expect (isError (listDir "${folder}/workspace")) true
+noWorkspace folder = noDir "${folder}/workspace"
 
 // An unfinished run folder rebuilds as incomplete and leaves no workspace behind [SCORE-HONEST] [SAFETY-CLEANUP].
 expectIncomplete(folder, what) =
@@ -135,6 +149,9 @@ expectIncomplete(folder, what) =
 
 // The run folder's events file contains `needle`.
 hasEvent(folder, needle) = expect (has(textOf "${folder}/${eventsFileName ()}", needle)) true
+
+// Set file permissions on `path` inside `cwd`.
+chmodPath(mode, path, cwd) = succeeds (runArgv("chmod", [mode, path], cwd))
 
 // Create `path` and return it.
 freshDir path =
