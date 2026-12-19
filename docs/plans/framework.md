@@ -5,28 +5,17 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
 - [ ] **Blocker:** `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)). No engine code before this: a deadline that cannot kill is not a deadline ([RUNNER-TIMEOUT])
-- [x] Probe, with a throwaway program on the released compiler, and file an Osprey issue with a repro for each one that fails ([DEPEND-OSPREY]):
-  - [x] 16 fibers each driving a `runArgv` child, output captured, for ten minutes, with no leaked process or handle ([EXEC-WORKERS]): passes on 0.46.2, 486,921 runs all correct, 29 to 64 open handles throughout, no child left
-  - [x] Copy a 10,000-file tree with `listDir` and the byte file functions, and time it against `cp -R` ([EXEC-WORKSPACE]): passes on 0.46.2, byte-identical, 1.83 s against 1.96 s
-  - [x] SHA-256 of a file from the standard library ([MODEL-SOURCE-FILE]): missing, [osprey#771](https://github.com/Nimblesite/osprey/issues/771)
-  - [x] A child process dies when its Osprey parent is killed with `SIGKILL` ([SAFETY-CLEANUP]): it does not, [osprey#770](https://github.com/Nimblesite/osprey/issues/770)
-- [x] Ask typeDiagram for an Osprey tdbin codec, or confirm one exists; until then program plugins use `--protocol json` ([PROTOCOL-FRAMING]): types exist in typediagram-core but not the CLI, no codec, [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
-- [x] Ask Osprey for per-test coverage from `osprey test` ([RUNNER-CAP-PERTEST]); `osprey-test` works without it, slower: [osprey#772](https://github.com/Nimblesite/osprey/issues/772)
-- [x] Pick the registry scope and package names, and pin the compiler in `scripts/pins` with its SHA-256 ([DEPEND-OSPREY-PIN]): `@mutantkit`, 0.46.3
+- [ ] **Blocker:** a child process dies with its killed parent in a released Osprey ([osprey#770](https://github.com/Nimblesite/osprey/issues/770), [SAFETY-CLEANUP])
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
-- [x] `make _lint` fails when the model or the engine names a language or a test tool outside a comment (`scripts/check-neutral.py`, with failing cases); those live only in generators, runners and presets ([GOALS-SCOPE], [ARCH-ROLES])
-- [x] `make _models` generates Osprey types (`src/osprey/packages/model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale. Every type is covered: spans, operators and their classes, mutants, skips, tests, baselines, statuses and results ([MODEL-SPAN], [MODEL-OPERATOR-CLASS], [MODEL-OPERATOR], [MODEL-MUTANT], [MODEL-SKIP], [MODEL-TEST], [MODEL-BASELINE], [MODEL-STATUS], [MODEL-RESULT]). The Osprey half calls typediagram-core's `generateOspreyModule` until the CLI offers it ([typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)): `1fdd1a5`, `7a4a14d`
-- [x] Mutant ids ([MODEL-MUTANT-ID]) in Osprey and Rust, with one shared table of inputs and expected ids that both must reproduce. Osprey has no SHA-256 yet ([osprey#771](https://github.com/Nimblesite/osprey/issues/771)), so the model package carries one: `1fdd1a5`, `7a4a14d`
 - [ ] Delete the model package's own SHA-256 the release after [osprey#771](https://github.com/Nimblesite/osprey/issues/771) ships, and call the standard library's ([MODEL-MUTANT-ID])
-- [x] JSON and tdbin round-trip tests for every message, each language reading what the other wrote ([PROTOCOL-MESSAGES]); a peer on another protocol version and a malformed or failed reply are refused with a named error, never a verdict ([PROTOCOL-VERSION], [PROTOCOL-FAILURE]): `1fdd1a5`, `7a4a14d`
+- [ ] Generate the Osprey tdbin codec and the Osprey types from the `typediagram` CLI once [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96) ships; program plugins then speak tdbin ([PROTOCOL-FRAMING])
 
 ## Phase 2: a walking skeleton, slow and correct
 
 The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file.
 
-- [x] CI's three phases run on Linux, and every step of them on macOS too ([CI-PHASES]): d501f76
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [ ] A configuration, plugin reply or source path that leaves the project root or scratch folder is refused, by an end-to-end test per input ([SAFETY-INPUT])
 - [ ] Workspace copy, splice, restore ([EXEC-WORKSPACE]); a test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])

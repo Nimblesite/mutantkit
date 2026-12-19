@@ -1,7 +1,5 @@
 // Protocol version check and refusal handling [PROTOCOL-VERSION] [PROTOCOL-FAILURE].
 
-modelVersion () = 1
-
 type ProtocolError =
     VersionMismatch
         peer : string

@@ -5,6 +5,9 @@
 #
 # tdbin frames a variant that is bare or carries one value, so a variant with a payload is written `Name { _0: T }`
 # and the comment above it says what the value is. `typediagram verify` checks it in `make _lint`.
+#
+# Model version: 1
+# [PROTOCOL-VERSION] The one integer version, generated into every language. Bump it with any change below.
 typeDiagram
 
 # ── Source ───────────────────────────────────────────────────────────────────────────────────────────────────────

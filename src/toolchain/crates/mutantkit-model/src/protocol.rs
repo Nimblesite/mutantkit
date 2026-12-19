@@ -6,10 +6,7 @@ use std::fmt;
 use serde::{Serialize, de::DeserializeOwned};
 use tdbin::TdBin;
 
-use crate::generated::{GeneratorReply, RunnerReply};
-
-/// Current integer wire version of `docs/models/mutation.td` (`[PROTOCOL-VERSION]`).
-pub const MODEL_VERSION: i64 = 1;
+use crate::generated::{GeneratorReply, MODEL_VERSION, RunnerReply};
 
 /// Named error returned when a peer disagrees on model version, sends malformed data,
 /// or refuses a request (`[PROTOCOL-VERSION]`, `[PROTOCOL-FAILURE]`).
