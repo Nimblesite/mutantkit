@@ -136,4 +136,15 @@ grep -qx "MutantKit: 11 mutants: 8 killed, 0 timeout, 3 survived, 0 no coverage,
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/conform-run/mutation-report.json"
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, and the conformance fixture's survivors proved by the oracle and by mutantkit run"
+echo "==> Step 10: killing the engine mid-run leaves no process and the project untouched [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED]"
+"$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-reply.json" "$work/killed-run" python .py \
+  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --test sh -c 'sleep 2718 & sleep 2718' > /dev/null 2>&1 &
+engine=$!
+for _ in $(seq 1 50); do pgrep -f 'sleep 2718' > /dev/null && break; sleep 0.1; done
+pgrep -f 'sleep 2718' > /dev/null || { echo "the baseline test never started"; exit 1; }
+kill -9 "$engine"
+for _ in $(seq 1 30); do pgrep -f 'sleep 2718' > /dev/null || break; sleep 0.1; done
+! pgrep -f 'sleep 2718' > /dev/null || { pkill -f 'sleep 2718'; echo "a test process outlived the killed engine"; exit 1; }
+[ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "the killed run changed the project"; exit 1; }
+
+echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, and the conformance fixture's survivors proved by the oracle and by mutantkit run, and a killed run left nothing behind"
