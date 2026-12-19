@@ -10,7 +10,7 @@ use std::env;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -67,18 +67,29 @@ fn parse_args(cli: &[String]) -> Result<(Config, &[String]), String> {
     Err(USAGE.to_owned())
 }
 
-/// The command with its input read from `--stdin` and its output written to a new `--stdout` file: an existing
-/// file or a link is refused, so a reply never overwrites anything (`[SAFETY-INPUT]`).
+/// The command with its input read from `--stdin` (else null), its stderr nulled, and its output written to a new
+/// `--stdout` file (else null). Never letting a child inherit the caller's stdout/stderr pipes prevents a leaked
+/// descendant from hanging the engine past the deadline (`[SAFETY-CLEANUP]`, `[SAFETY-INPUT]`).
 fn command(cfg: &Config, program: &str, args: &[String]) -> Result<Command, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args);
-    if let Some(path) = &cfg.stdin_path {
-        let file = fs::File::open(path).map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))?;
-        cmd.stdin(file);
+    cmd.args(args).stderr(Stdio::null());
+    match &cfg.stdin_path {
+        Some(path) => {
+            let file = fs::File::open(path).map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))?;
+            cmd.stdin(file);
+        }
+        None => {
+            cmd.stdin(Stdio::null());
+        }
     }
-    if let Some(path) = &cfg.stdout_path {
-        let file = fs::OpenOptions::new().write(true).create_new(true).open(path);
-        cmd.stdout(file.map_err(|err| format!("cannot create --stdout {}: {err}", path.display()))?);
+    match &cfg.stdout_path {
+        Some(path) => {
+            let file = fs::OpenOptions::new().write(true).create_new(true).open(path);
+            cmd.stdout(file.map_err(|err| format!("cannot create --stdout {}: {err}", path.display()))?);
+        }
+        None => {
+            cmd.stdout(Stdio::null());
+        }
     }
     Ok(cmd)
 }

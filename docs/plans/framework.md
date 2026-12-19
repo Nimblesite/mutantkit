@@ -104,7 +104,7 @@ From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduce
 - [ ] 2. `--build` is taken on trust: a build step that compiles nothing leaves false kills ([RUNNER-OUTCOME])
 - [x] 3. The build deadline comes from one warm build; each extra worker's first build is cold ([EXEC-LOAD], side-by-side baseline) (3134f27)
 - [x] 4, 8. File times in the copy: a same-second, same-size mutant is invisible to a cache keyed on time and size; the copy makes stale artifacts look fresh ([EXEC-WORKSPACE]) (008a6d2)
-- [ ] 6, 7. What a build or test leaves in the copy is never reset, and the copy is never checked against discovery again ([EXEC-WORKSPACE])
+- [x] 6, 7. What a build or test leaves in the copy is never reset, and the copy is never checked against discovery again ([EXEC-WORKSPACE]) (406bff2)
 - [ ] 10. The helper kills the process group, not the tree: a child in a new session survives and can hang the engine ([SAFETY-CLEANUP], [RUNNER-COMMAND-EXEC])
 - [x] 11. A test process killed by a signal the mutant caused is a RuntimeError, not a kill ([RUNNER-OUTCOME]) (8edc7e7)
 - [x] 13. The same edit under two ids, or in both lists, runs and counts twice ([MODEL-MUTANT-ID]) (a35e77e)

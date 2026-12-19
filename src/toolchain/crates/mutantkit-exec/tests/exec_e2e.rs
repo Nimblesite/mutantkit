@@ -247,3 +247,103 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     assert_eq!(fs::read_to_string(&slow).unwrap_or_default(), "started\n");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+fn run_piped_with_guard(args: &[String], max_wait: Duration) -> Option<std::process::Output> {
+    let helper = env!("CARGO_BIN_EXE_mutantkit-exec").to_owned();
+    let owned: Vec<String> = args.to_vec();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = thread::spawn(move || {
+        let out = Command::new(helper).args(&owned).stdout(Stdio::piped()).stderr(Stdio::piped()).output().ok();
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(max_wait) {
+        Ok(out) => {
+            let _ = handle.join();
+            out
+        }
+        Err(_) => None,
+    }
+}
+
+/// A grandchild that calls `setsid()` leaves the child's process group and can inherit stdout/stderr pipes. The
+/// helper must still return at the deadline (never blocking the caller's pipes) and kill every descendant it can
+/// discover (`[SAFETY-CLEANUP]`, `[RUNNER-COMMAND-EXEC]`).
+#[cfg(unix)]
+#[test]
+fn setsid_descendant_is_killed_and_cannot_hang_caller_pipes() {
+    let dir = temp_dir("setsid");
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+    // Case 1: setsid() grandchild holds inherited stdout/stderr pipes while parent hits deadline.
+    let (st1, pid1_file) = (path("s1.json"), dir.join("gc1.pid"));
+    let script1 = r#"
+import os, sys, time
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    open(sys.argv[1], "w").write(str(os.getpid()))
+    time.sleep(30)
+    os._exit(0)
+time.sleep(30)
+"#;
+    let args1 = vec![
+        "--deadline-ms".into(), "350".into(),
+        "--status".into(), st1.clone(),
+        "--".into(), "python3".into(), "-c".into(), script1.into(), pid1_file.to_string_lossy().into_owned(),
+    ];
+    let out1 = run_piped_with_guard(&args1, Duration::from_secs(4));
+    let gc1 = wait_for_pid_file(&pid1_file);
+    let killed1 = gc1 > 0 && wait_until_dead(gc1, Duration::from_secs(2));
+    if gc1 > 0 && !killed1 {
+        let _ = Command::new("kill").args(["-9", &gc1.to_string()]).status();
+    }
+    assert!(out1.is_some(), "helper hung past deadline when setsid grandchild held caller pipes");
+    assert_eq!(out1.and_then(|o| o.status.code()), Some(0));
+    assert_eq!(read_status(Path::new(&st1)), CommandEnd::TimedOut(Deadline { millis: 350 }));
+    assert!(killed1, "setsid grandchild {gc1} survived deadline");
+
+    // Case 2: setsid() grandchild + great-grandchild spawned by a command that exits 0 cleanly.
+    let (st2, pid2_file, ggc_file) = (path("s2.json"), dir.join("gc2.pid"), dir.join("ggc2.pid"));
+    let script2 = r#"
+import os, sys, time
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    open(sys.argv[1], "w").write(str(os.getpid()))
+    sub = os.fork()
+    if sub == 0:
+        open(sys.argv[2], "w").write(str(os.getpid()))
+        time.sleep(30)
+        os._exit(0)
+    time.sleep(30)
+    os._exit(0)
+while not (os.path.exists(sys.argv[1]) and os.path.exists(sys.argv[2])):
+    time.sleep(0.01)
+time.sleep(0.15)
+"#;
+    let args2 = vec![
+        "--deadline-ms".into(), "5000".into(),
+        "--status".into(), st2.clone(),
+        "--".into(), "python3".into(), "-c".into(), script2.into(),
+        pid2_file.to_string_lossy().into_owned(),
+        ggc_file.to_string_lossy().into_owned(),
+    ];
+    let out2 = run_piped_with_guard(&args2, Duration::from_secs(4));
+    let (leader_pid, leaf_pid) = (wait_for_pid_file(&pid2_file), wait_for_pid_file(&ggc_file));
+    let (leader_dead, leaf_dead) = (
+        leader_pid > 0 && wait_until_dead(leader_pid, Duration::from_secs(2)),
+        leaf_pid > 0 && wait_until_dead(leaf_pid, Duration::from_secs(2)),
+    );
+    for pid in [leader_pid, leaf_pid] {
+        if pid > 0 && pid_alive(pid) {
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+    }
+    assert!(out2.is_some(), "helper hung after child exited 0 with setsid daemon");
+    assert_eq!(read_status(Path::new(&st2)), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert!(leader_dead, "setsid grandchild {leader_pid} survived normal exit");
+    assert!(leaf_dead, "setsid great-grandchild {leaf_pid} survived normal exit");
+
+    let _ = fs::remove_dir_all(&dir);
+}
