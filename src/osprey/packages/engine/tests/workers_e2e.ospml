@@ -9,8 +9,8 @@ eventSignature folder =
 runJobs(project, out, mutants, skipped, extra, cmd) =
     runWith(project, out, mutants, skipped, listConcat (listConcat (fast ()) extra) cmd)
 
-// Records the worker folder name per tag and sleeps so M0 finishes long after M1..M3 (or all sleep 0.35s if $2=all).
-parallelScript () = "who=$(basename \"$PWD\")\nfor tag in M0 M1 M2 M3; do\n  if grep -q \"$tag\" calc.src; then\n    printf '%s' \"$who\" > \"$1/$tag\"\n    [ \"$2\" = \"all\" ] && sleep 0.35\n  fi\ndone\nif [ \"$2\" = \"ooo\" ]; then\n  grep -q M0 calc.src && sleep 0.45\n  grep -qE 'M1|M2|M3' calc.src && sleep 0.05\nfi\ngrep -q 'a + b' calc.src\n"
+// Records the worker folder name per tag and sleeps so M0 finishes long after M1..M3 ($2=all: each waits until all four have started, so it passes only when four run at once, whatever the machine's speed).
+parallelScript () = "who=$(basename \"$PWD\")\nfor tag in M0 M1 M2 M3; do\n  if grep -q \"$tag\" calc.src; then\n    printf '%s' \"$who\" > \"$1/$tag\"\n    if [ \"$2\" = \"all\" ]; then\n      i=0\n      while [ \"$(ls \"$1\" | wc -l)\" -lt 4 ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\n      [ \"$(ls \"$1\" | wc -l)\" -ge 4 ] || exit 1\n    fi\n  fi\ndone\nif [ \"$2\" = \"ooo\" ]; then\n  grep -q M0 calc.src && sleep 0.45\n  grep -qE 'M1|M2|M3' calc.src && sleep 0.05\nfi\ngrep -q 'a + b' calc.src\n"
 
 // Crash (SIGKILL self -> mutantkit-exec Died -> RuntimeError) in worker-0 on mutated code, or always when $2=all.
 crashScript () = "who=$(basename \"$PWD\")\nif ! grep -q 'limit = 10' calc.src; then\n  if [ \"$2\" = \"all\" ] || [ \"$who\" = \"worker-0\" ]; then\n    printf '%s\\n' \"$who\" >> \"$1\"\n    kill -9 $$\n  fi\nfi\ngrep -q 'a + b' calc.src\n"
@@ -80,9 +80,9 @@ checkOutOfOrderAndSpeedup(project, base) =
     expect ooo.code 0
     expectRunClean("${base}/ooo", allSurvived ())
     marks2 = freshDir "${base}/marks2"
-    t0 = monotonicMillis ()
-    fast4 = parRun(project, "speed", marks2, "all")
-    expect [fast4.code == 0, wrapSub (monotonicMillis ()) t0 < 1200] [true, true]
+    fast4 = runJobs(project, "speed", taggedMutants (), [], ["--jobs", "4", "--deadline-slack", "30000"], thenTest ["sh", "par.sh", marks2, "all"])
+    expect fast4.code 0
+    expect (eventSignature "${base}/speed") (allSurvived ())
     expect (listSort (mapList ["M0", "M1", "M2", "M3"] (\t => textOf "${marks2}/${t}"))) ["worker-0", "worker-1", "worker-2", "worker-3"]
     noWorkspace "${base}/speed"
 
