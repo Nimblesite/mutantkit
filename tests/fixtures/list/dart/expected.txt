@@ -7,6 +7,6 @@ f0c989ae90772590 lib/calc.dart:4:14 core/logical.swap: `&&` -> `||`
 ed4969a9668c18b4 lib/calc.dart:4:19 core/relational.negate: `!=` -> `==`
 ddf1523808b67a3e lib/calc.dart:5:12 core/literal.boolean: `true` -> `false`
 11536da56cf88766 lib/calc.dart:8:10 core/literal.boolean: `false` -> `true`
-a4fce32bea644a3d lib/calc.dart:11:28 dart/null.coalesce-left: `s ?? 'none'` -> `s`
+4bb785f7a3142e3c lib/calc.dart:11:28 dart/null.coalesce-right: `s ?? 'none'` -> `'none'`
 01f3591a443d4b96 lib/calc.dart:7:3 core/call.remove: `print('small');` -> `` (skipped: arid: logging-call)
 11 mutants in 1 file, 10 to run
