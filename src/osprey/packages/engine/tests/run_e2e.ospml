@@ -260,6 +260,9 @@ testRelativeAndExecutable () =
     out = cliMain (listConcat ["run", relativeTo project, relativeTo "${wsBase ()}/rel", "alpha", ".src", "--exec", relativeTo (helperForTests ()), "--generator", "cat", reply] (thenTest ["tools/run.sh", logPath ()]))
     expectOneKilled out
     hasEvent("${wsBase ()}/rel", "\"RunFinished\"")
+    realProj = canonical project ?: ""
+    expect (rootOf (readEvents "${wsBase ()}/rel" ?: [])) realProj
+    expect (has(textOf "${wsBase ()}/rel/${elementsFileName ()}", "\"projectRoot\":\"${realProj}\"")) true
     plain = cliMain (listConcat ["run", project, "${wsBase ()}/plain", "alpha", ".src", "--exec", helperForTests (), "--generator", "cat", reply] (thenTest ["./test.sh", logPath ()]))
     failsWith(plain, "the test command could not run on the unmutated project (")
     expect (fileMode "${project}/test.sh" ?: 0) 420

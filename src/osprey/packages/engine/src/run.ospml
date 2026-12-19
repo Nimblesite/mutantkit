@@ -52,8 +52,8 @@ helperPath helper =
 programGenerator a =
     GeneratorInfo(name = lastSegment (listGet a.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
 
-runStartOf a =
-    RunStarted(_0 = RunStart(root = a.root, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
+runStartOf(a, realRoot) =
+    RunStarted(_0 = RunStart(root = realRoot, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
 
 // Judge how a generator process ended; only exit 0 is decoded, every other end stops the run [SCORE-HONEST].
 generatorResult(end, replyPath, files) =
@@ -141,11 +141,12 @@ afterBaseline(a, ctx, g, started, baseRun) =
 
 runProject a =
     started = monotonicMillis ()
-    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
+    use realRoot <- andThen (canonical a.root)
+    use files <- andThen (discoverFiles(realRoot, a.suffixes, a.language, [], a.scope))
     scratch = "${a.out}/workspace"
-    use g <- andThen (generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis))
-    use ws <- andThen (makeWorkspace(a.root, scratch, 0, []))
+    use g <- andThen (generateInScratch(a.helper, scratch, realRoot, files, a.generator, a.generatorMillis))
+    use ws <- andThen (makeWorkspace(realRoot, scratch, 0, []))
     exec = Exec(helper = helperPath a.helper, scratch = scratch, statusName = "status-baseline")
-    fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(a.root, files), events = "", out = a.out)
-    use ctx <- andThen (recordAll(fresh, [runStartOf a, MutantsListed(_0 = listingOf(files, g))]))
+    fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out)
+    use ctx <- andThen (recordAll(fresh, [runStartOf(a, realRoot), MutantsListed(_0 = listingOf(files, g))]))
     afterBaseline(a, ctx, g, started, runBaselineCommands(exec, a.commands, a.baselineMillis, ws.root))
