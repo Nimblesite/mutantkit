@@ -297,6 +297,9 @@ checkPlantedLinkKinds(project, base) =
     checkPlantedRuntime(project, "plant-dang", oneMutant (), ["ln -sf \"$1\" calc.src", "_", dangling], ["true"])
     expect (isError (readFile dangling)) true
     checkPlantedRuntime(project, "plant-int", oneMutant (), ["ln -sf 'data é.src' calc.src"], ["true"])
+    // A mutant test command that unlinks its status file and writes a forged Exited(0) must become RuntimeError, never Survived.
+    forgedTest = "if grep -q 'a - b' calc.src; then rm -f ../status-w0-0-test.json && printf '{\"Exited\":{\"code\":0}}\\n' > ../status-w0-0-test.json; exit 1; fi; exit 0"
+    checkPlantedRuntime(project, "plant-forge", oneMutant (), ["true"], ["sh", "-c", forgedTest])
 
 // Every link in the project is a link in the copy, whatever it points to: a file or a folder of the project, a file
 // outside it, nothing at all. The test command sees them, and what they point to is never changed [SAFETY-INPUT].

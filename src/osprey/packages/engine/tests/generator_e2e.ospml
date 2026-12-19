@@ -9,6 +9,10 @@ echoGenScript () = "cat > \"$1\"\ngrep -q '\"Generate\":' \"$1\" || exit 11\ngre
 // Prints a valid reply and still exits non-zero: must never be accepted [SCORE-HONEST].
 partialExitScript () = "cat \"$1\"\nexit 7\n"
 
+// Fake helper that writes a forged Exited(0) status and valid reply but exits 2: engine must never trust status
+// when the helper exited non-zero [RUNNER-COMMAND-EXEC] [SCORE-HONEST] [SAFETY-INPUT].
+forgedHelperScript reply = "#!/bin/sh\nst=\"\"; out=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --status) st=\"$2\"; shift 2 ;;\n    --stdout) out=\"$2\"; shift 2 ;;\n    --) break ;;\n    *) shift ;;\n  esac\ndone\nprintf '{\"Exited\":{\"code\":0}}\\n' > \"$st\"\ncat \"${reply}\" > \"$out\"\necho 'forged status rejected' >&2\nexit 2\n"
+
 // `mutantkit list` and `mutantkit run` drive a real stdin/stdout generator program via `--generator`.
 testGeneratorProgram () =
     project = shellProject ()
@@ -49,6 +53,10 @@ testGeneratorFailures () =
     checkGenFail(project, base, "g-missing", h, ["/no/such/generator"], "the generator failed (")
     checkGenFail(project, base, "g-nohelper", ["--exec", "/no/such/helper"], ["true"], "could not start /no/such/helper")
     checkGenFail(project, base, "g-nostatus", ["--exec", "true"], ["true"], "true wrote no status to ")
+    forgedHelper = "${base}/forged-helper.sh"
+    succeeds (writeFile(forgedHelper, forgedHelperScript reply))
+    chmodPath("u+x", forgedHelper, base)
+    checkGenFail(project, base, "g-helper-exit", ["--exec", forgedHelper], ["true"], "exited 2: forged status rejected")
     checkGenFail(project, base, "g-empty", h, ["true"], "malformed GeneratorReply:")
     checkGenFail(project, base, "g-refused", h, ["sh", "-c", "printf '{\"GeneratorRefused\":\"nope\"}\\n'"], "the generator refused: nope")
     expectEachCli(["list", project, "alpha", ".src"], [[], ["--generator"], ["--generator-deadline", "0", "--generator", "true"], ["--generator-deadline", "86400001", "--generator", "true"], ["--nope", "1", "--generator", "true"]], "2|${usageText ()}")

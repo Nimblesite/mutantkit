@@ -34,7 +34,7 @@ struct Config {
     stderr_path: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage: mutantkit-exec --deadline-ms <N> --status <file> [--stdin <file>] [--stdout <new-file>] [--stderr <new-file>] -- <program> [args...]";
+const USAGE: &str = "usage: mutantkit-exec --deadline-ms <N> --status <new-file> [--stdin <file>] [--stdout <new-file>] [--stderr <new-file>] -- <program> [args...]";
 
 fn parse_deadline(raw: &str) -> Result<u64, String> {
     raw.parse::<u64>()
@@ -126,35 +126,61 @@ pub(crate) fn timed_out_json(millis: u64) -> String {
     format!(r#"{{"TimedOut":{{"millis":{millis}}}}}"#)
 }
 
-fn write_status(path: &Path, json: &str) -> std::io::Result<()> {
+fn open_status(path: &Path) -> Result<fs::File, String> {
     let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(libc::O_NOFOLLOW);
-    }
+    opts.write(true).create_new(true);
     #[cfg(windows)]
-    if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        opts.share_mode(0);
+    }
+    opts.open(path)
+        .map_err(|err| format!("cannot create --status {}: {err}", path.display()))
+}
+
+#[cfg(unix)]
+fn verify_status_identity(file: &fs::File, path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    let fd_meta = file.metadata()?;
+    let path_meta = fs::symlink_metadata(path)?;
+    if (fd_meta.dev(), fd_meta.ino()) != (path_meta.dev(), path_meta.ino()) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "refusing symlink status path",
+            "status path was replaced during execution",
         ));
     }
-    let mut file = opts.open(path)?;
-    writeln!(file, "{json}")
+    Ok(())
+}
+
+fn write_status(file: &mut fs::File, path: &Path, json: &str) -> std::io::Result<()> {
+    file.set_len(0)?;
+    writeln!(file, "{json}")?;
+    #[cfg(unix)]
+    verify_status_identity(file, path)?;
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 fn run(cli: &[String]) -> Result<(), String> {
     let (cfg, rest) = parse_args(cli)?;
     let (program, args) = rest.split_first().ok_or("missing program after --")?;
     let status_path = cfg.status_path.as_deref().ok_or("--status <file> is required")?;
-    let cmd = command(&cfg, program, args)?;
+    let mut status_file = open_status(status_path)?;
+    let cmd = match command(&cfg, program, args) {
+        Ok(cmd) => cmd,
+        Err(err) => {
+            drop(status_file);
+            let _ = fs::remove_file(status_path);
+            return Err(err);
+        }
+    };
     #[cfg(unix)]
     let json = unix::execute(cmd, program, cfg.deadline_ms);
     #[cfg(windows)]
     let json = windows::execute(cmd, program, cfg.deadline_ms);
-    write_status(status_path, &json).map_err(|err| format!("cannot write status {}: {err}", status_path.display()))
+    write_status(&mut status_file, status_path, &json)
+        .map_err(|err| format!("cannot write status {}: {err}", status_path.display()))
 }
 
 fn main() -> ExitCode {

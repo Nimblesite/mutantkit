@@ -81,21 +81,24 @@ fn run_sh(deadline: &str, status: &Path, script: &str) -> CommandEnd {
 #[test]
 fn exit_codes_missing_program_signal_and_no_deadline() {
     let dir = temp_dir("basic");
-    let st = dir.join("status.json");
-    let st_s = st.to_string_lossy().into_owned();
+    let st = |name: &str| dir.join(format!("{name}.json"));
 
-    assert_eq!(run_sh("5000", &st, "exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
-    assert_eq!(run_sh("5000", &st, "exit 3"), CommandEnd::Exited(ExitCode { code: 3 }));
-    assert_eq!(run_sh("0", &st, "sleep 0.12; exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(run_sh("5000", &st("ok"), "exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(run_sh("5000", &st("rc3"), "exit 3"), CommandEnd::Exited(ExitCode { code: 3 }));
+    assert_eq!(run_sh("0", &st("nodead"), "sleep 0.12; exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
 
     // Missing program with JSON-escapable chars in its name verifies escape_json and Died.
     let weird = "/nonexistent/mk\"\\\n\r\t\x01prog";
-    assert_eq!(run_exec(&["--deadline-ms", "0", "--status", &st_s, "--", weird]), 0);
-    assert!(matches!(read_status(&st), CommandEnd::Died(why) if why.contains("spawn")));
+    let weird_st = st("weird");
+    assert_eq!(
+        run_exec(&["--deadline-ms", "0", "--status", &weird_st.to_string_lossy(), "--", weird]),
+        0
+    );
+    assert!(matches!(read_status(&weird_st), CommandEnd::Died(why) if why.contains("spawn")));
 
     // Child killed externally by signal 9 -> Died naming the signal.
     #[cfg(unix)]
-    assert_eq!(run_sh("5000", &st, "kill -9 $$"), CommandEnd::Died("killed by signal 9".to_owned()));
+    assert_eq!(run_sh("5000", &st("sig9"), "kill -9 $$"), CommandEnd::Died("killed by signal 9".to_owned()));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -217,16 +220,101 @@ fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
     let _ = pg_helper.wait();
     assert!(wait_until_dead(pg_gc, Duration::from_secs(2)), "grandchild {pg_gc} survived helper process-group SIGKILL");
 
-    // Symlink at --status must be refused (O_NOFOLLOW) so a child cannot redirect status writes.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Replacing `--status` with a symlink, FIFO, forged file, or deleting it during execution,
+/// or passing a pre-existing status file/symlink/FIFO, must never hang or forge a verdict
+/// (`[SAFETY-INPUT]`, `[SAFETY-CLEANUP]`, `[SCORE-HONEST]`).
+#[cfg(unix)]
+#[test]
+fn status_file_refuses_stale_fifo_symlink_and_forged_replacements() {
+    let dir = temp_dir("status-safety");
     let victim = dir.join("victim.txt");
-    let link_status = dir.join("link-status.json");
     assert!(fs::write(&victim, "UNTOUCHED").is_ok());
-    let link_script = format!("ln -sf '{}' '{}' ; exit 0", victim.display(), link_status.display());
+
+    // (a) Child unlinks --status and replaces it with a symlink -> exit 2, victim untouched.
+    let link_status = dir.join("link-status.json");
+    let link_script = format!("rm -f '{0}' && ln -sf '{1}' '{0}'; exit 0", link_status.display(), victim.display());
     assert_eq!(
         run_exec(&["--deadline-ms", "5000", "--status", &link_status.to_string_lossy(), "--", "sh", "-c", &link_script]),
         2
     );
     assert_eq!(fs::read_to_string(&victim).ok().as_deref(), Some("UNTOUCHED"));
+
+    // (b) Child replaces --status with a FIFO -> helper never hangs past deadline and exits 2.
+    let fifo_status = dir.join("fifo-status.json");
+    let fifo_script = format!("rm -f '{0}' && mkfifo '{0}'; exit 0", fifo_status.display());
+    let fifo_args: Vec<String> = vec![
+        "--deadline-ms".into(), "300".into(),
+        "--status".into(), fifo_status.to_string_lossy().into_owned(),
+        "--".into(), "sh".into(), "-c".into(), fifo_script,
+    ];
+    let fifo_out = run_piped_with_guard(&fifo_args, Duration::from_secs(3));
+    assert!(fifo_out.is_some(), "helper hung on FIFO placed at --status");
+    assert_eq!(fifo_out.and_then(|o| o.status.code()), Some(2));
+
+    // (c) Pre-existing FIFO at --status is refused immediately with exit 2 (never hangs).
+    let pre_fifo = dir.join("pre-fifo.json");
+    assert!(Command::new("mkfifo").arg(&pre_fifo).status().is_ok_and(|s| s.success()));
+    let pre_fifo_args: Vec<String> = vec![
+        "--deadline-ms".into(), "300".into(),
+        "--status".into(), pre_fifo.to_string_lossy().into_owned(),
+        "--".into(), "true".into(),
+    ];
+    let pre_fifo_out = run_piped_with_guard(&pre_fifo_args, Duration::from_secs(3));
+    assert!(pre_fifo_out.is_some(), "helper hung on pre-existing FIFO at --status");
+    assert_eq!(pre_fifo_out.and_then(|o| o.status.code()), Some(2));
+
+    // (d) Pre-existing stale status file or symlink is refused with exit 2 before spawning the child.
+    let stale_status = dir.join("stale-status.json");
+    let ran_marker = dir.join("should-not-run");
+    assert!(fs::write(&stale_status, "{\"Exited\":{\"code\":0}}\n").is_ok());
+    let marker_script = format!("touch '{}'", ran_marker.display());
+    assert_eq!(
+        run_exec(&["--deadline-ms", "5000", "--status", &stale_status.to_string_lossy(), "--", "sh", "-c", &marker_script]),
+        2
+    );
+    assert!(!ran_marker.exists(), "child must not run when --status already exists");
+    let pre_link = dir.join("pre-link.json");
+    assert!(std::os::unix::fs::symlink(&victim, &pre_link).is_ok());
+    assert_eq!(
+        run_exec(&["--deadline-ms", "5000", "--status", &pre_link.to_string_lossy(), "--", "true"]),
+        2
+    );
+    assert_eq!(fs::read_to_string(&victim).ok().as_deref(), Some("UNTOUCHED"));
+
+    // (e) Child overwrites --status with forged Exited(0) and chmod 444s it while exiting 1:
+    // helper writes through its kept descriptor (truncating forged bytes) -> Exited(1).
+    let ro_status = dir.join("ro-forged.json");
+    let ro_script = format!(
+        "printf '{{\"Exited\":{{\"code\":0}}}}\\n                                    ' > '{0}'; chmod 444 '{0}'; exit 1",
+        ro_status.display()
+    );
+    assert_eq!(
+        run_exec(&["--deadline-ms", "5000", "--status", &ro_status.to_string_lossy(), "--", "sh", "-c", &ro_script]),
+        0
+    );
+    assert_eq!(read_status(&ro_status), CommandEnd::Exited(ExitCode { code: 1 }));
+    let _ = Command::new("chmod").args(["644", &ro_status.to_string_lossy()]).status();
+
+    // (f) Child unlinks --status and writes a forged Exited(0) file (or deletes it) while exiting 1:
+    // helper detects inode mismatch / missing file -> exit 2.
+    let replaced_status = dir.join("replaced-forged.json");
+    let replace_script = format!(
+        "rm -f '{0}' && printf '{{\"Exited\":{{\"code\":0}}}}\\n' > '{0}'; exit 1",
+        replaced_status.display()
+    );
+    assert_eq!(
+        run_exec(&["--deadline-ms", "5000", "--status", &replaced_status.to_string_lossy(), "--", "sh", "-c", &replace_script]),
+        2
+    );
+    let deleted_status = dir.join("deleted.json");
+    let delete_script = format!("rm -f '{}'; exit 0", deleted_status.display());
+    assert_eq!(
+        run_exec(&["--deadline-ms", "5000", "--status", &deleted_status.to_string_lossy(), "--", "sh", "-c", &delete_script]),
+        2
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -260,53 +348,58 @@ fn usage_errors_and_unwritable_status_exit_2() {
 fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     let dir = temp_dir("io");
     let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
-    let (st, input, out) = (path("s.json"), path("in.txt"), path("out.txt"));
+    let (input, out) = (path("in.txt"), path("out.txt"));
     assert!(fs::write(&input, "one\ntwo é\n").is_ok());
     let upper = "tr a-z A-Z; echo done";
-    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st, "--stdin", &input, "--stdout", &out, "--", "sh", "-c", upper]), 0);
-    assert_eq!(read_status(Path::new(&st)), CommandEnd::Exited(ExitCode { code: 0 }));
+    let st1 = path("s1.json");
+    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st1, "--stdin", &input, "--stdout", &out, "--", "sh", "-c", upper]), 0);
+    assert_eq!(read_status(Path::new(&st1)), CommandEnd::Exited(ExitCode { code: 0 }));
     assert_eq!(fs::read_to_string(&out).unwrap_or_default(), "ONE\nTWO é\ndone\n");
     // The reply file is new each time: an existing file or a link is never written through.
     assert!(fs::write(path("victim.txt"), "keep").is_ok());
     assert!(std::os::unix::fs::symlink(path("victim.txt"), path("link.txt")).is_ok());
-    for taken in [&out, &path("link.txt")] {
+    for (idx, taken) in [&out, &path("link.txt")].iter().enumerate() {
+        let st = path(&format!("s-taken-{idx}.json"));
         assert_eq!(run_exec(&["--status", &st, "--stdin", &input, "--stdout", taken, "--", "cat"]), 2, "{taken}");
     }
     assert_eq!(fs::read_to_string(path("victim.txt")).unwrap_or_default(), "keep");
     assert_eq!(fs::read_to_string(&out).unwrap_or_default(), "ONE\nTWO é\ndone\n");
     // A missing request file, and options without a value, are usage errors.
+    let bad_st = path("s-bad.json");
     let bad: &[&[&str]] = &[
-        &["--status", &st, "--stdin", &path("absent.txt"), "--", "cat"],
-        &["--status", &st, "--stdin"],
-        &["--status", &st, "--stdout"],
+        &["--status", &bad_st, "--stdin", &path("absent.txt"), "--", "cat"],
+        &["--status", &bad_st, "--stdin"],
+        &["--status", &bad_st, "--stdout"],
     ];
     for args in bad {
         assert_eq!(run_exec(args), 2, "expected exit 2 for {args:?}");
     }
     // Only stdin: output is inherited. A plugin that hangs on its input is killed at the deadline.
-    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st, "--stdin", &input, "--", "sh", "-c", "cat > /dev/null"]), 0);
-    assert_eq!(read_status(Path::new(&st)), CommandEnd::Exited(ExitCode { code: 0 }));
-    let slow = path("slow.txt");
-    assert_eq!(run_exec(&["--deadline-ms", "300", "--status", &st, "--stdout", &slow, "--", "sh", "-c", "echo started; sleep 30"]), 0);
-    assert_eq!(read_status(Path::new(&st)), CommandEnd::TimedOut(Deadline { millis: 300 }));
+    let st2 = path("s2.json");
+    assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st2, "--stdin", &input, "--", "sh", "-c", "cat > /dev/null"]), 0);
+    assert_eq!(read_status(Path::new(&st2)), CommandEnd::Exited(ExitCode { code: 0 }));
+    let (st3, slow) = (path("s3.json"), path("slow.txt"));
+    assert_eq!(run_exec(&["--deadline-ms", "300", "--status", &st3, "--stdout", &slow, "--", "sh", "-c", "echo started; sleep 30"]), 0);
+    assert_eq!(read_status(Path::new(&st3)), CommandEnd::TimedOut(Deadline { millis: 300 }));
     assert_eq!(fs::read_to_string(&slow).unwrap_or_default(), "started\n");
 
     // `--stderr` captures stderr to a new file without pipes, refusing existing files, links and missing values.
-    let (both_out, both_err) = (path("both.out"), path("both.err"));
+    let (st4, both_out, both_err) = (path("s4.json"), path("both.out"), path("both.err"));
     assert_eq!(
         run_exec(&[
-            "--deadline-ms", "5000", "--status", &st, "--stdout", &both_out, "--stderr", &both_err,
+            "--deadline-ms", "5000", "--status", &st4, "--stdout", &both_out, "--stderr", &both_err,
             "--", "sh", "-c", "echo out-line; echo err-line >&2; exit 254"
         ]),
         0
     );
-    assert_eq!(read_status(Path::new(&st)), CommandEnd::Exited(ExitCode { code: 254 }));
+    assert_eq!(read_status(Path::new(&st4)), CommandEnd::Exited(ExitCode { code: 254 }));
     assert_eq!(fs::read_to_string(&both_out).unwrap_or_default(), "out-line\n");
     assert_eq!(fs::read_to_string(&both_err).unwrap_or_default(), "err-line\n");
-    for taken in [&both_err, &path("link.txt")] {
+    for (idx, taken) in [&both_err, &path("link.txt")].iter().enumerate() {
+        let st = path(&format!("s-err-taken-{idx}.json"));
         assert_eq!(run_exec(&["--status", &st, "--stderr", taken, "--", "true"]), 2, "{taken}");
     }
-    assert_eq!(run_exec(&["--status", &st, "--stderr"]), 2);
+    assert_eq!(run_exec(&["--status", &path("s-err-miss.json"), "--stderr"]), 2);
     assert_eq!(fs::read_to_string(path("victim.txt")).unwrap_or_default(), "keep");
     let _ = fs::remove_dir_all(&dir);
 }

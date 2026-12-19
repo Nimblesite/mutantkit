@@ -52,8 +52,15 @@ helperEnd(helper, status, started) =
     match started
         Error why => Died(_0 = "could not start ${helper}: ${why}")
         Success run =>
+            code = runStatus run ?: -1
+            why = runStderr run ?: ""
             match runFree run
-                _ => statusEnd(helper, status, readFile status ?: "")
+                _ => helperStatus(helper, status, code, why)
+
+helperStatus(helper, status, code, why) =
+    match code == 0
+        true => statusEnd(helper, status, readFile status ?: "")
+        false => Died(_0 = "${helper} exited ${code}: ${why}")
 
 statusEnd(helper, status, text) =
     match decodeCommandEnd text
