@@ -136,6 +136,11 @@ def check(a, b, flag):
     if False:
         same = a - b
     return -b if same else False
+
+def gen():
+    if False:
+        notify((yield))
+    return 1
 "#;
 
 #[test]
@@ -211,6 +216,8 @@ fn plugin_json_and_tdbin_conformance_and_filters() {
             .map(|s| (s.mutant.original.as_str(), s.mutant.replacement.as_str(), s.mutant.span.start_line))
             .collect();
         assert_eq!(equivalent, vec![("-", "+", 13)]);
+        // [SCORE-HONEST] removing a `yield` makes `gen` a plain function, even when the yield never runs
+        assert!(generated.mutants.iter().any(|m| m.original == "notify((yield))" && m.replacement == "pass"));
     } else {
         assert_eq!(0, 1, "expected Generated");
     }
