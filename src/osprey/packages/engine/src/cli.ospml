@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit report <run-folder>"
+usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>...\n       mutantkit run <project-root> <generator-reply.json> <new-run-folder> <language> <suffix>[,<suffix>...] [--exec <helper>] [--threshold <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--build <program> <arg>...] --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -34,19 +34,54 @@ listOutcome(root, reply, language, suffixes) =
 
 // The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
 // A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
-reportExit events =
+reportExit(events, threshold) =
     match isComplete events
-        true => runExit(scoreOf (finishedOf events), None)
+        true => runExit(scoreOf (finishedOf events), threshold)
         false => exitCouldNotRun ()
 
-reportOutcome folder =
+reportOutcome(folder, threshold) =
     match rebuildReports folder
-        Success events => CliOutcome(code = reportExit events, text = terminalReport events)
+        Success events => CliOutcome(code = reportExit(events, threshold), text = terminalReport events)
         Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit report: ${escapeTerminal why}")
+
+runFailed why = CliOutcome(code = exitCouldNotRun (), text = "mutantkit run: ${escapeTerminal why}")
+
+// A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
+afterRun(a, result) =
+    match result
+        Success _ => reportOutcome(a.out, a.threshold)
+        Error why =>
+            match readFile "${a.out}/${eventsFileName ()}"
+                Success _ => runFailed why
+                Error _ =>
+                    match removeTree a.out
+                        _ => runFailed why
+
+// Run in a new run folder, then report from it as `mutantkit report` would. The workspace copy is always removed,
+// and only what this run created is ever removed [SAFETY-CLEANUP].
+runOutcome a =
+    match newRunFolder a
+        Error why => runFailed why
+        Success _ =>
+            result = runProject a
+            match removeTree "${a.out}/workspace"
+                _ => afterRun(a, result)
+
+runArgsOutcome(fixed, rest) =
+    match parseRun(fixed, rest)
+        Some a => runOutcome a
+        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
+
+reportThreshold(folder, t) =
+    match parseFloat t
+        Success v => reportOutcome(folder, Some(value = v))
+        Error _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 // Exit 0 with the output, or 2 with the reason it could not run.
 cliMain argv =
     match argv
         ["list", root, reply, language, first, ...rest] => listOutcome(root, reply, language, listConcat [first] rest)
-        ["report", folder] => reportOutcome folder
+        ["run", root, reply, out, language, suffixes, ...rest] => runArgsOutcome([root, reply, out, language, suffixes], rest)
+        ["report", folder] => reportOutcome(folder, None)
+        ["report", folder, "--threshold", t] => reportThreshold(folder, t)
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())

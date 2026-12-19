@@ -164,6 +164,17 @@ type RunOutcome =
     Crashed
         _0 : string
 
+type ExitCode =
+    code : int
+
+type CommandEnd =
+    Exited
+        _0 : ExitCode
+    TimedOut
+        _0 : Deadline
+    Died
+        _0 : string
+
 type GeneratorRequest =
     DescribeGenerator
     Generate

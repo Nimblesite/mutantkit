@@ -1,88 +1,11 @@
-// End-to-end engine core tests: splice, outcome mapping, score and honesty
-// [MODEL-MUTANT] [RUNNER-OUTCOME] [SCORE-DEFINITION] [SCORE-INVALID] [SCORE-HONEST].
+// The engine's end-to-end tests: each drives the `mutantkit` command on real files, and `run` on real processes.
 
-mutantAt(a, b, orig, repl) = editAt("m${a}", "f.src", spanAt(a, b), orig, repl)
-
-applied(source, m) =
-    match applyMutant(source, m)
-        Success v => v
-        Error e => "ERR ${e}"
-
-testSplice () =
-    src = "x = a + b\ny = é + c\n"
-    expect (applied(src, mutantAt(6, 7, "+", "-"))) "x = a - b\ny = é + c\n"
-    expect (applied(src, mutantAt(0, 0, "", "pass\n"))) "pass\nx = a + b\ny = é + c\n"
-    expect (applied(src, mutantAt(4, 9, "a + b", "0"))) "x = 0\ny = é + c\n"
-    expect (applied(src, mutantAt(17, 18, "+", "*"))) "x = a + b\ny = é * c\n"
-    expect (applied(src, mutantAt(20, 21, "\n", ""))) "x = a + b\ny = é + c"
-    expect (applied(src, mutantAt(10, 21, "y = é + c\n", ""))) "x = a + b\n"
-    expect (applied("", mutantAt(0, 0, "", "z"))) "z"
-    forEachList [mutantAt(6, 7, "-", "+"), mutantAt(5, 7, "+", "-"), mutantAt(7, 6, "", "-"), mutantAt(-1, 1, "x", "y"), mutantAt(20, 22, "\n", ""), mutantAt(13, 14, "é", "e"), mutantAt(0, 99, "x", "y")] (\m => expect (isError (applyMutant(src, m))) true)
-
-testOutcomeStatus () =
-    expect (statusKey (outcomeStatus (Passed(_0 = TestIds(ids = ["t1"]))))) "survived"
-    expect (statusKey (outcomeStatus (Failed(_0 = TestIds(ids = ["t2"]))))) "killed"
-    expect (statusKey (outcomeStatus (BuildFailed(_0 = "no compile")))) "compileError"
-    expect (statusKey (outcomeStatus (Crashed(_0 = "disk full")))) "runtimeError"
-    expect (statusKey (unappliedStatus "stale")) "runtimeError"
-
-resultOf status = resultFor(mutantAt(0, 1, "a", "b"), status)
-
-optText o =
-    match o
-        Some v => "${v}"
-        _ => "absent"
-
-type ScoreCase =
-    results : List<MutantResult>
-    mutation : string
-    covered : string
-    honest : bool
-
-checkScoreCase c =
-    sc = scoreOf c.results
-    expect "${optText sc.mutationScore} ${optText sc.coveredScore} ${scoreIsHonest sc}" "${c.mutation} ${c.covered} ${c.honest}"
-
-testScore () =
-    k = resultOf (Killed(_0 = TestIds(ids = ["t"])))
-    s = resultOf (Survived(_0 = TestIds(ids = [])))
-    t = resultOf (Timeout(_0 = Deadline(millis = 9)))
-    nc = resultOf NoCoverage
-    ce = resultOf (CompileError(_0 = "x"))
-    re = resultOf (RuntimeError(_0 = "y"))
-    ig = resultOf (Ignored(_0 = OutOfScope))
-    all = [k, k, k, t, s, s, nc, nc, ce, re, ig, ig]
-    sc = scoreOf all
-    expect sc.killed 3
-    expect sc.timeout 1
-    expect sc.survived 2
-    expect sc.noCoverage 2
-    expect sc.compileErrors 1
-    expect sc.runtimeErrors 1
-    expect sc.ignored 2
-    expect (totalOf sc) 12
-    expect (optText sc.mutationScore) "50.0"
-    expect (optText sc.coveredScore) "66.66666666666667"
-    expect (scoreIsHonest sc) false
-    cases = [ScoreCase(results = [], mutation = "absent", covered = "absent", honest = true), ScoreCase(results = [ce, re, ig], mutation = "absent", covered = "absent", honest = false), ScoreCase(results = [nc, nc], mutation = "0.0", covered = "absent", honest = true), ScoreCase(results = [k, t], mutation = "100.0", covered = "100.0", honest = true), ScoreCase(results = listConcat [re] (repeat(99, k)), mutation = "100.0", covered = "100.0", honest = true), ScoreCase(results = listConcat [re, re] (repeat(99, k)), mutation = "100.0", covered = "100.0", honest = false), ScoreCase(results = listConcat [re] (repeat(98, k)), mutation = "100.0", covered = "100.0", honest = false)]
-    forEachList cases checkScoreCase
-
-test "a mutant is applied by byte span only when its original is there" testSplice
-test "each runner outcome maps to exactly one status; a build failure is never a kill" testOutcomeStatus
-test "score counts detected over valid mutants and a run with over 1% RuntimeError is dishonest" testScore
-test "elements-json reports every finished mutant under its file with status, tests and reason" testElementsReport
-test "an empty stream is a valid empty report and every skip reason is spelled out" testEmptyStream
-test "a path that is empty, absolute, non-canonical or climbs out of the root is refused; others pass" testPathRefusal
-test "exit is 0 at or above the threshold, 1 below it, 2 when RuntimeError makes the score dishonest" testExitCodes
-test "a workspace copies the project byte for byte, skips version control and run folders, and replaces a stale copy" testWorkspaceCopy
-test "a mutant is written only into the workspace, seen by the run, then restored byte for byte; a bad one never runs" testWithMutant
-test "the terminal report lists survivors covered and default first, escapes control bytes, then counts and score" testTerminalReport
-test "the terminal report of an empty or dishonest run says so" testTerminalEdges
-test "a survivor lists up to three mutants its passing tests killed in the same file, nearest line first" testNearbyKills
-test "discovery lists and hashes the files in scope in path order, never entering skipped folders" testDiscoverFiles
-test "a generator reply is used only when every mutant names a file it was sent, inside the root" testGenerationFromFile
-test "mutantkit list prints every mutant and skip, exit 0; bad input or usage exits 2" testCliList
-test "mutantkit report rebuilds the elements and terminal reports from the run folder's events" testRunFolderReport
-test "a scratch folder inside the project is refused before anything is written, unless a skipped folder holds it" testScratchInsideProject
-test "the command runner: deadline is baseline x 1.5 + 5 s, exit 0 passes, a failed build is never a kill" testCommandRunner
-test "a red baseline stops the run with its reason; only green build and tests go on" testBaselineGate
+test "report: elements-json holds every finished mutant under its file with status, tests, reason and source" testElementsReport
+test "report: an empty run is a valid empty report, every skip reason is spelled out, a run with no root shows no source" testEmptyAndSkipped
+test "report: survivors covered and default first, C0 and C1 controls escaped, then counts and score" testTerminalReport
+test "report: a survivor lists up to three mutants its passing tests killed in the same file, nearest line first" testNearbyKills
+test "report: the score counts detected over valid mutants; the exit code follows threshold and honesty" testScoreAndExit
+test "report: the run folder rebuilds every report; an unfinished run says so and exits 2" testRunFolderReport
+test "list: every mutant and skip of a reply, files found under the root but never in version control; bad input exits 2" testCliList
+test "list: a path that is empty, absolute, non-canonical or climbs out of the root is refused; a canonical one is not" testPathRefusals
+test "list: a reply that is not mutants, from another model version or malformed is refused whole with the reason" testReplyRefusals

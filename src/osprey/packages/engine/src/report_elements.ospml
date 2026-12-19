@@ -38,8 +38,14 @@ testsOf status =
         Survived t => [JsonMember "coveredBy" (jsonEncodeList(t.ids, \i => JsonString i))]
         _ => []
 
+// Lines and columns count from 1 in the elements schema, whatever an untrusted event says [REPORT-ELEMENTS].
+atLeastOne n =
+    match n < 1
+        true => 1
+        false => n
+
 position(line, column) =
-    JsonObject [JsonMember "line" (JsonInt line), JsonMember "column" (JsonInt column)]
+    JsonObject [JsonMember "line" (JsonInt (atLeastOne line)), JsonMember "column" (JsonInt (atLeastOne column))]
 
 locationOf s =
     JsonObject [JsonMember "start" (position(s.startLine, s.startColumn)), JsonMember "end" (position(s.endLine, s.endColumn))]

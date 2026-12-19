@@ -1,0 +1,65 @@
+// End-to-end `mutantkit list` on a real project and reply files: discovery, the reply's checks and every refused
+// path [CLI-COMMANDS] [CLI-EXIT] [EXEC-PIPELINE] [MODEL-SOURCE-FILE] [MODEL-SKIP] [SAFETY-INPUT].
+
+// `mutantkit list` of the `.src` files under `project` with the reply at `reply`.
+listSrc(project, reply) = cliMain ["list", project, reply, "alpha", ".src"]
+
+listOf(project, name, text) = listSrc(project, replyFile(name, text))
+
+testCliList () =
+    project = freshProject ()
+    m1 = plusAt("m1", "a.src", 8)
+    m2 = editAt("m2", "ü é.src", spanAt(14, 15), "+", "\t")
+    skip = Skipped(mutant = plusAt("m3", "sub/b.src", 14), reason = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))
+    reply = replyFile("reply.json", generatedJson([m1, m2], [skip]))
+    expect (outcomeText (listSrc(project, reply))) "0|m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\nm2 ü é.src:1:14 core/arithmetic.add-sub: `+` -> `\\x09`\nm3 sub/b.src:1:14 core/arithmetic.add-sub: `+` -> `-` (skipped: suppressed by comment: slow)\n3 mutants in 4 files, 2 to run"
+    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".none", ".src"])) (outcomeText (listSrc(project, reply)))
+    expect (outcomeText (listOf(project, "empty.json", generatedJson([], [])))) "0|0 mutants in 4 files, 0 to run"
+    one = replyFile("one.json", generatedJson([m1], []))
+    expect (endsWith((listSrc("${project}/sub/deep", one)).text, "replied about `a.src`, which it was not sent")) true
+    expect ((listSrc(project, one)).text) "m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 4 files, 1 to run"
+    expect ((cliMain ["list", "${project}/sub", replyFile("deep.json", generatedJson([plusAt("d", "deep/c.src", 18)], [])), "alpha", ".src"]).text) "d deep/c.src:1:18 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 2 files, 1 to run"
+    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".bin"])) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
+    succeeds (writeFile("${project}/.git/hidden.src", "x"))
+    succeeds (writeFile("${project}/sub/notes.txt", "x"))
+    expect ((listSrc(project, one)).text) "m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 4 files, 1 to run"
+    expect ((cliMain ["list", project, replyFile("e.json", generatedJson([], [])), "beta", ".bin", ".txt"]).text) "0 mutants in 2 files, 0 to run"
+    expect ((listSrc("${project}/gone", reply)).code) 2
+    expect ((listSrc(project, "${project}/absent.json")).code) 2
+    usage = "2|${usageText ()}"
+    forEachList [[], ["list"], ["list", project, reply, "alpha"], ["run", project, reply, "alpha", ".src"], ["LIST", project, reply, "alpha", ".src"], ["report"], ["report", "a", "b"]] (\a => expect (outcomeText (cliMain a)) usage)
+    succeeds (removeTree (wsBase ()))
+
+// What `list` says about a reply naming `path`, from the end of its output.
+pathVerdict(project, n, path) =
+    out = listOf(project, "path${n}.json", generatedJson([editAt("p", path, spanAt(0, 1), "a", "b")], []))
+    match endsWith(out.text, "[SAFETY-INPUT]")
+        true => "refused"
+        false =>
+            match endsWith(out.text, "which it was not sent")
+                true => "not sent"
+                false => out.text
+
+// A path that is empty, absolute, non-canonical or climbs out of the root is refused before anything reads it; a
+// canonical one is only refused for naming a file the generator was not sent.
+testPathRefusals () =
+    project = freshProject ()
+    accepted = ["x", "src/a.src", "src/deep/er/x.y", "ü/日本/é.src", "a..b/c", ".hidden/x", "...", "a b/c d.e", "x/.git/y"]
+    climbing = ["..", "../a", "a/../b", "a/..", "src/../../etc/passwd", "./a", "a/./b", "a//b", "a/", "/", "/etc/passwd", "/a/b", "", "a\\b", "..\\a", "C:/x", "c:\\x", "Z:"]
+    forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8] (\n => expect (pathVerdict(project, n, listGet accepted n ?: "")) "not sent")
+    forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] (\n => expect (pathVerdict(project, wrapAdd n 100, listGet climbing n ?: "")) "refused")
+    expect ((listOf(project, "dots.json", generatedJson([plusAt("m1", "a.src", 8), editAt("x", "../x", spanAt(0, 1), "a", "b")], []))).text) "mutantkit list: path `../x` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
+    expect ((listOf(project, "abs.json", generatedJson([editAt("x", "/tmp/x", spanAt(0, 1), "a", "b"), editAt("y", "../y", spanAt(0, 1), "a", "b")], []))).text) "mutantkit list: path `/tmp/x` is absolute, so it could leave the project root [SAFETY-INPUT]"
+    expect ((listOf(project, "skipesc.json", generatedJson([], [Skipped(mutant = editAt("e", "../a.src", spanAt(0, 1), "a", "b"), reason = OutOfScope)]))).text) "mutantkit list: path `../a.src` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
+    expect ((listOf(project, "bs.json", generatedJson([editAt("x", "a\\b", spanAt(0, 1), "a", "b")], []))).text) "mutantkit list: path `a\\\\b` is empty or uses `\\\\`, so it could leave the project root [SAFETY-INPUT]"
+    succeeds (removeTree (wsBase ()))
+
+// A reply that is not mutants, from another model version, or malformed, is refused whole with the reason.
+testReplyRefusals () =
+    project = freshProject ()
+    expect ((listOf(project, "refused.json", "{\"GeneratorRefused\":\"bad hash\"}")).text) "mutantkit list: the generator refused: bad hash"
+    expect ((listOf(project, "old.json", "{\"GeneratorDescribed\":{\"name\":\"g\",\"version\":\"1\",\"modelVersion\":1,\"languages\":[],\"suffixes\":[],\"operators\":[],\"schemata\":false}}")).text) "mutantkit list: g speaks model version 1, not 2"
+    expect (startsWith((listOf(project, "broken.json", "{\"Generated\":")).text, "mutantkit list: malformed GeneratorReply: ")) true
+    expect ((listOf(project, "woven.json", "{\"Woven\":{\"file\":\"a.src\",\"content\":\"x\",\"switchVariable\":\"M\"}}")).text) "mutantkit list: the generator did not reply with mutants"
+    forEachList ["refused.json", "old.json", "broken.json", "woven.json"] (\f => expect ((listSrc(project, "${wsBase ()}/${f}")).code) 2)
+    succeeds (removeTree (wsBase ()))

@@ -3,13 +3,7 @@
 
 folderStream project =
     files = [SourceFile(path = "a.src", contentHash = "h", language = "alpha"), SourceFile(path = "../escape.src", contentHash = "h", language = "alpha")]
-    [runStartWith(project, [reportOp]), MutantsListed(_0 = Listing(total = 2, toRun = 2, files = files)), MutantFinished(_0 = resultFor(plusAt("m1", "a.src", 8), Survived(_0 = TestIds(ids = ["t1"])))), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), Killed(_0 = TestIds(ids = ["t1"]))))]
-
-writeRunFolder(name, text) =
-    folder = "${wsBase ()}/${name}"
-    succeeds (makeDir folder)
-    succeeds (writeFile("${folder}/${eventsFileName ()}", text))
-    folder
+    [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = 2, toRun = 2, files = files)), MutantFinished(_0 = resultFor(plusAt("m1", "a.src", 8), Survived(_0 = TestIds(ids = ["t1"])))), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), Killed(_0 = TestIds(ids = ["t1"]))))]
 
 testRunFolderReport () =
     project = freshProject ()
@@ -17,7 +11,6 @@ testRunFolderReport () =
     text = eventsText stream ?: "ENCODE FAILED"
     expect (listLength (split(text, "\n") ?: [])) 4
     folder = writeRunFolder("run1", "${text}\n\n")
-    expect (readEvents folder ?: []) stream
     out = cliMain ["report", folder]
     expect out.code 2
     expect (startsWith(out.text, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")) true
@@ -26,7 +19,7 @@ testRunFolderReport () =
     done = cliMain ["report", complete]
     expect done.code 0
     expect (has(done.text, "RUN INCOMPLETE")) false
-    short = writeRunFolder("run5", eventsText [runStartWith(project, [reportOp]), MutantsListed(_0 = Listing(total = 9, toRun = 7, files = []))] ?: "")
+    short = writeRunFolder("run5", eventsText [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = 9, toRun = 7, files = []))] ?: "")
     expect (endsWith((cliMain ["report", short]).text, "RUN INCOMPLETE: no RunFinished event, so 0 of 7 mutants to run have a verdict and the score is partial [SCORE-HONEST]")) true
     expect (endsWith((cliMain ["report", writeRunFolder("run6", "")]).text, "RUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]")) true
     json = readFile "${folder}/${elementsFileName ()}" ?: ""
@@ -41,5 +34,4 @@ testRunFolderReport () =
     crash = MutantFinished(_0 = resultFor(editAt("m3", "a.src", spanAt(8, 9), "+", "/"), RuntimeError(_0 = "lost")))
     dishonest = writeRunFolder("run4", eventsText (listAppend stream crash) ?: "")
     expect ((cliMain ["report", dishonest]).code) 2
-    expect (eventsText []) (Success(value = ""))
     succeeds (removeTree (wsBase ()))

@@ -1,0 +1,158 @@
+// End-to-end `mutantkit report`: the elements and terminal reports rebuilt from a run folder's events, the score and
+// the exit code [REPORT-ELEMENTS] [REPORT-EVENTS] [REPORT-SURVIVOR] [MODEL-SKIP] [SCORE-DEFINITION] [SCORE-HONEST]
+// [CLI-EXIT] [SAFETY-INPUT].
+
+reportOp () = Operator(id = "core/arithmetic.add-sub", category = Arithmetic, reportName = "R", summary = "S", inDefaultSet = true)
+
+rareOp () = Operator(id = "core/x.rare", category = Literal, reportName = "Rare", summary = "S", inDefaultSet = false)
+
+finished(id, file, status) =
+    sp = Span(startByte = 4, endByte = 5, startLine = 2, startColumn = 5, endLine = 2, endColumn = 6)
+    MutantFinished(_0 = resultFor(editAt(id, file, sp, "+", "-"), status))
+
+killedBy ids = Killed(_0 = TestIds(ids = ids))
+
+survivedBy ids = Survived(_0 = TestIds(ids = ids))
+
+// A project holding the two files the stream names, so the report can show their source.
+elementsProject () =
+    project = freshProject ()
+    succeeds (makeDir "${project}/src")
+    succeeds (writeFile("${project}/src/a.a", "x = a + b\n"))
+    succeeds (writeFile("${project}/src/ü b.a", "y = \"q\" + é\n"))
+    project
+
+elementsStream project =
+    files = [SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha"), SourceFile(path = "src/ü b.a", contentHash = "h2", language = "alpha"), SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha")]
+    results = [finished("k1", "src/a.a", killedBy ["t one", "t\"two"]), finished("s1", "src/a.a", survivedBy ["t3"]), finished("n1", "src/ü b.a", NoCoverage), finished("o1", "src/ü b.a", Timeout(_0 = Deadline(millis = 1500))), finished("c1", "src/a.a", CompileError(_0 = "no\nbuild")), finished("r1", "src/a.a", RuntimeError(_0 = "disk full")), finished("i1", "src/a.a", Ignored(_0 = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))), finished("x1", "gone/c.a", Ignored(_0 = Arid(_0 = "logging")))]
+    listConcat (listConcat [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = 9, toRun = 8, files = files))] results) [RunFinished(_0 = RunEnd(score = scoreOf [], wallMillis = 3))]
+
+elementsOf folder = textOf "${folder}/${elementsFileName ()}"
+
+testElementsReport () =
+    project = elementsProject ()
+    out = reportOf("elements", elementsStream project, [])
+    json = elementsOf "${wsBase ()}/elements"
+    expect out.code 2
+    forEachList ["\"schemaVersion\":\"2\"", "\"thresholds\":{\"high\":80,\"low\":60}", "\"projectRoot\":\"${project}\"", "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]", "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}"] (\n => expect (has(json, n)) true)
+    expect (count(json, "\"src/a.a\":{")) 1
+    expect (has(json, "\"src/a.a\":{\"language\":\"alpha\",\"source\":\"x = a + b\\n\"")) true
+    expect (has(json, "\"src/ü b.a\":{\"language\":\"alpha\",\"source\":\"y = \\\"q\\\" + é\\n\"")) true
+    expect (has(json, "\"gone/c.a\":{\"language\":\"\",\"source\":\"\"")) true
+    expect (count(json, "\"mutatorName\":\"core/arithmetic.add-sub\"")) 8
+    expect (count(json, "\"location\":{\"start\":{\"line\":2,\"column\":5},\"end\":{\"line\":2,\"column\":6}}")) 8
+    forEachList ["Killed", "Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeError"] (\s => expect (count(json, "\"status\":\"${s}\"")) 1)
+    expect (count(json, "\"status\":\"Ignored\"")) 2
+    expect (has(json, "\"killedBy\":[\"t one\",\"t\\\"two\"]")) true
+    expect (has(json, "\"coveredBy\":[\"t3\"]")) true
+    forEachList ["deadline 1500 ms", "no\\nbuild", "suppressed by comment: slow", "arid: logging", "disk full"] (\r => expect (has(json, "\"statusReason\":\"${r}\"")) true)
+    expect (count(json, "\"statusReason\"")) 5
+    expect (count(json, "\"duration\":7")) 8
+    expect (has(json, "\"replacement\":\"-\",\"description\":\"a + b becomes a - b\"")) true
+    expect (startsWith(out.text, "Survivors (2):\n  SURVIVED src/a.a:2:5 core/arithmetic.add-sub: `+` -> `-` (passed: t3)\n  NO COVERAGE src/ü b.a:2:5")) true
+    expect (endsWith(out.text, "RUN FAILED: 1 of 8 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")) true
+    succeeds (removeTree (wsBase ()))
+
+// An empty events file is a valid empty report of a run that never finished; every skip reason is spelled out, and a
+// run that names no root shows no source, wherever its paths point [SAFETY-INPUT].
+testEmptyAndSkipped () =
+    project = freshProject ()
+    empty = cliMain ["report", writeRunFolder("empty", "")]
+    expect (elementsOf "${wsBase ()}/empty") "{\"schemaVersion\":\"2\",\"thresholds\":{\"high\":80,\"low\":60},\"files\":{},\"framework\":{\"name\":\"MutantKit\"}}"
+    expect (outcomeText empty) "2|No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)\nRUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]"
+    skips = [Sampled(_0 = Seed(value = 42)), OutOfScope, Equivalent(_0 = Twin(mutantId = None))]
+    hostPath = "${substring(project, 1, byteLength project) ?: ""}/a.src"
+    stream = mapList skips (\r => finished("z", hostPath, Ignored(_0 = r)))
+    skipped = reportOf("skipped", listAppend stream (runFinishedFor stream), [])
+    json = elementsOf "${wsBase ()}/skipped"
+    expect (count(json, "\"id\":\"z\"")) 3
+    forEachList ["not sampled (seed 42)", "out of scope", "equivalent"] (\w => expect (has(json, "\"statusReason\":\"${w}\"")) true)
+    expect (has(json, "projectRoot")) false
+    expect (has(json, "\"source\":\"\"")) true
+    expect (has(json, "a.src = a + b")) false
+    expect (startsWith(skipped.text, "No survivors.\nMutantKit: 3 mutants: 0 killed")) true
+    expect skipped.code 0
+    succeeds (removeTree (wsBase ()))
+
+opResult(id, op, status) = MutantFinished(_0 = resultFor(mutantWith(id, "src/a.a", spanAt(4, 5), "+", "-", op), status))
+
+// A mutant from a hostile plugin reply whose path and replacement hold C0 and C1 terminal control characters.
+hostileResult () =
+    raw = "{\"id\":\"evil\",\"file\":\"src/\\u001b[31mevil.a\",\"span\":{\"startByte\":4,\"endByte\":5,\"startLine\":1,\"startColumn\":4,\"endLine\":1,\"endColumn\":5},\"original\":\"+\",\"replacement\":\"-\\u0007\\u007f\\\\\\u009b31m\\u0085\",\"operatorId\":\"core/arithmetic.add-sub\",\"generator\":\"g\",\"description\":\"d\"}"
+    m = decodeMutant raw ?: editAt("DECODE FAILED", "x", spanAt(0, 0), "", "")
+    MutantFinished(_0 = resultFor(m, survivedBy []))
+
+terminalStream () =
+    add = "core/arithmetic.add-sub"
+    stream = [runStartWith("/w", [reportOp (), rareOp ()]), opResult("n1", add, NoCoverage), opResult("s2", "core/x.rare", survivedBy ["t2"]), opResult("s1", add, survivedBy ["t1", "t\n9"]), opResult("n2", "core/x.rare", NoCoverage), opResult("k1", add, killedBy ["t1"]), hostileResult ()]
+    listAppend stream (runFinishedFor stream)
+
+// Survivors first, covered and default operators before others, every untrusted byte escaped, then counts and score.
+testTerminalReport () =
+    out = reportOf("terminal", terminalStream (), [])
+    lines = split(out.text, "\n") ?: []
+    expect out.code 0
+    expect (listLength lines) 9
+    expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
+    expect (startsWith(listGet lines 8 ?: "", "Mutation score 16.66666666666666")) true
+    expect (endsWith(listGet lines 8 ?: "", "% (covered 25.0%)")) true
+    succeeds (removeTree (wsBase ()))
+
+// A mutant at `line` of `file`, `+` becomes `repl`, with `status`.
+lineResult(file, line, repl, status) =
+    sp = Span(startByte = line, endByte = wrapAdd line 1, startLine = line, startColumn = 1, endLine = line, endColumn = 2)
+    MutantFinished(_0 = resultFor(mutantWith("m${line}${repl}", file, sp, "+", repl, "core/arithmetic.add-sub"), status))
+
+nearbyLine(line, repl) = "    killed nearby by the same tests: src/a.a:${line}:1 core/arithmetic.add-sub: `+` -> `${repl}`"
+
+// A survivor lists at most three mutants its passing tests killed in the same file, nearest line first, ties by
+// position [REPORT-SURVIVOR]: other files, other tests, other survivors and untested mutants are never listed.
+testNearbyKills () =
+    a = "src/a.a"
+    stream = [lineResult(a, 10, "-", survivedBy ["t1", "t2"]), lineResult(a, 30, "*", killedBy ["t1"]), lineResult(a, 12, "/", killedBy ["t2"]), lineResult(a, 4, "%", killedBy ["t3", "t1"]), lineResult("src/b.a", 10, "*", killedBy ["t1"]), lineResult(a, 10, "/", killedBy ["t9"]), lineResult(a, 11, "*", survivedBy ["t1"]), lineResult(a, 9, "*", killedBy ["t1"]), lineResult(a, 20, "%", NoCoverage), lineResult(a, 13, "-", Timeout(_0 = Deadline(millis = 9)))]
+    lines = split((reportOf("nearby", listAppend stream (runFinishedFor stream), [])).text, "\n") ?: []
+    expect (firstOf(lines, 10)) ["Survivors (3):", "  SURVIVED src/a.a:10:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t2)", nearbyLine(9, "*"), nearbyLine(12, "/"), nearbyLine(4, "%"), "  SURVIVED src/a.a:11:1 core/arithmetic.add-sub: `+` -> `*` (passed: t1)", nearbyLine(9, "*"), nearbyLine(4, "%"), nearbyLine(30, "*"), "  NO COVERAGE src/a.a:20:1 core/arithmetic.add-sub: `+` -> `%`"]
+    expect (startsWith(listGet lines 10 ?: "", "MutantKit: 10 mutants: 6 killed, 1 timeout, 2 survived, 1 no coverage")) true
+    expect (listLength lines) 12
+    tie = [lineResult(a, 5, "-", survivedBy ["t1"]), lineResult(a, 6, "*", killedBy ["t1"]), lineResult(a, 4, "/", killedBy ["t1"])]
+    tieLines = split((reportOf("tie", listAppend tie (runFinishedFor tie), [])).text, "\n") ?: []
+    expect (firstOf(tieLines, 4)) ["Survivors (1):", "  SURVIVED src/a.a:5:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1)", nearbyLine(4, "/"), nearbyLine(6, "*")]
+    succeeds (removeTree (wsBase ()))
+
+statusResult status = finished("m", "f.a", status)
+
+// One report: the statuses, the threshold argument, the exit code and the score line it must give.
+type ScoreCase =
+    statuses : List<Status>
+    extra : List<string>
+    code : int
+    score : string
+
+// The score line: last, or last but one when the run failed for honesty.
+scoreLineOf out =
+    lines = split(out.text, "\n") ?: []
+    back = match out.code == 2
+        true => 2
+        false => 1
+    listGet lines (wrapSub (listLength lines) back) ?: ""
+
+checkScore(n, c) =
+    stream = mapList c.statuses statusResult
+    out = reportOf("score${n}", listAppend stream (runFinishedFor stream), c.extra)
+    expect "${out.code} ${scoreLineOf out}" "${c.code} ${c.score}"
+
+// Detected over valid mutants; CompileError, RuntimeError and Ignored never count; over 1% RuntimeError fails the
+// run whatever the score; a threshold passes at or above it and fails below it or with nothing to score.
+testScoreAndExit () =
+    k = killedBy ["t"]
+    s = survivedBy []
+    t = Timeout(_0 = Deadline(millis = 9))
+    nc = NoCoverage
+    ce = CompileError(_0 = "x")
+    re = RuntimeError(_0 = "y")
+    ig = Ignored(_0 = OutOfScope)
+    t50 = ["--threshold", "50"]
+    cases = [ScoreCase(statuses = [k, k, k, t, s, s, nc, nc, ce, ig, ig], extra = [], code = 0, score = "Mutation score 50.0% (covered 66.66666666666667%)"), ScoreCase(statuses = [], extra = [], code = 0, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [ce, ig], extra = t50, code = 1, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [nc, nc], extra = [], code = 0, score = "Mutation score 0.0% (covered n/a)"), ScoreCase(statuses = [k, t], extra = ["--threshold", "100"], code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [k, s], extra = t50, code = 0, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = [k, s], extra = ["--threshold", "50.1"], code = 1, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = listConcat [re] (repeat(99, k)), extra = t50, code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = listConcat [re, re] (repeat(99, k)), extra = [], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [re, k], extra = t50, code = 2, score = "Mutation score 100.0% (covered 100.0%)")]
+    forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] (\n => checkScore(n, listGet cases n ?: ScoreCase(statuses = [], extra = [], code = -1, score = "")))
+    expect (outcomeText (reportOf("badthreshold", [], ["--threshold", "lots"]))) "2|${usageText ()}"
+    succeeds (removeTree (wsBase ()))

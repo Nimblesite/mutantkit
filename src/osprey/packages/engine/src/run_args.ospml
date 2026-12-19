@@ -1,0 +1,104 @@
+// The arguments of `mutantkit run` and `mutantkit report` until the configuration file lands [CONFIG-FILE]
+// [CLI-COMMANDS]. Options come first, each a flag and one value; then `--build` and its command, if any, then `--test`
+// and its command.
+
+// What a run needs.
+type RunArgs =
+    root : string
+    reply : string
+    out : string
+    language : string
+    suffixes : List<string>
+    commands : Commands
+    helper : string
+    threshold : Option<float>
+    rule : DeadlineRule
+    baselineMillis : int
+
+// The baseline gets ten minutes a command unless `--baseline-deadline` says otherwise [RUNNER-TIMEOUT].
+defaultBaselineMillis () = 600000
+
+// The helper is `--exec`, else MUTANTKIT_EXEC, else `mutantkit-exec` on PATH [RUNNER-COMMAND-EXEC].
+defaultHelper () = env "MUTANTKIT_EXEC" ?: "mutantkit-exec"
+
+isIntOption flag = flag == "--deadline-factor" || flag == "--deadline-slack" || flag == "--baseline-deadline"
+
+isNumber text =
+    match parseFloat text
+        Success _ => true
+        Error _ => false
+
+// A flag MutantKit knows, with a value of the right kind.
+optionFits(flag, value) =
+    match isIntOption flag
+        true => isNumber value && (parseInt value ?: 0) >= 0
+        false => flag == "--exec" || (flag == "--threshold" && isNumber value)
+
+// The value of the last `flag` given, if any.
+optionValue(options, flag) =
+    foldList options None (\(acc, kv) => keepIfFlag(acc, kv, flag))
+
+keepIfFlag(acc, kv, flag) =
+    match (listGet kv 0 ?: "") == flag
+        true => Some(value = listGet kv 1 ?: "")
+        false => acc
+
+intOption(options, flag, fallback) =
+    match optionValue(options, flag)
+        Some text => parseInt text ?: fallback
+        _ => fallback
+
+helperOf options =
+    match optionValue(options, "--exec")
+        Some h => h
+        _ => defaultHelper ()
+
+thresholdOf options =
+    match optionValue(options, "--threshold")
+        Some text => Some(value = parseFloat text ?: 0.0)
+        _ => None
+
+// Options, then the commands; None when anything does not fit.
+splitRun(rest, options) =
+    match rest
+        [flag, value, ...tail] =>
+            match optionFits(flag, value)
+                true => splitRun(tail, listAppend options [flag, value])
+                false => commandsWith(rest, options)
+        _ => None
+
+// The build command runs up to `--test`; the test command is everything after it. Neither may be empty.
+buildThenTest(items, build) =
+    match items
+        ["--test", first, ...more] =>
+            match build
+                [] => None
+                _ => Some(value = Commands(build = Some(value = build), test = listConcat [first] more))
+        [head, ...tail] => buildThenTest(tail, listAppend build head)
+        _ => None
+
+commandsOf rest =
+    match rest
+        ["--test", first, ...more] => Some(value = Commands(build = None, test = listConcat [first] more))
+        ["--build", ...tail] => buildThenTest(tail, [])
+        _ => None
+
+type ParsedRun =
+    options : List<List<string>>
+    commands : Commands
+
+commandsWith(rest, options) =
+    match commandsOf rest
+        Some c => Some(value = ParsedRun(options = options, commands = c))
+        _ => None
+
+runArgsOf(fixed, parsed) =
+    o = parsed.options
+    rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", (defaultDeadlineRule ()).factorPercent), slackMillis = intOption(o, "--deadline-slack", (defaultDeadlineRule ()).slackMillis))
+    RunArgs(root = listGet fixed 0 ?: "", reply = listGet fixed 1 ?: "", out = listGet fixed 2 ?: "", language = listGet fixed 3 ?: "", suffixes = split(listGet fixed 4 ?: "", ",") ?: [], commands = parsed.commands, helper = helperOf o, threshold = thresholdOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
+
+// `run`'s five fixed arguments, then options and commands.
+parseRun(fixed, rest) =
+    match splitRun(rest, [])
+        Some parsed => Some(value = runArgsOf(fixed, parsed))
+        _ => None

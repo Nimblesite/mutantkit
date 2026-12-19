@@ -266,6 +266,28 @@ runOutcomeFromJson j =
 
 decodeRunOutcome text = jsonDecodeAnd(text, runOutcomeFromJson)
 
+exitCodeFromJson j =
+    use _ <- andThen (jsonExpectObject j)
+    use f_code <- andThen (jsonReqField(j, "code", jsonInt))
+    Success(value = ExitCode(code = f_code))
+
+decodeExitCode text = jsonDecodeAnd(text, exitCodeFromJson)
+
+commandEndFromJson j =
+    match j
+        JsonObject entries =>
+            match listLength entries == 1
+                false => Error(message = "CommandEnd object must have 1 key")
+                true =>
+                    jsonPickVariant([
+                        \() => jsonTryVariant(j, "Exited", exitCodeFromJson, (\x => Exited(_0 = x))),
+                        \() => jsonTryVariant(j, "TimedOut", deadlineFromJson, (\x => TimedOut(_0 = x))),
+                        \() => jsonTryVariant(j, "Died", jsonText, (\x => Died(_0 = x)))
+                    ], "unknown CommandEnd variant")
+        _ => Error(message = "unexpected JSON value for CommandEnd")
+
+decodeCommandEnd text = jsonDecodeAnd(text, commandEndFromJson)
+
 generatorRequestFromJson j =
     match j
         JsonString tag =>

@@ -23,12 +23,26 @@ escapeByte(text, i) =
                 true => controlEscape b
                 false => substring(text, i, wrapAdd i 1) ?: ""
 
+// U+0080 to U+009F, the C1 controls, are 0xC2 then 0x80 to 0x9F in UTF-8; U+009B starts a terminal sequence.
+isC1(text, i) =
+    next = byteAt text (wrapAdd i 1) ?: 0
+    (byteAt text i ?: 0) == 194 && next >= 128 && next < 160
+
+c1Escape next =
+    high = match next >= 144
+        true => 9
+        false => 8
+    "\\u00${hexDigit high}${hexDigit (wrapSub next (wrapMul high 16))}"
+
 escapeFrom(text, i, acc) =
     match i >= byteLength text
         true => acc
-        false => escapeFrom(text, wrapAdd i 1, "${acc}${escapeByte(text, i)}")
+        false =>
+            match isC1(text, i)
+                true => escapeFrom(text, wrapAdd i 2, "${acc}${c1Escape (byteAt text (wrapAdd i 1) ?: 0)}")
+                false => escapeFrom(text, wrapAdd i 1, "${acc}${escapeByte(text, i)}")
 
-// Control bytes and `\` become visible escapes; everything else, UTF-8 included, is kept.
+// Control bytes, C1 controls and `\` become visible escapes; everything else, UTF-8 included, is kept.
 escapeTerminal text = escapeFrom(text, 0, "")
 
 isDefaultOp(ops, id) =
@@ -166,7 +180,7 @@ toRunInto(acc, e) =
 incompleteLines(events, results) =
     match isComplete events
         true => []
-        false => ["RUN INCOMPLETE: no RunFinished event, so ${listLength results} of ${foldList events "an unknown number of" (\(acc, e) => toRunInto(acc, e))} mutants to run have a verdict and the score is partial [SCORE-HONEST]"]
+        false => ["RUN INCOMPLETE: no RunFinished event, so ${wrapSub (listLength results) (scoreOf results).ignored} of ${foldList events "an unknown number of" (\(acc, e) => toRunInto(acc, e))} mutants to run have a verdict and the score is partial [SCORE-HONEST]"]
 
 terminalReport events =
     results = finishedOf events

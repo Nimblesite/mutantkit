@@ -1,4 +1,5 @@
-// Shared fixtures for the engine's end-to-end tests.
+// Shared fixtures for the engine's end-to-end tests. Every test drives `cliMain` on real files and real processes;
+// these only build inputs and read outputs.
 
 spanAt(a, b) = Span(startByte = a, endByte = b, startLine = 1, startColumn = a, endLine = 1, endColumn = b)
 
@@ -28,6 +29,9 @@ runStartWith(root, ops) =
     run = RunnerInfo(name = "run-b", version = "0.9", modelVersion = 2, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
     RunStarted(_0 = RunStart(root = root, generators = [gen], runner = run))
 
+// The RunFinished event that ends `events`, with the score of its results.
+runFinishedFor events = RunFinished(_0 = RunEnd(score = scoreOf (finishedOf events), wallMillis = 1))
+
 keepUnder(n, acc, x) =
     match listLength acc < n
         true => listAppend acc x
@@ -36,5 +40,59 @@ keepUnder(n, acc, x) =
 // The first `n` items, so one structural `expect` checks a whole block of report lines.
 firstOf(items, n) = foldList items [] (\(acc, x) => keepUnder(n, acc, x))
 
-// The RunFinished event that ends `events`, with the score of its results.
-runFinishedFor events = RunFinished(_0 = RunEnd(score = scoreOf (finishedOf events), wallMillis = 1))
+wsBase () = "${tempDir ()}/mutantkit-engine-test"
+
+succeeds res = expect (isError res) false
+
+textOf path = readFile path ?: "MISSING"
+
+has(text, needle) =
+    match indexOf(text, needle)
+        Success _ => true
+        Error _ => false
+
+count(text, needle) =
+    match indexOf(text, needle)
+        Error _ => 0
+        Success i =>
+            rest = substring(text, wrapAdd i (byteLength needle), byteLength text) ?: ""
+            wrapAdd 1 (count(rest, needle))
+
+outcomeText o = "${o.code}|${o.text}"
+
+copiedFiles () = ["a.src", "ü é.src", "sub/b.src", "sub/deep/c.src"]
+
+skippedFiles () = [".git/HEAD", ".hg/x"]
+
+// A fresh base folder holding a project with nested, unicode, binary and version-control files.
+freshProject () =
+    base = wsBase ()
+    succeeds (removeTree base)
+    project = "${base}/project"
+    forEachList [base, project, "${project}/sub", "${project}/sub/deep", "${project}/.git", "${project}/.hg"] (\d => succeeds (makeDir d))
+    forEachList (listConcat (copiedFiles ()) (skippedFiles ())) (\f => succeeds (writeFile("${project}/${f}", "${f} = a + b\n")))
+    expect (writeFileBytes("${project}/sub/blob.bin", [0, 255, 10, 13, 0, 128])) (Success(value = 6))
+    project
+
+replyFile(name, text) =
+    path = "${wsBase ()}/${name}"
+    succeeds (writeFile(path, text))
+    path
+
+generatedJson(mutants, skipped) =
+    encodeGeneratorReply (Generated(_0 = Generation(mutants = mutants, skipped = skipped))) ?: "ENCODE FAILED"
+
+// A run folder under the base holding `text` as its events file.
+writeRunFolder(name, text) =
+    folder = "${wsBase ()}/${name}"
+    succeeds (makeDir (wsBase ()))
+    succeeds (makeDir folder)
+    succeeds (writeFile("${folder}/${eventsFileName ()}", text))
+    folder
+
+// `mutantkit report` of a run folder holding `events`, with any extra arguments.
+reportOf(name, events, extra) =
+    cliMain (listConcat ["report", writeRunFolder(name, eventsText events ?: "ENCODE FAILED")] extra)
+
+// The helper every run test uses: the build's `mutantkit-exec`, named by MUTANTKIT_EXEC.
+helperForTests () = env "MUTANTKIT_EXEC" ?: "mutantkit-exec"

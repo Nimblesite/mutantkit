@@ -1,65 +1,102 @@
-// The `command` runner's judgement, before anything is started [RUNNER-COMMAND] [RUNNER-CAPS] [RUNNER-TIMEOUT]
-// [RUNNER-OUTCOME]. Starting the commands and killing them at the deadline waits for osprey#765 and #770; what
-// they are judged by is here.
+// The `command` runner [RUNNER-COMMAND] [RUNNER-CAPS] [RUNNER-TIMEOUT] [RUNNER-OUTCOME]. Osprey cannot yet kill a
+// process (osprey#765) or make a child die with its parent (osprey#770), so every command runs under the
+// `mutantkit-exec` helper, which kills the whole process tree at the deadline or when the engine dies, and writes how
+// the command ended as a model `CommandEnd` [RUNNER-COMMAND-EXEC] [DEPEND-OSPREY].
 
-// How a command ended: with an exit code, or never properly (it could not start, or could not be waited for).
-type CommandEnd =
-    Exited
-        code : int
-    Died
-        why : string
-
-// A mutant's deadline is the baseline time of its tests times a factor, plus slack, both configurable.
+// A mutant's deadline is the baseline time of its command times a factor, plus slack, both configurable.
 type DeadlineRule =
     factorPercent : int
     slackMillis : int
 
 defaultDeadlineRule () = DeadlineRule(factorPercent = 150, slackMillis = 5000)
 
-// baseline × factor + slack, rounded up to a whole millisecond; a negative baseline counts as zero.
+// baseline × factor + slack, rounded up to a whole millisecond. The arguments refuse a negative factor or slack.
 deadlineFor(rule, baselineMillis) =
-    base = match baselineMillis < 0
-        true => 0
-        false => baselineMillis
-    match try (intDiv (wrapAdd (wrapMul base rule.factorPercent) 99) 100)
-        Success scaled => wrapAdd scaled rule.slackMillis
-        Error _ => rule.slackMillis
+    wrapAdd ((try (intDiv (wrapAdd (wrapMul baselineMillis rule.factorPercent) 99) 100)) ?: 0) rule.slackMillis
+
+// The test command, and the build command when the configuration gives one; each is a program and its arguments.
+type Commands =
+    build : Option<List<string>>
+    test : List<string>
+
+// The helper to run commands under, and the file it writes each command's end to.
+type Exec =
+    helper : string
+    statusFile : string
 
 // It has no capabilities, so it is slow and exact. It tells a build failure from a test failure only when the
 // configuration gives a separate build command.
 commandRunnerInfo(version, hasBuild) =
     RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = hasBuild)
 
-testOutcome test =
+// Run `argv` in `cwd` under the helper. A command the helper could not report on never ran properly: Died.
+runUnder(exec, argv, deadline, cwd) =
+    match writeFile(exec.statusFile, "")
+        Error why => Died(_0 = "could not reset ${exec.statusFile}: ${why}")
+        Success _ => helperEnd(exec, runArgv(exec.helper, listConcat ["--deadline-ms", "${deadline}", "--status", exec.statusFile, "--"] argv, cwd))
+
+helperEnd(exec, started) =
+    match started
+        Error why => Died(_0 = "could not start ${exec.helper}: ${why}")
+        Success run =>
+            match runFree run
+                _ => statusEnd(exec, readFile exec.statusFile ?: "")
+
+statusEnd(exec, text) =
+    match decodeCommandEnd text
+        Success end => end
+        Error why => Died(_0 = "${exec.helper} wrote no status to ${exec.statusFile}: ${why}")
+
+exitOutcome code =
+    match code == 0
+        true => Passed(_0 = TestIds(ids = []))
+        false => Failed(_0 = TestIds(ids = []))
+
+// Exit code 0 means passed; past the deadline is a Timeout, which counts as detected [SCORE-DEFINITION].
+judgeTest test =
     match test
-        Exited code =>
-            match code == 0
-                true => Passed(_0 = TestIds(ids = []))
-                false => Failed(_0 = TestIds(ids = []))
-        Died why => Crashed(_0 = why)
+        Exited e => outcomeStatus (exitOutcome e.code)
+        TimedOut d => Timeout(_0 = d)
+        Died why => outcomeStatus (Crashed(_0 = why))
 
-// Exit code 0 means passed. A failed build is never a failed test, and a command that never ran is a crash.
-commandOutcome(build, test) =
-    match build
-        Some b =>
-            match b
-                Exited code =>
-                    match code == 0
-                        true => testOutcome test
-                        false => BuildFailed(_0 = "the build command exited ${code}")
-                Died why => Crashed(_0 = why)
-        _ => testOutcome test
+// How long a run of the commands took, and its verdict.
+type Timed =
+    verdict : Status
+    buildMillis : int
+    testMillis : int
 
-// Past its deadline the run is a Timeout, which counts as detected [RUNNER-TIMEOUT] [SCORE-DEFINITION].
-judgeRun(timedOut, deadlineMillis, outcome) =
-    match timedOut
-        true => Timeout(_0 = Deadline(millis = deadlineMillis))
-        false => outcomeStatus outcome
+timedTest(exec, commands, deadline, cwd, buildMillis) =
+    start = monotonicMillis ()
+    status = judgeTest (runUnder(exec, commands.test, deadline, cwd))
+    Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start)
+
+buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0)
+
+// A failed build is never a failed test, and a build past its deadline ran no test, so neither is a kill; the tests
+// run only after a green build [RUNNER-OUTCOME] [SCORE-HONEST].
+afterBuild(exec, commands, deadlines, cwd, built, buildMillis) =
+    match built
+        Exited e =>
+            match e.code == 0
+                true => timedTest(exec, commands, listGet deadlines 1 ?: 0, cwd, buildMillis)
+                false => buildStopped(BuildFailed(_0 = "the build command exited ${e.code}"), buildMillis)
+        TimedOut d => buildStopped(BuildFailed(_0 = "the build command ran past its deadline of ${d.millis} ms"), buildMillis)
+        Died why => buildStopped(Crashed(_0 = why), buildMillis)
+
+// Build when there is a build command, then test. `deadlines` is [build, test] in milliseconds.
+runCommands(exec, commands, deadlines, cwd) =
+    match commands.build
+        Some argv =>
+            start = monotonicMillis ()
+            built = runUnder(exec, argv, listGet deadlines 0 ?: 0, cwd)
+            afterBuild(exec, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
+        _ => timedTest(exec, commands, listGet deadlines 1 ?: 0, cwd, 0)
 
 // A red baseline stops the run: mutation testing a failing suite means nothing [EXEC-PIPELINE]. None means green.
-baselineRefusal(build, test) =
-    match commandOutcome(build, test)
-        Passed _ => None
-        Failed _ => Some(value = "the tests fail on the unmutated project, so no mutant can be judged: make them pass first [EXEC-PIPELINE]")
-        BuildFailed why => Some(value = "the unmutated project does not build (${why}), so no mutant can be judged [EXEC-PIPELINE]")
-        Crashed why => Some(value = "the test command could not run on the unmutated project (${why}) [EXEC-PIPELINE]")
+baselineRefusal(status, baselineMillis) =
+    match status
+        Survived _ => None
+        Killed _ => Some(value = "the tests fail on the unmutated project, so no mutant can be judged: make them pass first [EXEC-PIPELINE]")
+        CompileError why => Some(value = "the unmutated project does not build (${why}), so no mutant can be judged [EXEC-PIPELINE]")
+        RuntimeError why => Some(value = "the test command could not run on the unmutated project (${why}) [EXEC-PIPELINE]")
+        _ => Some(value = "the unmutated project ran past the baseline deadline of ${baselineMillis} ms [EXEC-PIPELINE]")

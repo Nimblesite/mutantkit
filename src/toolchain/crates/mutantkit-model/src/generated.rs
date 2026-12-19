@@ -346,6 +346,24 @@ pub enum RunOutcome {
     Crashed(String),
 }
 
+/// The `ExitCode` record.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct ExitCode {
+    /// The `code` field.
+    pub code: i64,
+}
+
+/// The `CommandEnd` union.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum CommandEnd {
+    /// The `Exited` variant.
+    Exited(ExitCode),
+    /// The `TimedOut` variant.
+    TimedOut(Deadline),
+    /// The `Died` variant.
+    Died(String),
+}
+
 /// The `GeneratorRequest` union.
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub enum GeneratorRequest {
@@ -1209,6 +1227,63 @@ impl tdbin::Struct for RunOutcome {
             1 => Ok(Self::Failed(r.child::<TestIds>(at, Self::DATA_WORDS, 0)?.unwrap_or_default())),
             2 => Ok(Self::BuildFailed(r.string(at, Self::DATA_WORDS, 0)?.unwrap_or_default())),
             3 => Ok(Self::Crashed(r.string(at, Self::DATA_WORDS, 0)?.unwrap_or_default())),
+            ordinal => {
+                r.verify_struct_slots(at)?;
+                Err(tdbin::DecodeError::UnknownVariant { ordinal })
+            }
+        }
+    }
+}
+
+impl tdbin::Struct for ExitCode {
+    const DATA_WORDS: u16 = 1;
+    const PTR_WORDS: u16 = 0;
+    const LAYOUT_HASH: u64 = 0x3bf2_2033_9da5_d569;
+
+    fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
+        w.scalar(at, 0, tdbin::scalar::i64_bits(self.code))?;
+        Ok(())
+    }
+
+    fn read_struct(r: &tdbin::Reader<'_>, at: usize) -> Result<Self, tdbin::DecodeError> {
+        let f0 = tdbin::scalar::i64_from(r.scalar(at, 0)?);
+        Ok(Self { code: f0 })
+    }
+}
+
+impl Default for CommandEnd {
+    fn default() -> Self {
+        Self::Exited(ExitCode::default())
+    }
+}
+
+impl tdbin::Struct for CommandEnd {
+    const DATA_WORDS: u16 = 1;
+    const PTR_WORDS: u16 = 1;
+    const LAYOUT_HASH: u64 = 0x3262_462c_fc51_f241;
+
+    fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
+        match self {
+            Self::Exited(payload) => {
+                w.scalar(at, 0, 0)?;
+                w.child(at, Self::DATA_WORDS, 0, Some(payload))
+            }
+            Self::TimedOut(payload) => {
+                w.scalar(at, 0, 1)?;
+                w.child(at, Self::DATA_WORDS, 0, Some(payload))
+            }
+            Self::Died(payload) => {
+                w.scalar(at, 0, 2)?;
+                w.string(at, Self::DATA_WORDS, 0, Some(payload))
+            }
+        }
+    }
+
+    fn read_struct(r: &tdbin::Reader<'_>, at: usize) -> Result<Self, tdbin::DecodeError> {
+        match r.scalar(at, 0)? {
+            0 => Ok(Self::Exited(r.child::<ExitCode>(at, Self::DATA_WORDS, 0)?.unwrap_or_default())),
+            1 => Ok(Self::TimedOut(r.child::<Deadline>(at, Self::DATA_WORDS, 0)?.unwrap_or_default())),
+            2 => Ok(Self::Died(r.string(at, Self::DATA_WORDS, 0)?.unwrap_or_default())),
             ordinal => {
                 r.verify_struct_slots(at)?;
                 Err(tdbin::DecodeError::UnknownVariant { ordinal })

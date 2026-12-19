@@ -33,10 +33,13 @@ readEvents folder =
     use lines <- andThen (split(text, "\n"))
     decodeEach(lines, 1, [])
 
-// A report shows a file's source only from inside the project root [SAFETY-INPUT].
+// A report shows a file's source only from inside a project root the run named [SAFETY-INPUT].
 sourceUnder(root, path) =
     match checkedPath path
-        Success rel => readFile "${root}/${rel}" ?: ""
+        Success rel =>
+            match root == ""
+                true => ""
+                false => readFile "${root}/${rel}" ?: ""
         Error _ => ""
 
 rootOf events =

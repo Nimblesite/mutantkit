@@ -2,11 +2,6 @@
 // relative to the project root, in canonical form with `/` separators. Anything else could leave the root or the
 // scratch folder, or name one file two ways, so it is refused before it is used.
 
-hasNul(path, i) =
-    match i >= byteLength path
-        true => false
-        false => (byteAt path i ?: 1) == 0 || hasNul(path, wrapAdd i 1)
-
 isDrive path =
     byteLength path >= 2 && (byteAt path 1 ?: 0) == 58
 
@@ -22,8 +17,8 @@ keepFirst(acc, next) =
         _ => next ()
 
 shapeRefusal path =
-    match path == "" || hasNul(path, 0) || contains(path, "\\")
-        true => Some(value = "is empty, holds a NUL byte or uses `\\`")
+    match path == "" || contains(path, "\\")
+        true => Some(value = "is empty or uses `\\`")
         false =>
             match startsWith(path, "/") || isDrive path
                 true => Some(value = "is absolute")

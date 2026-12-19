@@ -257,6 +257,20 @@ union RunOutcome {
     Crashed { _0: String }
 }
 
+# The exit status of a command that ran to its end. [RUNNER-COMMAND-EXEC]
+type ExitCode {
+    code: Int
+}
+
+# How one command ended, as the process helper `mutantkit-exec` writes it to its status file. [RUNNER-COMMAND-EXEC]
+union CommandEnd {
+    Exited { _0: ExitCode }
+    # Past its deadline in milliseconds; the helper killed its whole process tree.
+    TimedOut { _0: Deadline }
+    # It never ran or never finished on its own: it could not start, a signal killed it, or the engine died.
+    Died { _0: String }
+}
+
 # ── Messages: engine to plugin, one reply each. [PROTOCOL-MESSAGES] ──────────────────────────────────────────────
 
 union GeneratorRequest {

@@ -24,38 +24,55 @@ copyFile(from, to) =
     use bytes <- andThen (readFileBytes(from, 0, size))
     writeFileBytes(to, bytes)
 
-copyEntry(skip, to, entry) =
+// What a copy leaves out: entries named in `skip`, anywhere. Meeting `marker` means the copy reached its own
+// workspace through the project, whatever path or link led there, so it stops [SAFETY-SOURCE-UNTOUCHED].
+type CopyRule =
+    skip : List<string>
+    marker : string
+
+copyEntry(rule, to, entry) =
     name = entryName entry
     target = "${to}/${name}"
-    match isSkipped(skip, name)
+    match isSkipped(rule.skip, name)
         true => Success(value = 0)
         false =>
             match isDirEntry entry
-                true => copyTree(entry, target, skip)
+                true => copyTree(entry, target, rule)
                 false => copyFile(entry, target)
 
-copyEach(skip, to, entries) =
+copyEach(rule, to, entries) =
     match entries
         [] => Success(value = 0)
         [head, ...tail] =>
-            use _ <- andThen (copyEntry(skip, to, head))
-            copyEach(skip, to, tail)
+            use _ <- andThen (copyEntry(rule, to, head))
+            copyEach(rule, to, tail)
 
-// Copy the tree at `from` to `to`, leaving out every entry named in `skip`. `from` is only read.
-copyTree(from, to, skip) =
-    use _ <- andThen (makeDir to)
+markerRefusal(rule, from, entries) =
+    match foldList entries false (\(found, e) => found || entryName e == rule.marker)
+        true => Some(value = "the workspace is inside the project at `${from}`, so the copy would copy itself into the project [SAFETY-SOURCE-UNTOUCHED]")
+        false => None
+
+// Copy the tree at `from` into the folder `to`, which exists. `from` is only read.
+copyInto(from, to, rule) =
     use entries <- andThen (listDir from)
-    copyEach(skip, to, entries)
+    match markerRefusal(rule, from, entries)
+        Some why => Error(message = why)
+        _ => copyEach(rule, to, entries)
+
+copyTree(from, to, rule) =
+    use _ <- andThen (listDir from)
+    use _ <- andThen (makeDir to)
+    copyInto(from, to, rule)
 
 trimSlash path =
     match endsWith(path, "/") && byteLength path > 1
         true => trimSlash (substring(path, 0, wrapSub (byteLength path) 1) ?: path)
         false => path
 
-// The first segment of `scratch` below `project`: "" when they are the same folder, None when it is outside.
-firstSegmentInside(project, scratch) =
-    p = trimSlash project
-    s = trimSlash scratch
+// The first segment of `inner` below `outer`: "" when they are the same folder, None when it is outside.
+firstSegmentInside(outer, inner) =
+    p = trimSlash outer
+    s = trimSlash inner
     match s == p
         true => Some(value = "")
         false =>
@@ -63,41 +80,43 @@ firstSegmentInside(project, scratch) =
                 true => Some(value = listGet (split(substring(s, wrapAdd (byteLength p) 1, byteLength s) ?: "", "/") ?: [""]) 0 ?: "")
                 false => None
 
-// A scratch folder inside the project would be copied into itself and write into the user's tree, unless a
-// folder the copy skips holds it [SAFETY-SOURCE-UNTOUCHED].
-scratchRefusal(project, scratch, skip) =
-    match firstSegmentInside(project, scratch)
-        Some top =>
-            match top != "" && isSkipped(skip, top)
-                true => None
-                false => Some(value = "scratch folder `${scratch}` is inside the project `${project}` and outside a skipped folder, so the copy would copy itself into the project [SAFETY-SOURCE-UNTOUCHED]")
-        _ => None
-
-// A fresh copy of the project for one worker; an old copy at the same place is removed first.
+// A copy of the project for one worker, in a folder that must not exist yet, so nothing old is ever removed.
+// A marker file in it makes a copy that reaches the workspace through the project stop [SAFETY-SOURCE-UNTOUCHED].
 makeWorkspace(project, scratch, worker, extraSkip) =
-    skip = listConcat (neverCopied ()) extraSkip
-    match scratchRefusal(project, scratch, skip)
-        Some why => Error(message = why)
-        _ => freshCopy(project, scratch, worker, skip)
-
-freshCopy(project, scratch, worker, skip) =
     root = "${scratch}/worker-${worker}"
-    use _ <- andThen (removeTree root)
+    match listDir root
+        Success _ => Error(message = "workspace `${root}` already exists; a run starts from a new folder")
+        Error _ => freshCopy(project, scratch, root, worker, CopyRule(skip = listConcat (neverCopied ()) extraSkip, marker = ".mutantkit-workspace-${nowUnixMillis ()}"))
+
+freshCopy(project, scratch, root, worker, rule) =
+    use _ <- andThen (listDir project)
     use _ <- andThen (makeDir scratch)
-    use _ <- andThen (copyTree(project, root, skip))
+    use _ <- andThen (makeDir root)
+    use _ <- andThen (writeFile("${root}/${rule.marker}", ""))
+    use _ <- andThen (copyInto(project, root, rule))
+    use _ <- andThen (removeTree "${root}/${rule.marker}")
     Success(value = Workspace(root = root, worker = worker))
 
-restoreAfter(path, original, outcome) =
-    match writeFile(path, original)
-        Success _ => outcome
-        Error why => Error(message = "could not restore ${path}: ${why}")
+// One mutant's edit of a workspace file: where, its original bytes, and the mutated text.
+type Edit =
+    path : string
+    original : string
+    mutated : string
 
-// Write the mutant into the workspace copy, run, then put the original bytes back whatever the run did.
-// A mutant that cannot be applied is never run [MODEL-MUTANT] [SAFETY-INPUT].
-withMutant(ws, mutant, run) =
+// The edit a mutant makes in the workspace, or why it cannot be made: then it never runs [MODEL-MUTANT]
+// [SAFETY-INPUT].
+editIn(ws, mutant) =
     use rel <- andThen (checkedPath mutant.file)
     path = "${ws.root}/${rel}"
     use original <- andThen (readFile path)
     use mutated <- andThen (applyMutant(original, mutant))
-    use _ <- andThen (writeFile(path, mutated))
-    restoreAfter(path, original, Success(value = run ws))
+    Success(value = Edit(path = path, original = original, mutated = mutated))
+
+// Write the edit into the copy, run, then put the original bytes back whatever the run did. A copy that cannot be put
+// back no longer matches the project for any later mutant, so that stops the run [EXEC-WORKSPACE] [SCORE-HONEST].
+withEdit(ws, edit, run) =
+    use _ <- andThen (writeFile(edit.path, edit.mutated))
+    outcome = run ws
+    match writeFile(edit.path, edit.original)
+        Success _ => Success(value = outcome)
+        Error why => Error(message = "could not restore ${edit.path}, so the workspace no longer matches the project: ${why}")
