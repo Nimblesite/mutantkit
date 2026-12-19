@@ -2,8 +2,10 @@
 
 spanAt(a, b) = Span(startByte = a, endByte = b, startLine = 1, startColumn = a, endLine = 1, endColumn = b)
 
-editAt(id, file, sp, orig, repl) =
-    Mutant(id = id, file = file, span = sp, original = orig, replacement = repl, operatorId = "core/arithmetic.add-sub", generator = "gen-a", description = "a + b becomes a - b", confidence = None)
+mutantWith(id, file, sp, orig, repl, op) =
+    Mutant(id = id, file = file, span = sp, original = orig, replacement = repl, operatorId = op, generator = "gen-a", description = "a + b becomes a - b", confidence = None)
+
+editAt(id, file, sp, orig, repl) = mutantWith(id, file, sp, orig, repl, "core/arithmetic.add-sub")
 
 resultFor(m, status) = MutantResult(mutant = m, status = status, durationMillis = 7, cached = false)
 

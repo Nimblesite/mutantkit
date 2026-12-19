@@ -1,0 +1,42 @@
+// End-to-end terminal report: survivors first in actionable order, escaped, then counts and score
+// [REPORT-SURVIVOR] [SCORE-DEFINITION] [SCORE-HONEST] [SAFETY-INPUT].
+
+rareOp = Operator(id = "core/x.rare", category = Literal, reportName = "Rare", summary = "S", inDefaultSet = false)
+
+opResult(id, op, status) = MutantFinished(_0 = resultFor(mutantWith(id, "src/a.a", spanAt(4, 5), "+", "-", op), status))
+
+// A mutant from a hostile plugin reply, whose path and replacement hold terminal control bytes.
+hostileResult () =
+    raw = "{\"id\":\"evil\",\"file\":\"src/\\u001b[31mevil.a\",\"span\":{\"startByte\":4,\"endByte\":5,\"startLine\":1,\"startColumn\":4,\"endLine\":1,\"endColumn\":5},\"original\":\"+\",\"replacement\":\"-\\u0007\\u007f\\\\\",\"operatorId\":\"core/arithmetic.add-sub\",\"generator\":\"g\",\"description\":\"d\"}"
+    m = decodeMutant raw ?: editAt("DECODE FAILED", "x", spanAt(0, 0), "", "")
+    MutantFinished(_0 = resultFor(m, Survived(_0 = TestIds(ids = []))))
+
+terminalStream () =
+    gen = GeneratorInfo(name = "gen-a", version = "1", modelVersion = 2, languages = [], suffixes = [], operators = [reportOp, rareOp], schemata = false)
+    run = RunnerInfo(name = "run-b", version = "1", modelVersion = 2, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = false)
+    add = "core/arithmetic.add-sub"
+    [RunStarted(_0 = RunStart(root = "/w", generators = [gen], runner = run)), opResult("n1", add, NoCoverage), opResult("s2", "core/x.rare", Survived(_0 = TestIds(ids = ["t2"]))), opResult("s1", add, Survived(_0 = TestIds(ids = ["t1", "t\n9"]))), opResult("n2", "core/x.rare", NoCoverage), opResult("k1", add, Killed(_0 = TestIds(ids = ["t1"]))), hostileResult ()]
+
+testTerminalReport () =
+    text = terminalReport (terminalStream ())
+    lines = split(text, "\n") ?: []
+    expect (listLength lines) 8
+    expect (listGet lines 0 ?: "") "Survivors (5):"
+    expect (listGet lines 1 ?: "") "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)"
+    expect (listGet lines 2 ?: "") "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\`"
+    expect (listGet lines 3 ?: "") "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)"
+    expect (listGet lines 4 ?: "") "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`"
+    expect (listGet lines 5 ?: "") "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`"
+    expect (listGet lines 6 ?: "") "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"
+    expect (startsWith(listGet lines 7 ?: "", "Mutation score 16.66666666666666")) true
+    expect (endsWith(listGet lines 7 ?: "", "% (covered 25.0%)")) true
+    expect (escapeTerminal "\tü\r") "\\x09ü\\x0d"
+
+testTerminalEdges () =
+    expect (terminalReport []) "No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)"
+    crash = opResult("r", "core/x.rare", RuntimeError(_0 = "disk full"))
+    dishonest = terminalReport [crash, opResult("k", "core/x.rare", Killed(_0 = TestIds(ids = [])))]
+    expect (endsWith(dishonest, "RUN FAILED: 1 of 2 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")) true
+    expect (startsWith(dishonest, "No survivors.\nMutantKit: 2 mutants: 1 killed")) true
+    expect (joinWith(["", "a", ""], "|")) "|a|"
+    expect (joinWith([], "|")) ""

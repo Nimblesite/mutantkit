@@ -1,0 +1,106 @@
+// The terminal reporter: survivors first, then the counts and the score [REPORT-SURVIVOR] [REPORT-EVENTS]
+// [SCORE-DEFINITION]. Survivors are ordered by how actionable they are: covered before uncovered, default operators
+// before others. Every untrusted text is escaped, so a path or test id cannot drive the terminal [SAFETY-INPUT].
+
+hexDigit n = substring("0123456789abcdef", n, wrapAdd n 1) ?: "?"
+
+// A control byte as `\xNN`. Only bytes below 32 and 127 come here, so the high digit is 0, 1 or 7.
+controlEscape b =
+    match b == 127
+        true => "\\x7f"
+        false =>
+            high = match b >= 16
+                true => 1
+                false => 0
+            "\\x${hexDigit high}${hexDigit (wrapSub b (wrapMul high 16))}"
+
+escapeByte(text, i) =
+    b = byteAt text i ?: 0
+    match b == 92
+        true => "\\\\"
+        false =>
+            match b < 32 || b == 127
+                true => controlEscape b
+                false => substring(text, i, wrapAdd i 1) ?: ""
+
+escapeFrom(text, i, acc) =
+    match i >= byteLength text
+        true => acc
+        false => escapeFrom(text, wrapAdd i 1, "${acc}${escapeByte(text, i)}")
+
+// Control bytes and `\` become visible escapes; everything else, UTF-8 included, is kept.
+escapeTerminal text = escapeFrom(text, 0, "")
+
+isDefaultOp(ops, id) =
+    foldList ops false (\(found, o) => found || (o.id == id && o.inDefaultSet))
+
+defaultOps start =
+    match start
+        Some s => foldList s.generators [] (\(acc, g) => listConcat acc g.operators)
+        _ => []
+
+isCovered r = statusKey r.status == "survived"
+
+// 0 is the most actionable: covered, from a default operator. -1 is not a survivor.
+survivorRank(ops, r) =
+    uncovered = match statusKey r.status == "noCoverage"
+        true => 2
+        false => 0
+    other = match isDefaultOp(ops, r.mutant.operatorId)
+        true => 0
+        false => 1
+    match isCovered r || uncovered == 2
+        true => wrapAdd uncovered other
+        false => -1
+
+passedBy status =
+    match status
+        Survived t =>
+            match t.ids
+                [] => ""
+                _ => " (passed: ${escapeTerminal (joinWith(t.ids, ", "))})"
+        _ => ""
+
+joinWith(items, sep) =
+    match items
+        [] => ""
+        [head, ...tail] => foldList tail head (\(acc, s) => "${acc}${sep}${s}")
+
+survivorLine r =
+    m = r.mutant
+    label = match isCovered r
+        true => "SURVIVED"
+        false => "NO COVERAGE"
+    "  ${label} ${escapeTerminal m.file}:${m.span.startLine}:${m.span.startColumn} ${escapeTerminal m.operatorId}: `${escapeTerminal m.original}` -> `${escapeTerminal m.replacement}`${passedBy r.status}"
+
+lineIfRank(ops, rank, acc, r) =
+    match survivorRank(ops, r) == rank
+        true => listAppend acc (survivorLine r)
+        false => acc
+
+linesOfRank(ops, results, rank) =
+    foldList results [] (\(acc, r) => lineIfRank(ops, rank, acc, r))
+
+percentText p =
+    match p
+        Some v => "${v}%"
+        _ => "n/a"
+
+countsLine s =
+    "${totalOf s} mutants: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
+
+honestyLines s =
+    match scoreIsHonest s
+        true => []
+        false => ["RUN FAILED: ${s.runtimeErrors} of ${totalOf s} mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]"]
+
+terminalReport events =
+    results = foldList events [] (\(acc, e) => finishedInto(acc, e))
+    ops = defaultOps (foldList events None (\(acc, e) => startInto(acc, e)))
+    survivors = foldList [0, 1, 2, 3] [] (\(acc, rank) => listConcat acc (linesOfRank(ops, results, rank)))
+    s = scoreOf results
+    head = match survivors
+        [] => ["No survivors."]
+        _ => listConcat ["Survivors (${listLength survivors}):"] survivors
+    tail = ["MutantKit: ${countsLine s}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
+    joinWith(listConcat (listConcat head tail) (honestyLines s), "\n")

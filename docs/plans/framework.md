@@ -28,7 +28,8 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
 - [ ] `mutantkit run`, `list` ([CLI-COMMANDS]); `mutantkit.toml` ([CONFIG-FILE])
 - [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
-- [ ] The `terminal` reporter ([REPORT-ELEMENTS]); CI validates the elements JSON against a pinned copy of the published schema
+- [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (SHA_TERM)
+- [ ] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR])
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE])
 - [ ] The first end-to-end fixture: a project in plain shell with a known set of survivors ([CONFORM-SUITE])
 
