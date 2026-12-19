@@ -167,8 +167,8 @@ testRunArguments () =
     expect out.code 0
     expect (startsWith(out.text, "No survivors.\nMutantKit: 1 mutants: 1 killed")) true
     expect (textOf (logPath ())) (joinWith([seen(calcText (), dataText ()), seen("total = a - b\nlimit = 10\n# keep\n", dataText ())], ""))
-    flat = runWith(project, "flat", [calcEdit("h", 22, 24, "10", "HANG")], [], listConcat ["--exec", helperForTests (), "--deadline-factor", "0", "--deadline-slack", "0"] (thenTest ["sh", "test.sh", logPath ()]))
-    expect (has(flat.text, "MutantKit: 1 mutants: 0 killed, 1 timeout, 0 survived")) true
+    flat = runWith(project, "flat", [calcEdit("w", 0, 5, "total", "SLOW")], [], ["--exec", helperForTests (), "--deadline-factor", "0", "--deadline-slack", "0", "--build", "sh", "build.sh", "--test", "true"])
+    expect [flat.code == 0, has(flat.text, "1 compile error"), has(textOf "${wsBase ()}/flat/${elementsFileName ()}", "past its deadline of 1 ms")] [true, true, true]
     cleanBase ()
 
 // The path from the engine's folder to `absolute`, climbing to the root first.
