@@ -19,3 +19,15 @@ testCommandRunner () =
     expect (commandOutcome(Some(value = Exited(code = 2)), ok)) (BuildFailed(_0 = "the build command exited 2"))
     expect (statusKey (judgeRun(true, 6500, commandOutcome(None, ok)))) "timeout"
     expect (judgeRun(true, 6500, commandOutcome(Some(value = bad), bad))) (Timeout(_0 = Deadline(millis = 6500)))
+
+// A red baseline stops the run before any mutant: a failing suite, a broken build and a test command that cannot
+// start each give their own reason; only a green build and green tests go on [EXEC-PIPELINE] [SCORE-HONEST].
+testBaselineGate () =
+    ok = Exited(code = 0)
+    red = "the tests fail on the unmutated project, so no mutant can be judged: make them pass first [EXEC-PIPELINE]"
+    expect [baselineRefusal(None, ok), baselineRefusal(Some(value = ok), ok)] [None, None]
+    expect (baselineRefusal(None, Exited(code = 3))) (Some(value = red))
+    expect (baselineRefusal(Some(value = ok), Exited(code = 3))) (Some(value = red))
+    expect (baselineRefusal(Some(value = Exited(code = 1)), ok)) (Some(value = "the unmutated project does not build (the build command exited 1), so no mutant can be judged [EXEC-PIPELINE]"))
+    expect (baselineRefusal(None, Died(why = "no such file"))) (Some(value = "the test command could not run on the unmutated project (no such file) [EXEC-PIPELINE]"))
+    expect (baselineRefusal(Some(value = Died(why = "spawn failed")), ok)) (Some(value = "the test command could not run on the unmutated project (spawn failed) [EXEC-PIPELINE]"))

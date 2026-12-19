@@ -55,3 +55,11 @@ judgeRun(timedOut, deadlineMillis, outcome) =
     match timedOut
         true => Timeout(_0 = Deadline(millis = deadlineMillis))
         false => outcomeStatus outcome
+
+// A red baseline stops the run: mutation testing a failing suite means nothing [EXEC-PIPELINE]. None means green.
+baselineRefusal(build, test) =
+    match commandOutcome(build, test)
+        Passed _ => None
+        Failed _ => Some(value = "the tests fail on the unmutated project, so no mutant can be judged: make them pass first [EXEC-PIPELINE]")
+        BuildFailed why => Some(value = "the unmutated project does not build (${why}), so no mutant can be judged [EXEC-PIPELINE]")
+        Crashed why => Some(value = "the test command could not run on the unmutated project (${why}) [EXEC-PIPELINE]")

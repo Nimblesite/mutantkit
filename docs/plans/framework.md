@@ -23,7 +23,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] A test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])
 - [ ] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME]). Judgement done (deadline, capabilities, outcome mapping in `runner_command.ospml`); starting and killing wait for osprey#765 and #770
 - [x] Discover and hash the files in scope; a generator reply read from a file, refused whole when it names a file it was not sent ([EXEC-PIPELINE], [MODEL-SOURCE-FILE], [SAFETY-INPUT]): discover.ospml (0614e80)
-- [ ] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE])
+- [ ] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE]). The stop rule is done (`baselineRefusal`); running the baseline waits for osprey#765 and #770
 - [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (1c2a2ca)
 - [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
 - [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)

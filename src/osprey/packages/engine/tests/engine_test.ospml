@@ -85,3 +85,4 @@ test "mutantkit list prints every mutant and skip, exit 0; bad input or usage ex
 test "mutantkit report rebuilds the elements and terminal reports from the run folder's events" testRunFolderReport
 test "a scratch folder inside the project is refused before anything is written, unless a skipped folder holds it" testScratchInsideProject
 test "the command runner: deadline is baseline x 1.5 + 5 s, exit 0 passes, a failed build is never a kill" testCommandRunner
+test "a red baseline stops the run with its reason; only green build and tests go on" testBaselineGate
