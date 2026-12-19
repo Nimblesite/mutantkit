@@ -12,8 +12,19 @@ ROOT = Path(__file__).resolve().parent.parent
 SLUG = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+"
 DEFINED = re.compile(rf"^#+ .*\[({SLUG})\]\s*$", re.MULTILINE)
 CITED = re.compile(rf"\[({SLUG})\]")
-FOREIGN = {"GROUP-TOPIC", "REPO-NO-ARTIFACTS", "CI-LINT", "CI-PHASES", "TMC-SYNC", "FAILURE-EXPLICIT", "DOCS-SPEC-IDS", "COVERAGE-RATCHET"}
-"""Rules this repository takes from AGENTS.md and from Osprey, not from its own specs."""
+FOREIGN = {
+    "GROUP-TOPIC",
+    "PLAN-MAP",
+    "CI-PUSH-LOCK",
+    "REPO-NO-ARTIFACTS",
+    "CI-LINT",
+    "CI-PHASES",
+    "TMC-SYNC",
+    "FAILURE-EXPLICIT",
+    "DOCS-SPEC-IDS",
+    "COVERAGE-RATCHET",
+}
+"""Workflow rules defined by AGENTS.md, docs/plans/README.md and the skills, not by the product specs."""
 OSPREY = re.compile(r"^(BUILTIN|TESTING|TARGET|RUN|FFI|EXPAND)-")
 NAME = r"[A-Z][A-Za-z]+(?:19|20)\d\d[ab]?"
 KEY = re.compile(rf"\[({NAME})\]")

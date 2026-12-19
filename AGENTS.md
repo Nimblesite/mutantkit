@@ -14,6 +14,8 @@
 
 ## 🏗️ Workspace
 - 🎯 `make _help` first: `make _lint`, `make _ci`
+- 🛠️ **Skills** live in `.agents/skills/<name>/SKILL.md` (`.claude/skills` links to them; `make _lint` fails on a missing link). The loop: `/factory <hours> easy|hard` → `/choose-work-item` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` → `/release-review` → `/verify-release`. Upkeep: `/spec-check`, `/code-dedup`, `/refresh-research`, `/bump-osprey`, `/upgrade-packages`
+- 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
 - 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the tree-sitter generator). Neither exists yet
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
 - 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [DEPEND-OSPREY]. ❌ work around it silently
@@ -41,6 +43,8 @@
 
 ## 🤝 Workflow
 - 🏷️ TMC names = repo + harness + number (`MutantKitClaude1`)
-- 🚢 **One pusher:** only the holder of the TMC lock `captain:mutantkit` pushes; everyone else commits locally and sends it the SHA. ❌ subagents, linked worktrees, git hooks
+- 🚢 **One pusher ([CI-PUSH-LOCK]):** only the holder of the TMC lock `captain:mutantkit` (`factory:<F>` inside a factory loop) pushes; everyone else commits locally and sends it the SHA. ❌ subagents, linked worktrees, git hooks
+- 🔄 **[TMC-SYNC] Everyone in lockstep on Too Many Cooks:** read TMC every turn and at least every 5 minutes (a loop, also while waiting on CI). Your `plan` says `<skill> <step>: <what> @ <SHA>`; on finishing a step send the captain `STEP <skill>/<step> <name> PASS|FAIL|DONE @ <SHA>`. The captain's plan is the process state (`goal` = `<skill> PR #<n> @ <SHA>`, `current_task` = `<step> | open: <jobs> | next: <step>`); joining mid-way → claim an `open:` job with `STEP <skill>/<step> <name> CLAIM <job>` and start; no captain → take the lock. Only the captain moves the group on with `GO <skill>/<step> @ <SHA>`; silent 15 minutes → one ping, then the work is reassigned
+- 📱 **Only the user can act → iMessage them, then keep working.** A passkey, a registry approval, a genuine decision: one message with the exact link and step. Another repository's agent is not the user: ask it on TMC
 - 🤖 Legwork and read-only research → pi: ALWAYS `zai/glm-5.4`. You launched it, you own its output
 - 🙅 Never commit as co-author

@@ -11,7 +11,14 @@ echo "==> No build output in git [REPO-NO-ARTIFACTS]"
 bad=$(git ls-files -ci --exclude-standard; tracked '*.wasm' '*.o' '*.a' '*.so' '*.dylib' '*.dll' '*.exe' '*.ll' '*.zip' '*.gz')
 [ -z "$bad" ] || { echo "$bad"; exit 1; }
 
-echo "==> One copy of each rule: .claude links to .agents"
+echo "==> One copy of each skill and rule: .claude links to .agents"
+for skill in .agents/skills/*/; do
+  name=$(basename "$skill")
+  [ -f ".claude/skills/$name/SKILL.md" ] && [ -L ".claude/skills/$name" ] || { echo ".claude/skills/$name must link to ../../.agents/skills/$name"; exit 1; }
+done
+for link in .claude/skills/*; do
+  [ -d ".agents/skills/$(basename "$link")" ] || { echo "$link has no skill in .agents/skills"; exit 1; }
+done
 [ -L .claude/rules ] || { echo ".claude/rules must link to ../.agents/rules"; exit 1; }
 
 echo "==> Links and spec IDs"
