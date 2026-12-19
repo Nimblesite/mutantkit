@@ -34,7 +34,7 @@
 
 <h2>Status</h2>
 
-<p><b>Specification only. There is no code yet.</b> This repository holds the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>. The first release is blocked on one Osprey runtime feature, killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>).</p>
+<p><b>Specification only. There is no code yet.</b> This repository holds the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>. The first release is blocked on two Osprey runtime features: killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>), and a child process dying with a killed parent (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>).</p>
 
 <h2>Where it is going</h2>
 
