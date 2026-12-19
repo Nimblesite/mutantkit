@@ -178,6 +178,35 @@ fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
         assert_eq!(read_status(&out_json), CommandEnd::Died(format!("interrupted by signal {sig}")));
     }
 
+    // SIGTERM / SIGINT to the helper's process group when the child traps the signal and exits non-zero
+    // must record Died("interrupted by signal ...") rather than Exited(code) (false kill, [SCORE-HONEST]).
+    for (name, flag, trap_sig, exit_code, sig) in [
+        ("pg-trap-term", "-TERM", "TERM", 143, 15),
+        ("pg-trap-int", "-INT", "INT", 130, 2),
+    ] {
+        let out_json = dir.join(format!("{name}.json"));
+        let gc_path = dir.join(format!("{name}.pid"));
+        let script = format!(
+            "trap 'exit {exit_code}' {trap_sig}; sleep 30 & echo $! > '{}' ; wait",
+            gc_path.display()
+        );
+        let Ok(mut child) = Command::new(env!("CARGO_BIN_EXE_mutantkit-exec"))
+            .args(["--deadline-ms", "5000", "--status", &out_json.to_string_lossy(), "--", "sh", "-c", &script])
+            .spawn()
+        else {
+            assert_eq!(0, 1, "failed to spawn mutantkit-exec for {name}");
+            return;
+        };
+        let gc = wait_for_pid_file(&gc_path);
+        assert!(gc > 0, "{name} grandchild pid was not recorded");
+        // Wait briefly so the shell enters `wait` after writing the pid file.
+        thread::sleep(Duration::from_millis(60));
+        let _ = Command::new("kill").args([flag, &format!("-{}", child.id())]).status();
+        assert_eq!(child.wait().ok().and_then(|s| s.code()), Some(0), "{name} helper should exit cleanly");
+        assert!(wait_until_dead(gc, Duration::from_secs(2)), "{name} grandchild {gc} survived");
+        assert_eq!(read_status(&out_json), CommandEnd::Died(format!("interrupted by signal {sig}")));
+    }
+
     // Killing the helper's process group (as Osprey v0.47.0's #770 watchdog does on engine SIGKILL) must also kill
     // the child and its grandchildren rather than stranding them in a separate process group.
     let Some((mut pg_helper, pg_gc, _)) = spawn_sleeper_helper(&dir, "pgkill") else {

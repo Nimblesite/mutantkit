@@ -148,14 +148,15 @@ fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String 
     let mut tracked = HashSet::from([child.id()]);
     loop {
         collect_descendants(child.id(), &mut tracked);
-        if let Ok(Some(status)) = child.try_wait() {
-            kill_tree(child.id(), &mut tracked);
-            return status_json(status);
-        }
+        let exited = child.try_wait().ok().flatten();
         let sig = SIGNALED.load(Ordering::SeqCst);
         if sig != 0 {
             kill_and_reap(child, &mut tracked);
             return died_json(&format!("interrupted by signal {sig}"));
+        }
+        if let Some(status) = exited {
+            kill_tree(child.id(), &mut tracked);
+            return status_json(status);
         }
         if parent_id() != initial_ppid {
             kill_and_reap(child, &mut tracked);
