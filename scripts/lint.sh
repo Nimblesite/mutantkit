@@ -41,8 +41,9 @@ passes note.ospml 'let x = 1 // the dart pack'
 passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
 passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
 
-echo "==> The model is valid typeDiagram and frames as tdbin [MODEL-SOURCE]"
+echo "==> The model is valid typeDiagram, frames as tdbin, and its generated code is current [MODEL-SOURCE]"
 npx --yes typediagram@0.14.0 verify docs/models/mutation.td
+scripts/models.sh --check
 
 echo "==> Shell, Python, workflows"
 tool shellcheck-py==0.12.0.1 shellcheck scripts/*.sh
