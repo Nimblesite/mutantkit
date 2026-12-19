@@ -121,3 +121,11 @@ Toolchain review leads (`v0.3.0` release review):
 - ~~T3. `mutantkit-exec` Unix `tracked` PID set never removes exited PIDs during a run~~ — deleted: retaining exited intermediate PIDs in `tracked` is intentional so `setsid()` grandchildren still match `tracked.contains(&pgid)` after their session leader exits, and PID wraparound does not reproduce within a single mutant deadline.
 - ~~T4. `mutantkit-ospreyast` does not run `osprey --check` per mutant (e.g. `"hi" + a` -> `"hi" - a`)~~ — deleted: type-dependent non-compiling mutants are intentionally caught by the required `--build` stage as `CompileError` ([RUNNER-OUTCOME]) rather than duplicating full compilation inside the interim generator; type-aware filtering belongs in the Osprey-repo generator ([GENERATOR-OSPREY]).
 
+Engine review leads (`v0.3.0` release review):
+
+- [x] L1. Concurrent `events.jsonl` truncation race against `discoveredFilesOf` ([EXEC-WORKSPACE]) — fixed by carrying discovered `TrackedFile` metadata in memory in `RunContext` and deleting `discoveredFilesOf` (24fa411)
+- [x] L4. `seedSlots` incremented `inFlight` even on empty job lists ([EXEC-WORKERS]) — fixed by unifying seeding and refill through `dispatchNext` with `Channel (atLeastOne used)` (24fa411)
+- [ ] L5. `writeWithFreshMtime` advances file mtimes monotonically (+2 s per mutant) until [osprey#782](https://github.com/Nimblesite/osprey/issues/782) provides sub-second `setFileMtime`; long runs on one file can push mtimes minutes ahead of wall clock ([EXEC-WORKSPACE], [DEPEND-OSPREY])
+- ~~L2. Lean `percent` models `Nat` division instead of `toFloat` / `floor(v * 10.0) / 10.0`~~ — deleted: exhaustive check over `1 <= den <= 2000` found zero display discrepancies, and `percentText` truncates downward so reported scores never exceed the true ratio ([SCORE-DEFINITION]).
+- ~~L3. `mutantkit report` does not deduplicate `MutantFinished` events~~ — deleted: engine runs flush each mutant index once and refuse existing run folders, so valid event streams cannot contain duplicate `MutantFinished` records ([REPORT-EVENTS]).
+
