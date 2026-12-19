@@ -208,7 +208,7 @@ fn collect_enclosing(query: &Query, tree: &Tree, source: &str) -> Vec<(usize, us
     let mut ranges = Vec::new();
     let mut matches = cursor.matches(query, tree.root_node(), source.as_bytes());
     while let Some(m) = matches.next() {
-        for cap in m.captures {
+        for cap in m.captures() {
             ranges.push((cap.node.start_byte(), cap.node.end_byte()));
         }
     }
@@ -222,7 +222,7 @@ fn collect_rule_ranges(rules: &[CompiledRule], tree: &Tree, source: &str) -> Vec
         let mut matches = cursor.matches(&rule.query, tree.root_node(), source.as_bytes());
         while let Some(m) = matches.next() {
             if let Some(outer) = m
-                .captures
+                .captures()
                 .iter()
                 .max_by_key(|c| c.node.end_byte().saturating_sub(c.node.start_byte()))
             {
@@ -297,7 +297,7 @@ fn collect_operator_candidates(
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(&op.query, tree.root_node(), source.as_bytes());
     while let Some(m) = matches.next() {
-        let Some(target) = m.captures.iter().find(|c| c.index == op.capture_index) else {
+        let Some(target) = m.captures().iter().find(|c| c.index == op.capture_index) else {
             continue;
         };
         let start = target.node.start_byte();
@@ -306,7 +306,7 @@ fn collect_operator_candidates(
             continue;
         };
         let mut cap_map = BTreeMap::new();
-        for cap in m.captures {
+        for cap in m.captures() {
             if let Some(name) = capture_names.get(cap.index as usize)
                 && let Some(text) = source.get(cap.node.start_byte()..cap.node.end_byte())
             {
