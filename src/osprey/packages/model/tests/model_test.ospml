@@ -78,7 +78,7 @@ checkAllWrapperCodecs () =
     mj = MutantJob(workspace = ws, mutantId = "0123456789abcdef", testIds = [], deadlineMillis = 50)
     rb = RedBaseline(failedTestIds = ["t1"], output = "fail")
     rs = RunStart(root = "/tmp/w", generators = [gi], runner = ri)
-    li = Listing(total = 1, toRun = 1)
+    li = Listing(total = 1, toRun = 1, files = [sf])
     re = RunEnd(score = sc, wallMillis = 10)
     checkCycle(encodeSpan, decodeSpan, sp)
     checkCycle(encodeSourceFile, decodeSourceFile, sf)
@@ -168,11 +168,11 @@ testProtocolVersionAndRefusals () =
     expectCases(decodeGeneratorReplyChecked, [genDescJson 99], "version")
     expectCases(decodeGeneratorReplyChecked, ["{\"GeneratorRefused\":\"bad hash\"}"], "refused")
     expectCases(decodeGeneratorReplyChecked, ["{broken", "{\"Unknown\":1}", "{\"Generated\":{},\"Woven\":{}}"], "malformed")
-    expectCases(decodeGeneratorReplyChecked, [genDescJson 1, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
+    expectCases(decodeGeneratorReplyChecked, [genDescJson 2, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
     expectCases(decodeRunnerReplyChecked, [runDescJson 0], "version")
     expectCases(decodeRunnerReplyChecked, ["{\"RunnerRefused\":\"missing root\"}"], "refused")
     expectCases(decodeRunnerReplyChecked, ["42"], "malformed")
-    expectCases(decodeRunnerReplyChecked, [runDescJson 1, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
+    expectCases(decodeRunnerReplyChecked, [runDescJson 2, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
 
 mutantJson confPart =
     "{\"id\":\"a\",\"file\":\"b\",\"span\":{\"startByte\":0,\"endByte\":1,\"startLine\":1,\"startColumn\":1,\"endLine\":1,\"endColumn\":2},\"original\":\"x\",\"replacement\":\"y\",\"operatorId\":\"o\",\"generator\":\"g\",\"description\":\"d\"${confPart}}"

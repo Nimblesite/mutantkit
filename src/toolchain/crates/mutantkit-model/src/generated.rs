@@ -2,7 +2,7 @@
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, dead_code)]
 
 /// The model version every peer states in its `Describe` reply [PROTOCOL-VERSION].
-pub const MODEL_VERSION: i64 = 1;
+pub const MODEL_VERSION: i64 = 2;
 
 /// The `Span` record.
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
@@ -516,6 +516,8 @@ pub struct Listing {
     /// The `toRun` field.
     #[serde(rename = "toRun")]
     pub to_run: i64,
+    /// The `files` field.
+    pub files: Vec<SourceFile>,
 }
 
 /// The `RunEnd` record.
@@ -1549,7 +1551,7 @@ impl Default for Event {
 impl tdbin::Struct for Event {
     const DATA_WORDS: u16 = 1;
     const PTR_WORDS: u16 = 1;
-    const LAYOUT_HASH: u64 = 0x4199_e46c_4831_f5e7;
+    const LAYOUT_HASH: u64 = 0xed4b_058e_ece0_aac6;
 
     fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
         match self {
@@ -1613,19 +1615,21 @@ impl tdbin::Struct for RunStart {
 
 impl tdbin::Struct for Listing {
     const DATA_WORDS: u16 = 2;
-    const PTR_WORDS: u16 = 0;
-    const LAYOUT_HASH: u64 = 0x71f0_bb61_837c_895a;
+    const PTR_WORDS: u16 = 1;
+    const LAYOUT_HASH: u64 = 0xa288_a86e_b94d_6f96;
 
     fn write_struct(&self, w: &mut tdbin::Writer, at: usize) -> Result<(), tdbin::EncodeError> {
         w.scalar(at, 0, tdbin::scalar::i64_bits(self.total))?;
         w.scalar(at, 1, tdbin::scalar::i64_bits(self.to_run))?;
+        w.child_list(at, Self::DATA_WORDS, 0, Some(&self.files))?;
         Ok(())
     }
 
     fn read_struct(r: &tdbin::Reader<'_>, at: usize) -> Result<Self, tdbin::DecodeError> {
         let f0 = tdbin::scalar::i64_from(r.scalar(at, 0)?);
         let f1 = tdbin::scalar::i64_from(r.scalar(at, 1)?);
-        Ok(Self { total: f0, to_run: f1 })
+        let f2 = r.child_list::<SourceFile>(at, Self::DATA_WORDS, 0)?.unwrap_or_default();
+        Ok(Self { total: f0, to_run: f1, files: f2 })
     }
 }
 

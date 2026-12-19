@@ -6,7 +6,7 @@
 # tdbin frames a variant that is bare or carries one value, so a variant with a payload is written `Name { _0: T }`
 # and the comment above it says what the value is. `typediagram verify` checks it in `make _lint`.
 #
-# Model version: 1
+# Model version: 2
 # [PROTOCOL-VERSION] The one integer version, generated into every language. Bump it with any change below.
 typeDiagram
 
@@ -348,9 +348,11 @@ type RunStart {
     runner: RunnerInfo
 }
 
+# The mutants generated and the files they are in, so a report can show each file's source. [REPORT-ELEMENTS]
 type Listing {
     total: Int
     toRun: Int
+    files: List<SourceFile>
 }
 
 type RunEnd {

@@ -428,7 +428,8 @@ listingFromJson j =
     use _ <- andThen (jsonExpectObject j)
     use f_total <- andThen (jsonReqField(j, "total", jsonInt))
     use f_toRun <- andThen (jsonReqField(j, "toRun", jsonInt))
-    Success(value = Listing(total = f_total, toRun = f_toRun))
+    use f_files <- andThen (jsonReqField(j, "files", (\v => jsonReadList(v, sourceFileFromJson))))
+    Success(value = Listing(total = f_total, toRun = f_toRun, files = f_files))
 
 decodeListing text = jsonDecodeAnd(text, listingFromJson)
 

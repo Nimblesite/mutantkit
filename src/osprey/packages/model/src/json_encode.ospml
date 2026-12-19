@@ -349,7 +349,8 @@ encodeRunStart v = jsonEncode (runStartToJson v)
 listingToJson v =
     JsonObject [
         JsonMember "total" (JsonInt v.total),
-        JsonMember "toRun" (JsonInt v.toRun)
+        JsonMember "toRun" (JsonInt v.toRun),
+        JsonMember "files" (jsonEncodeList(v.files, \v => sourceFileToJson v))
     ]
 
 encodeListing v = jsonEncode (listingToJson v)

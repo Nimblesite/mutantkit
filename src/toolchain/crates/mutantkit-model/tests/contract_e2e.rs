@@ -184,11 +184,11 @@ fn protocol_version_mismatch_and_refusals_return_named_errors() {
         validate_runner_reply,
         &RunnerReply::RunnerDescribed(RunnerInfo {
             name: "stale-runner".to_owned(),
-            model_version: 2,
+            model_version: MODEL_VERSION - 1,
             ..RunnerInfo::default()
         }),
         &RunnerReply::RunnerRefused("bad workspace".to_owned()),
-        2,
+        MODEL_VERSION - 1,
         "runner",
         "bad workspace",
     );
