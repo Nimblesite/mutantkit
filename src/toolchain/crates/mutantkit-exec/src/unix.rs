@@ -1,7 +1,7 @@
 //! Unix process-tree execution with hard SIGKILL deadline, descendant tracking and parent-death polling.
 
 use std::collections::HashSet;
-use std::os::unix::process::{CommandExt, ExitStatusExt, parent_id};
+use std::os::unix::process::{ExitStatusExt, parent_id};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;
@@ -104,17 +104,12 @@ fn snapshot_processes() -> Vec<(u32, u32, u32)> {
 
 fn collect_descendants(leader: u32, tracked: &mut HashSet<u32>) {
     let procs = snapshot_processes();
-    #[cfg(target_os = "linux")]
     let self_pid = std::process::id();
     let mut changed = true;
     while changed {
         changed = false;
         for &(pid, ppid, pgid) in &procs {
-            #[cfg(target_os = "linux")]
-            let adopted = ppid == self_pid;
-            #[cfg(not(target_os = "linux"))]
-            let adopted = false;
-            if adopted || tracked.contains(&ppid) || pgid == leader || tracked.contains(&pgid) {
+            if ppid == self_pid || pgid == self_pid || tracked.contains(&ppid) || pgid == leader || tracked.contains(&pgid) {
                 changed |= tracked.insert(pid);
             }
         }
@@ -122,22 +117,14 @@ fn collect_descendants(leader: u32, tracked: &mut HashSet<u32>) {
 }
 
 #[allow(unsafe_code)]
-fn kill_group(leader: u32) {
-    let pgid = leader.cast_signed();
-    // SAFETY: `leader` is a process-group leader created via `CommandExt::process_group(0)`.
-    unsafe {
-        let _ = libc::kill(-pgid, libc::SIGKILL);
-    }
-}
-
-#[allow(unsafe_code)]
 fn kill_tree(leader: u32, tracked: &mut HashSet<u32>) {
-    collect_descendants(leader, tracked);
-    kill_group(leader);
-    for &pid in tracked.iter() {
-        // SAFETY: every tracked pid is a discovered descendant of `child` (> 1, != self).
-        unsafe {
-            let _ = libc::kill(pid.cast_signed(), libc::SIGKILL);
+    for _ in 0..2 {
+        collect_descendants(leader, tracked);
+        for &pid in tracked.iter() {
+            // SAFETY: every tracked pid is `leader` or a discovered descendant (> 1, != self).
+            unsafe {
+                let _ = libc::kill(pid.cast_signed(), libc::SIGKILL);
+            }
         }
     }
 }
@@ -182,12 +169,21 @@ fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String 
     }
 }
 
+#[allow(unsafe_code)]
+fn join_own_process_group() {
+    // SAFETY: setpgid(0, 0) puts this helper into its own process group (no-op if already leader, e.g. under Osprey).
+    unsafe {
+        let _ = libc::setpgid(0, 0);
+    }
+}
+
 pub(crate) fn execute(mut cmd: Command, program: &str, deadline_ms: u64) -> String {
     install_signal_handlers();
+    join_own_process_group();
     #[cfg(target_os = "linux")]
     enable_subreaper();
     let initial_ppid = parent_id();
-    let mut child = match cmd.process_group(0).spawn() {
+    let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => return died_json(&format!("spawn '{program}': {err}")),
     };

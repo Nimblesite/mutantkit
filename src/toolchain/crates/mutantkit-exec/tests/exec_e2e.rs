@@ -121,6 +121,20 @@ fn assert_tree_cleaned(dir: &Path, name: &str, deadline: &str, tail: &str, expec
 }
 
 #[cfg(unix)]
+fn spawn_sleeper_helper(dir: &Path, name: &str) -> Option<(std::process::Child, u32, PathBuf)> {
+    let out_json = dir.join(format!("{name}.json"));
+    let gc_path = dir.join(format!("{name}.pid"));
+    let script = format!("sleep 30 & echo $! > '{}' ; sleep 30", gc_path.display());
+    let child = Command::new(env!("CARGO_BIN_EXE_mutantkit-exec"))
+        .args(["--deadline-ms", "0", "--status", &out_json.to_string_lossy(), "--", "sh", "-c", &script])
+        .spawn()
+        .ok()?;
+    let gc = wait_for_pid_file(&gc_path);
+    assert!(gc > 0, "{name} grandchild pid was not recorded");
+    Some((child, gc, out_json))
+}
+
+#[cfg(unix)]
 #[test]
 fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
     let dir = temp_dir("trees");
@@ -154,23 +168,25 @@ fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
 
     // SIGTERM and SIGINT directly to mutantkit-exec must also kill the child process group.
     for (name, flag, sig) in [("sigterm", "-TERM", 15), ("sigint", "-INT", 2)] {
-        let out_json = dir.join(format!("{name}.json"));
-        let gc_path = dir.join(format!("{name}.pid"));
-        let script = format!("sleep 30 & echo $! > '{}' ; sleep 30", gc_path.display());
-        let Ok(mut child) = Command::new(helper)
-            .args(["--deadline-ms", "0", "--status", &out_json.to_string_lossy(), "--", "sh", "-c", &script])
-            .spawn()
-        else {
+        let Some((mut child, gc, out_json)) = spawn_sleeper_helper(&dir, name) else {
             assert_eq!(0, 1, "failed to spawn mutantkit-exec for {name}");
             return;
         };
-        let gc = wait_for_pid_file(&gc_path);
-        assert!(gc > 0, "{name} grandchild pid was not recorded");
         let _ = Command::new("kill").args([flag, &child.id().to_string()]).status();
         assert_eq!(child.wait().ok().and_then(|s| s.code()), Some(0), "{name} helper should exit cleanly after cleanup");
         assert!(wait_until_dead(gc, Duration::from_secs(2)), "{name} grandchild {gc} survived");
         assert_eq!(read_status(&out_json), CommandEnd::Died(format!("interrupted by signal {sig}")));
     }
+
+    // Killing the helper's process group (as Osprey v0.47.0's #770 watchdog does on engine SIGKILL) must also kill
+    // the child and its grandchildren rather than stranding them in a separate process group.
+    let Some((mut pg_helper, pg_gc, _)) = spawn_sleeper_helper(&dir, "pgkill") else {
+        assert_eq!(0, 1, "failed to spawn mutantkit-exec for pgkill");
+        return;
+    };
+    let _ = Command::new("kill").args(["-9", &format!("-{}", pg_helper.id())]).status();
+    let _ = pg_helper.wait();
+    assert!(wait_until_dead(pg_gc, Duration::from_secs(2)), "grandchild {pg_gc} survived helper process-group SIGKILL");
 
     // Symlink at --status must be refused (O_NOFOLLOW) so a child cannot redirect status writes.
     let victim = dir.join("victim.txt");
