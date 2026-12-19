@@ -1,0 +1,16 @@
+[project]
+name = "engine"
+source_roots = ["src", "../model/src"]
+default_namespace = "mutantkit_engine"
+
+[package]
+name = "@mutantkit/engine"
+license = "MIT"
+summary = "The MutantKit engine: applies mutants in a workspace copy, judges outcomes and scores them"
+keywords = ["testing", "mutation-testing", "engine"]
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

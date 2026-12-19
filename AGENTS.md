@@ -4,7 +4,7 @@
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** the model is in code (Phase 1); the engine is not. ❌ engine code before [the plan](docs/plans/framework.md) says its phase has started.
+**Stage:** the model is in code (Phase 1); the engine's core is being built (Phase 2). ❌ code that starts a process before osprey#765 and #770 ship; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])

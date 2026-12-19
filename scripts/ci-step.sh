@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rust_dir=src/toolchain
-osprey_packages=(src/osprey/packages/model)
+osprey_packages=(src/osprey/packages/model src/osprey/packages/engine)
 coverage_dir=target/coverage
 
 py() {
@@ -28,13 +28,13 @@ case "${1:-}" in
   test-osprey)
     mkdir -p "$coverage_dir"
     osprey=$(scripts/osprey-compiler.sh)
-    "$osprey" test src/osprey/packages/model/tests --coverage-json "$coverage_dir/osprey.json"
+    for p in "${osprey_packages[@]}"; do "$osprey" test "$p/tests" --coverage-json "$coverage_dir/osprey-$(basename "$p").json"; done
     ;;
   test-roundtrip)
     scripts/test-model-roundtrip.sh
     ;;
   coverage)
-    py scripts/coverage-gate.py coverage-floors.json "$coverage_dir/rust.lcov" "$coverage_dir/osprey.json"
+    py scripts/coverage-gate.py coverage-floors.json "$coverage_dir/rust.lcov" "$coverage_dir"/osprey-*.json
     ;;
   *)
     echo "usage: scripts/ci-step.sh build|test-rust|test-osprey|test-roundtrip|coverage" >&2

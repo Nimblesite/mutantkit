@@ -4,7 +4,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
-- [ ] **Blocker:** `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)). No engine code before this: a deadline that cannot kill is not a deadline ([RUNNER-TIMEOUT])
+- [ ] **Blocker:** `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)). No engine code that starts a process before this: a deadline that cannot kill is not a deadline ([RUNNER-TIMEOUT])
 - [ ] **Blocker:** a child process dies with its killed parent in a released Osprey ([osprey#770](https://github.com/Nimblesite/osprey/issues/770), [SAFETY-CLEANUP])
 
 ## Phase 1: the model in code [MODEL-SOURCE]
@@ -14,14 +14,15 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase 2: a walking skeleton, slow and correct
 
-The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file.
+The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Started: the parts that start no process are built now; the runner and everything that runs it wait for Phase 0.
 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [ ] A configuration, plugin reply or source path that leaves the project root or scratch folder is refused, by an end-to-end test per input ([SAFETY-INPUT])
 - [ ] Workspace copy, splice, restore ([EXEC-WORKSPACE]); a test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])
 - [ ] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME])
 - [ ] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE])
-- [ ] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST])
+- [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (SHA_SCORE)
+- [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (SHA_SCORE)
 - [ ] `mutantkit run`, `list`, exit codes ([CLI-COMMANDS], [CLI-EXIT]); `mutantkit.toml` ([CONFIG-FILE])
 - [ ] `elements-json` and `terminal` reporters ([REPORT-ELEMENTS]); the JSON validates against the published schema
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE])

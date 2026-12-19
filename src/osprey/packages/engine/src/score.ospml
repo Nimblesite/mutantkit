@@ -1,0 +1,54 @@
+// Judge and score [RUNNER-OUTCOME] [SCORE-DEFINITION] [SCORE-INVALID] [SCORE-HONEST]. Only the engine computes them.
+
+// A runner's outcome becomes one status. A build failure is never a kill, a crash never a verdict on the tests.
+outcomeStatus outcome =
+    match outcome
+        Passed ids => Survived(_0 = ids)
+        Failed ids => Killed(_0 = ids)
+        BuildFailed why => CompileError(_0 = why)
+        Crashed why => RuntimeError(_0 = why)
+
+statusKey status =
+    match status
+        Killed _ => "killed"
+        Survived _ => "survived"
+        NoCoverage => "noCoverage"
+        Timeout _ => "timeout"
+        CompileError _ => "compileError"
+        RuntimeError _ => "runtimeError"
+        Ignored _ => "ignored"
+
+countOne(key, n, r) =
+    match statusKey r.status == key
+        true => wrapAdd n 1
+        false => n
+
+countKey(results, key) =
+    foldList results 0 (\(n, r) => countOne(key, n, r))
+
+// A percentage, absent when the denominator is zero [SCORE-DEFINITION].
+percent(num, den) =
+    match den == 0
+        true => None
+        false =>
+            match try (toFloat num * 100.0 / toFloat den)
+                Success v => Some(value = v)
+                Error _ => None
+
+scoreOf results =
+    killed = countKey(results, "killed")
+    timeout = countKey(results, "timeout")
+    survived = countKey(results, "survived")
+    noCoverage = countKey(results, "noCoverage")
+    detected = wrapAdd killed timeout
+    covered = wrapAdd detected survived
+    mutationScore = percent(detected, wrapAdd covered noCoverage)
+    coveredScore = percent(detected, covered)
+    Score(killed = killed, timeout = timeout, survived = survived, noCoverage = noCoverage, compileErrors = countKey(results, "compileError"), runtimeErrors = countKey(results, "runtimeError"), ignored = countKey(results, "ignored"), mutationScore = mutationScore, coveredScore = coveredScore)
+
+totalOf s =
+    wrapAdd (wrapAdd (wrapAdd s.killed s.timeout) (wrapAdd s.survived s.noCoverage)) (wrapAdd (wrapAdd s.compileErrors s.runtimeErrors) s.ignored)
+
+// More than 1% of mutants in RuntimeError fails the run whatever the score [SCORE-HONEST].
+scoreIsHonest s =
+    wrapMul s.runtimeErrors 100 <= totalOf s

@@ -1,0 +1,24 @@
+// Apply one mutant to the bytes of its file [MODEL-SPAN] [MODEL-MUTANT] [EXEC-WORKSPACE].
+// The engine checks `original` against the bytes at the span first; a mismatch is a RuntimeError for that
+// mutant, never a silent skip, so a stale or hostile generator reply cannot write the wrong edit [SAFETY-INPUT].
+
+spanFits(source, span) =
+    span.startByte >= 0 && span.startByte <= span.endByte && span.endByte <= byteLength source
+
+spliceChecked(source, mutant) =
+    s = mutant.span
+    use found <- andThen (substring(source, s.startByte, s.endByte))
+    match found == mutant.original
+        false => Error(message = "mutant ${mutant.id}: bytes ${s.startByte}..${s.endByte} of ${mutant.file} are not its original")
+        true =>
+            use before <- andThen (substring(source, 0, s.startByte))
+            use after <- andThen (substring(source, s.endByte, byteLength source))
+            Success(value = "${before}${mutant.replacement}${after}")
+
+applyMutant(source, mutant) =
+    match spanFits(source, mutant.span)
+        false => Error(message = "mutant ${mutant.id}: span ${mutant.span.startByte}..${mutant.span.endByte} is outside ${mutant.file} (${byteLength source} bytes)")
+        true => spliceChecked(source, mutant)
+
+// The status a mutant gets when it cannot be applied [MODEL-MUTANT].
+unappliedStatus why = RuntimeError(_0 = why)

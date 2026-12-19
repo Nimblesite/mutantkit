@@ -57,6 +57,10 @@ gate() { printf '{"rust": %s, "osprey": %s}' "$1" "$2" > "$cases/floors.json"; p
 gate 50 50 || { echo "coverage gate failed at its floors (rust 50%, osprey 50%)"; exit 1; }
 ! gate 50.01 50 || { echo "coverage gate passed rust 50% under a 50.01% floor"; exit 1; }
 ! gate 50 75 || { echo "coverage gate passed osprey 50% under a 75% floor"; exit 1; }
+printf '{"files":{"a.osp":{"lines":{"1":0,"2":1,"3":0,"4":5}},"b.osp":{"lines":{"1":0}}}}' > "$cases/osprey-2.json"
+gate2() { printf '{"rust": 50, "osprey": %s}' "$1" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" "$cases/osprey-2.json" > /dev/null; }
+gate2 80 || { echo "coverage gate did not merge two Osprey reports to 80%"; exit 1; }
+! gate2 80.01 || { echo "coverage gate passed merged Osprey 80% under an 80.01% floor"; exit 1; }
 
 echo "==> Editor colours come from the design system (docs/design/mutantkit.css)"
 stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)

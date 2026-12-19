@@ -1,0 +1,87 @@
+// End-to-end engine core tests: splice, outcome mapping, score and honesty
+// [MODEL-MUTANT] [RUNNER-OUTCOME] [SCORE-DEFINITION] [SCORE-INVALID] [SCORE-HONEST].
+
+spanAt(a, b) = Span(startByte = a, endByte = b, startLine = 1, startColumn = a, endLine = 1, endColumn = b)
+
+mutantAt(a, b, orig, repl) =
+    Mutant(id = "m${a}", file = "f.src", span = spanAt(a, b), original = orig, replacement = repl, operatorId = "core/arithmetic.add-sub", generator = "g", description = "d", confidence = None)
+
+applied(source, m) =
+    match applyMutant(source, m)
+        Success v => v
+        Error e => "ERR ${e}"
+
+failed(source, m) =
+    match applyMutant(source, m)
+        Success _ => false
+        Error _ => true
+
+testSplice () =
+    src = "x = a + b\ny = é + c\n"
+    expect (applied(src, mutantAt(6, 7, "+", "-"))) "x = a - b\ny = é + c\n"
+    expect (applied(src, mutantAt(0, 0, "", "pass\n"))) "pass\nx = a + b\ny = é + c\n"
+    expect (applied(src, mutantAt(4, 9, "a + b", "0"))) "x = 0\ny = é + c\n"
+    expect (applied(src, mutantAt(17, 18, "+", "*"))) "x = a + b\ny = é * c\n"
+    expect (applied(src, mutantAt(20, 21, "\n", ""))) "x = a + b\ny = é + c"
+    expect (applied(src, mutantAt(10, 21, "y = é + c\n", ""))) "x = a + b\n"
+    expect (applied("", mutantAt(0, 0, "", "z"))) "z"
+    forEachList [mutantAt(6, 7, "-", "+"), mutantAt(5, 7, "+", "-"), mutantAt(7, 6, "", "-"), mutantAt(-1, 1, "x", "y"), mutantAt(20, 22, "\n", ""), mutantAt(13, 14, "é", "e"), mutantAt(0, 99, "x", "y")] (\m => expect (failed(src, m)) true)
+
+testOutcomeStatus () =
+    expect (statusKey (outcomeStatus (Passed(_0 = TestIds(ids = ["t1"]))))) "survived"
+    expect (statusKey (outcomeStatus (Failed(_0 = TestIds(ids = ["t2"]))))) "killed"
+    expect (statusKey (outcomeStatus (BuildFailed(_0 = "no compile")))) "compileError"
+    expect (statusKey (outcomeStatus (Crashed(_0 = "disk full")))) "runtimeError"
+    expect (statusKey (unappliedStatus "stale")) "runtimeError"
+
+resultOf status = MutantResult(mutant = mutantAt(0, 1, "a", "b"), status = status, durationMillis = 1, cached = false)
+
+repeat(n, x) =
+    match n <= 0
+        true => []
+        false => listConcat [x] (repeat(wrapSub n 1, x))
+
+optText o =
+    match o
+        Some v => "${v}"
+        _ => "absent"
+
+testScore () =
+    k = resultOf (Killed(_0 = TestIds(ids = ["t"])))
+    s = resultOf (Survived(_0 = TestIds(ids = [])))
+    t = resultOf (Timeout(_0 = Deadline(millis = 9)))
+    nc = resultOf NoCoverage
+    ce = resultOf (CompileError(_0 = "x"))
+    re = resultOf (RuntimeError(_0 = "y"))
+    ig = resultOf (Ignored(_0 = OutOfScope))
+    all = [k, k, k, t, s, s, nc, nc, ce, re, ig, ig]
+    sc = scoreOf all
+    expect sc.killed 3
+    expect sc.timeout 1
+    expect sc.survived 2
+    expect sc.noCoverage 2
+    expect sc.compileErrors 1
+    expect sc.runtimeErrors 1
+    expect sc.ignored 2
+    expect (totalOf sc) 12
+    expect (optText sc.mutationScore) "50.0"
+    expect (optText sc.coveredScore) "66.66666666666667"
+    expect (scoreIsHonest sc) false
+    empty = scoreOf []
+    expect (optText empty.mutationScore) "absent"
+    expect (optText empty.coveredScore) "absent"
+    expect (scoreIsHonest empty) true
+    invalidOnly = scoreOf [ce, re, ig]
+    expect (optText invalidOnly.mutationScore) "absent"
+    uncovered = scoreOf [nc, nc]
+    expect (optText uncovered.mutationScore) "0.0"
+    expect (optText uncovered.coveredScore) "absent"
+    detectedOnly = scoreOf [k, t]
+    expect (optText detectedOnly.mutationScore) "100.0"
+    expect (scoreIsHonest (scoreOf (listConcat [re] (repeat(99, k))))) true
+    expect (scoreIsHonest (scoreOf (listConcat [re, re] (repeat(99, k))))) false
+    expect (scoreIsHonest (scoreOf (listConcat [re] (repeat(98, k))))) false
+
+test "a mutant is applied by byte span only when its original is there" testSplice
+test "each runner outcome maps to exactly one status; a build failure is never a kill" testOutcomeStatus
+test "score counts detected over valid mutants and a run with over 1% RuntimeError is dishonest" testScore

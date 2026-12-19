@@ -25,7 +25,7 @@ _build:
 _test_rust:
 	scripts/ci-step.sh test-rust
 
-## _test_osprey: Phase 2. Osprey tests with line coverage into target/coverage/osprey.json.
+## _test_osprey: Phase 2. Each Osprey package's tests with line coverage into target/coverage/osprey-<package>.json.
 _test_osprey:
 	scripts/ci-step.sh test-osprey
 
