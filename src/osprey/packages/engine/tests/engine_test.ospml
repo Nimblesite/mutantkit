@@ -25,5 +25,6 @@ test "run: unwritable events file shuts down all workers promptly with exit 2 an
 test "run: load is never a kill: a mutant slowed past its deadline by the mutants beside it is judged again alone" testRunLoadIsNeverAKill
 test "run: side-by-side baseline sets loaded deadlines and halves workers on failure down to one" testRunLoadedBaselineAndHalving
 test "run: workspace copies keep file times and every mutant write advances mtime past any cache" testWorkspaceFileTimes
+test "run: workspace drift in any discovered source file or mutated file stops the run with no verdict" testWorkspaceDriftDetection
 test "generator: list and run invoke --generator under the helper with GeneratorRequest on stdin" testGeneratorProgram
 test "generator: non-zero exit, timeout, signal death, bad helper or bad reply stops list and run with exit 2" testGeneratorFailures

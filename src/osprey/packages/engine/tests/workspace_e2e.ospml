@@ -24,8 +24,12 @@ strictlyRising(items, prev, count, step) =
                         true => strictlyRising(tail, cur, wrapAdd count 1, step)
                         false => false
 
+swapOp(id, repl) = calcEdit(id, 10, 11, "+", repl)
+
+swapKeep(id, repl) = calcEdit(id, 27, 31, "keep", repl)
+
 sameSizeMutants () =
-    [calcEdit("k1", 10, 11, "+", "-"), calcEdit("s1", 27, 31, "keep", "kep1"), calcEdit("k2", 10, 11, "+", "*"), calcEdit("s2", 27, 31, "keep", "kep2"), calcEdit("k3", 10, 11, "+", "/"), calcEdit("s3", 27, 31, "keep", "kep3"), calcEdit("k4", 10, 11, "+", "%"), calcEdit("s4", 27, 31, "keep", "kep4")]
+    [swapOp("k1", "-"), swapKeep("s1", "kep1"), swapOp("k2", "*"), swapKeep("s2", "kep2"), swapOp("k3", "/"), swapKeep("s3", "kep3"), swapOp("k4", "%"), swapKeep("s4", "kep4")]
 
 expectedSameSizeSig () =
     ["k1:killed", "s1:survived", "k2:killed", "s2:survived", "k3:killed", "s3:survived", "k4:killed", "s4:survived"]
@@ -36,13 +40,16 @@ stampOldNew(oldPath, newPath) =
     touchAt("2024-01-01T00:00:00Z", oldPath)
     touchAt("2024-01-02T00:00:00Z", newPath)
 
+runSingleJob(project, name, mutants, buildArgs, testArgs) =
+    cmd = listConcat ["--jobs", "1", "--build"] (listConcat buildArgs (listConcat ["--test"] testArgs))
+    runWith(project, name, mutants, [], listConcat (fast ()) cmd)
+
 // Verify the time-and-size cache invalidates on every same-length mutant and restore, even when all run in the same
 // second or when the project file starts with a future mtime [EXEC-WORKSPACE].
 checkTimeAndSizeCache(project, base, name, stamp) =
     touchAt(stamp, "${project}/calc.src")
     log = "${base}/${name}-mtimes.log"
-    cmd = ["--jobs", "1", "--build", "sh", "cache_build.sh", log, "--test", "sh", "-c", "grep -q 'a + b' .cache.bin"]
-    out = runWith(project, name, sameSizeMutants (), [], listConcat (fast ()) cmd)
+    out = runSingleJob(project, name, sameSizeMutants (), ["sh", "cache_build.sh", log], ["sh", "-c", "grep -q 'a + b' .cache.bin"])
     expect out.code 0
     expect (eventSignature "${base}/${name}") (expectedSameSizeSig ())
     lines = split(textOf log, "\n") ?: []
@@ -57,15 +64,13 @@ checkStaleArtifactBaseline(project, base) =
     succeeds (makeDir staleProj)
     writeFiles(staleProj, [["calc.src", "total = a - b\nlimit = 10\n# keep\n"], ["calc.bin", calcText ()], ["build.sh", staleBuildScript ()]])
     stampOldNew("${staleProj}/calc.bin", "${staleProj}/calc.src")
-    cmd = ["--jobs", "1", "--build", "sh", "build.sh", "--test", "sh", "-c", "grep -q 'a + b' calc.bin"]
-    red = runWith(staleProj, "stale-red", [calcEdit("m", 10, 11, "-", "+")], [], listConcat (fast ()) cmd)
+    red = runSingleJob(staleProj, "stale-red", [calcEdit("m", 10, 11, "-", "+")], ["sh", "build.sh"], ["sh", "-c", "grep -q 'a + b' calc.bin"])
     failsWith(red, "the tests fail on the unmutated project")
     // On a green project, verify the baseline worker copy kept the exact source and artifact mtimes.
     mtimeLog = "${base}/copy-mtimes.log"
     succeeds (writeFile("${project}/old.bin", "artifact"))
     stampOldNew("${project}/old.bin", "${project}/calc.src")
-    checkCmd = ["--jobs", "1", "--build", "sh", "-c", "if [ ! -f \"$1\" ]; then (stat -c '%Y' -- old.bin calc.src 2>/dev/null || stat -f '%m' -- old.bin calc.src) > \"$1\"; fi", "_", mtimeLog, "--test", "sh", "-c", "grep -q 'a + b' calc.src"]
-    ok = runWith(project, "keep-mtime", [killer ()], [], listConcat (fast ()) checkCmd)
+    ok = runSingleJob(project, "keep-mtime", [killer ()], ["sh", "-c", "if [ ! -f \"$1\" ]; then (stat -c '%Y' -- old.bin calc.src 2>/dev/null || stat -f '%m' -- old.bin calc.src) > \"$1\"; fi", "_", mtimeLog], ["sh", "-c", "grep -q 'a + b' calc.src"])
     expectOneKilled ok
     expect (textOf mtimeLog) "1704067200\n1704153600\n"
 
@@ -76,4 +81,25 @@ testWorkspaceFileTimes () =
     checkTimeAndSizeCache(project, base, "cache-past", "2024-01-02T00:00:00Z")
     checkTimeAndSizeCache(project, base, "cache-future", "2035-06-15T12:00:00Z")
     checkStaleArtifactBaseline(project, base)
+    finishCalcTest project
+
+driftMutants () = [swapKeep("d1", "drft"), calcEdit("d2", 22, 24, "10", "20")]
+
+checkDriftStops(project, base, name, buildCmd, needle) =
+    out = runSingleJob(project, name, driftMutants (), ["sh", "-c", buildCmd], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    failsWith(out, "workspace copy drifted:")
+    expect (has(out.text, needle)) true
+    expectIncomplete("${base}/${name}", "0 of 2")
+
+// A copy that drifted in any discovered source file (at baseline or while a mutant ran) or whose mutated file was
+// overwritten while the mutant ran stops the run with exit 2 and never records a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
+testWorkspaceDriftDetection () =
+    project = shellProject ()
+    base = wsBase ()
+    checkDriftStops(project, base, "drift-base-other", "echo '# gen' >> 'data é.src'", "data é.src")
+    checkDriftStops(project, base, "drift-base-self", "printf 'total = a + b\\nlimit = 99\\n# keep\\n' > calc.src", "calc.src")
+    checkDriftStops(project, base, "drift-run-self", "grep -q drft calc.src && printf 'total = a + b\\nlimit = 10\\n# keep\\n' > calc.src; exit 0", "was modified while the mutant ran")
+    checkDriftStops(project, base, "drift-run-other", "grep -q drft calc.src && echo '# gen' >> 'data é.src'; exit 0", "data é.src")
+    checkDriftStops(project, base, "drift-del-other", "grep -q drft calc.src && rm -f 'data é.src'; exit 0", "is a link or missing")
+    expect (textOf "${project}/data é.src") (dataText ())
     finishCalcTest project

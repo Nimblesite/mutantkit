@@ -42,6 +42,69 @@ theorem tooling_failure_is_never_detected (o : Outcome) (h : o = .buildFailed �
     outcomeStatus o ≠ .killed ∧ outcomeStatus o ≠ .timeout := by
   rcases h with h | h <;> simp [h, outcomeStatus]
 
+/-- How one command ended under `mutantkit-exec` (`runner_command.ospml`, [RUNNER-COMMAND-EXEC]). -/
+inductive CommandEnd where
+  | exited (code : Int)
+  | timedOut (millis : Nat)
+  | killedBySignal (sig : Nat)
+  | otherDied
+  deriving DecidableEq, Repr
+
+/-- `isFaultSignal` in `runner_command.ospml`: synchronous program-fault signals a mutant can cause
+(SIGILL 4, SIGTRAP 5, SIGABRT 6, SIGBUS 7/10, SIGFPE 8, SIGSEGV 11), never external kills [Coles2016]. -/
+def isFaultSignal (sig : Nat) : Bool :=
+  sig == 4 || sig == 5 || sig == 6 || sig == 7 || sig == 8 || sig == 10 || sig == 11
+
+/-- `judgeTest` in `runner_command.ospml`: after a green build, non-zero exit or a fault signal is `killed`,
+a deadline is `timeout`, and external signal kills or spawn/helper errors are `runtimeError`. -/
+def judgeTest : CommandEnd → Status
+  | .exited code => outcomeStatus (if code == 0 then .passed else .failed)
+  | .timedOut _ => .timeout
+  | .killedBySignal sig => outcomeStatus (if isFaultSignal sig then .failed else .crashed)
+  | .otherDied => outcomeStatus .crashed
+
+/-- `afterBuild` in `runner_command.ospml` when the build stops before tests run: no build failure or crash
+is ever a kill or timeout. -/
+def judgeBuildStopped : CommandEnd → Status
+  | .exited _ => outcomeStatus .buildFailed
+  | .timedOut _ => outcomeStatus .buildFailed
+  | .killedBySignal _ => outcomeStatus .crashed
+  | .otherDied => outcomeStatus .crashed
+
+/-- A test process killed by a synchronous fault signal is detected (`killed`) [RUNNER-OUTCOME] [Coles2016]. -/
+theorem fault_signal_test_is_killed (sig : Nat) (h : isFaultSignal sig = true) :
+    judgeTest (.killedBySignal sig) = .killed := by
+  simp [judgeTest, h, outcomeStatus]
+
+/-- A test process killed by an external/infrastructure signal is `runtimeError`, never detected [SCORE-HONEST]. -/
+theorem external_signal_test_is_runtime_error (sig : Nat) (h : isFaultSignal sig = false) :
+    judgeTest (.killedBySignal sig) = .runtimeError ∧
+      judgeTest (.killedBySignal sig) ≠ .killed ∧
+      judgeTest (.killedBySignal sig) ≠ .timeout := by
+  simp [judgeTest, h, outcomeStatus]
+
+/-- Spawn, helper or parent-death failures are always `runtimeError`, never detected [SCORE-HONEST]. -/
+theorem other_death_test_is_runtime_error :
+    judgeTest .otherDied = .runtimeError ∧ judgeTest .otherDied ≠ .killed ∧ judgeTest .otherDied ≠ .timeout := by
+  simp [judgeTest, outcomeStatus]
+
+/-- External termination signals (SIGHUP 1, SIGINT 2, SIGKILL 9, SIGPIPE 13, SIGTERM 15) are never fault signals. -/
+theorem external_signals_are_not_faults :
+    isFaultSignal 1 = false ∧ isFaultSignal 2 = false ∧ isFaultSignal 9 = false ∧
+      isFaultSignal 13 = false ∧ isFaultSignal 15 = false := by
+  decide
+
+/-- Synchronous fault signals (SIGILL 4, SIGTRAP 5, SIGABRT 6, SIGBUS 7/10, SIGFPE 8, SIGSEGV 11) are fault signals. -/
+theorem synchronous_fault_signals_classified :
+    isFaultSignal 4 = true ∧ isFaultSignal 5 = true ∧ isFaultSignal 6 = true ∧
+      isFaultSignal 7 = true ∧ isFaultSignal 8 = true ∧ isFaultSignal 10 = true ∧ isFaultSignal 11 = true := by
+  decide
+
+/-- A build that fails, times out or dies by any signal (even a fault signal) is never a kill or timeout. -/
+theorem build_stopped_is_never_detected (c : CommandEnd) :
+    judgeBuildStopped c ≠ .killed ∧ judgeBuildStopped c ≠ .timeout := by
+  cases c <;> simp [judgeBuildStopped, outcomeStatus]
+
 /-! ## Score [SCORE-DEFINITION] [SCORE-INVALID] -/
 
 /-- `countKey` in `score.ospml`. -/
@@ -283,5 +346,90 @@ theorem mutant_then_restore_strictly_later (base nowMut nowRest : Nat) :
     let afterRest := nextFileSecond afterMut nowRest
     base < afterMut ∧ afterMut < afterRest ∧ base < afterRest := by
   simp only [nextFileSecond]; omega
+
+/-! ## Splice and workspace drift [MODEL-MUTANT] [EXEC-WORKSPACE] [PROOF-ENGINE] -/
+
+/-- `applyMutant` in `splice.ospml` over byte lists: succeeds only when the span fits and holds `orig`. -/
+def spliceBytes {α : Type} [DecidableEq α] (src : List α) (start stop : Nat) (orig repl : List α) :
+    Option (List α) :=
+  if start ≤ stop ∧ stop ≤ src.length ∧ (src.drop start).take (stop - start) = orig then
+    some (src.take start ++ repl ++ src.drop stop)
+  else
+    none
+
+private theorem take_append_drop_span {α : Type} (src : List α) (start stop : Nat)
+    (h1 : start ≤ stop) :
+    src.take start ++ (src.drop start).take (stop - start) ++ src.drop stop = src := by
+  have hdrop : (src.drop start).take (stop - start) ++ (src.drop start).drop (stop - start) = src.drop start :=
+    List.take_append_drop (stop - start) (src.drop start)
+  have hdd : (src.drop start).drop (stop - start) = src.drop stop := by
+    rw [List.drop_drop]
+    congr 1
+    omega
+  rw [hdd] at hdrop
+  rw [List.append_assoc, hdrop, List.take_append_drop]
+
+/-- Applying a mutant replaces the span's bytes with `repl` and leaves every byte outside the span untouched. -/
+theorem splice_preserves_outside_and_replaces_span {α : Type} [DecidableEq α]
+    (src orig repl out : List α) (start stop : Nat)
+    (h : spliceBytes src start stop orig repl = some out) :
+    out.take start = src.take start ∧
+    (out.drop start).take repl.length = repl ∧
+    out.drop (start + repl.length) = src.drop stop := by
+  unfold spliceBytes at h
+  split at h
+  · rename_i hcond
+    rcases hcond with ⟨h1, h2, _⟩
+    cases h
+    have hlen : (src.take start).length = start := List.length_take_of_le (by omega)
+    refine ⟨?_, ?_, ?_⟩
+    · rw [List.append_assoc, List.take_left' hlen]
+    · rw [List.append_assoc, List.drop_left' hlen, List.take_left]
+    · have hlen2 : (src.take start ++ repl).length = start + repl.length := by
+        rw [List.length_append, hlen]
+      rw [List.drop_left' hlen2]
+  · cases h
+
+/-- Reversing the splice with `orig` restores the exact original byte sequence byte for byte [EXEC-WORKSPACE]. -/
+theorem splice_roundtrip_restores_original {α : Type} [DecidableEq α]
+    (src orig repl out : List α) (start stop : Nat)
+    (h : spliceBytes src start stop orig repl = some out) :
+    spliceBytes out start (start + repl.length) repl orig = some src := by
+  have hparts := splice_preserves_outside_and_replaces_span src orig repl out start stop h
+  unfold spliceBytes at h
+  split at h
+  · rename_i hcond
+    rcases hcond with ⟨h1, h2, horig⟩
+    have hout : out = src.take start ++ repl ++ src.drop stop := by cases h; rfl
+    have hlen_take : (src.take start).length = start := List.length_take_of_le (by omega)
+    have hlen_out : start + repl.length ≤ out.length := by
+      rw [hout, List.length_append, List.length_append, hlen_take]
+      omega
+    have hspan : (out.drop start).take (start + repl.length - start) = repl := by
+      have hsub : start + repl.length - start = repl.length := by omega
+      rw [hsub]
+      exact hparts.2.1
+    unfold spliceBytes
+    rw [if_pos ⟨by omega, hlen_out, hspan⟩]
+    congr 1
+    rw [hparts.1, hparts.2.2, ← horig]
+    exact take_append_drop_span src start stop h1
+  · cases h
+
+/-- `workspaceDrift` in `workspace.ospml`: a copy is clean iff every discovered source file keeps its
+discovery hash [EXEC-WORKSPACE] [SCORE-HONEST]. -/
+def copyClean (discovered : List (String × String)) (actual : String → Option String) : Bool :=
+  discovered.all (fun p => actual p.1 == some p.2)
+
+/-- Any discovered source file whose bytes changed or vanished makes the copy dirty (stops the run). -/
+theorem drifted_source_never_clean (discovered : List (String × String)) (actual : String → Option String)
+    (path hash : String) (hmem : (path, hash) ∈ discovered) (hdiff : actual path ≠ some hash) :
+    copyClean discovered actual = false := by
+  unfold copyClean
+  cases h : discovered.all (fun p => actual p.1 == some p.2)
+  · rfl
+  · have hall := List.all_eq_true.mp h (path, hash) hmem
+    have heq : actual path = some hash := beq_iff_eq.mp hall
+    exact absurd heq hdiff
 
 end MutantKit
