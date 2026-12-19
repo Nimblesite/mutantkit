@@ -120,9 +120,7 @@ impl GeneratorEngine {
         if tree.root_node().has_error() {
             return Err(format!("syntax error in '{}'", file.path));
         }
-        let is_comment = |byte: usize| {
-            tree.root_node().descendant_for_byte_range(byte, byte + 1).is_some_and(|n| n.is_extra())
-        };
+        let is_comment = |byte: usize| is_extra_at(&tree, byte);
         let mut directives = parse_suppressions(&source, &pack.comment_prefix, is_comment)?;
         let ranges = FileRanges {
             enclosing: collect_enclosing(&pack.enclosing_query, &tree, &source),
@@ -200,6 +198,17 @@ fn parse_source(grammar: &tree_sitter::Language, source: &str) -> Result<Tree, S
     parser
         .parse(source, None)
         .ok_or_else(|| "tree-sitter failed to parse source".to_owned())
+}
+
+fn is_extra_at(tree: &Tree, byte: usize) -> bool {
+    let mut cur = tree.root_node().descendant_for_byte_range(byte, byte + 1);
+    while let Some(node) = cur {
+        if node.is_extra() {
+            return true;
+        }
+        cur = node.parent();
+    }
+    false
 }
 
 fn parses_cleanly(grammar: &tree_sitter::Language, source: &str) -> bool {

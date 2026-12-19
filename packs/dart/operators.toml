@@ -1,0 +1,317 @@
+# Pure-data tree-sitter operator pack for Dart [GENERATOR-TREESITTER] [OPERATOR-DEFAULT-SET] [MIGRATE-DART-MUTANT].
+
+[pack]
+language = "dart"
+grammar = "dart"
+suffixes = [".dart"]
+comment_prefix = "//"
+enclosing_query = "queries/enclosing.scm"
+
+[[arid]]
+name = "logging-call"
+query = "queries/arid_logging.scm"
+
+[[arid]]
+name = "assert-statement"
+query = "queries/arid_assert.scm"
+
+[[arid]]
+name = "to-string-method"
+query = "queries/arid_tostring.scm"
+
+[[arid]]
+name = "directive-uri"
+query = "queries/arid_directives.scm"
+
+[[equivalent]]
+name = "unreachable-block"
+query = "queries/equiv_unreachable.scm"
+
+# ── Core default operators [OPERATOR-DEFAULT-SET] ─────────────────────────────────────────────
+
+[[operator]]
+id = "core/arithmetic.swap"
+category = "Arithmetic"
+report_name = "ArithmeticOperator"
+summary = "Swap arithmetic operator"
+in_default_set = true
+query = "queries/arithmetic_swap.scm"
+capture = "op"
+[operator.replacements]
+"+" = ["-"]
+"-" = ["+"]
+"*" = ["/"]
+"/" = ["*"]
+"%" = ["*"]
+
+[[operator]]
+id = "core/relational.boundary"
+category = "Relational"
+report_name = "EqualityOperator"
+summary = "Shift relational boundary"
+in_default_set = true
+query = "queries/relational_boundary.scm"
+capture = "op"
+[operator.replacements]
+"<" = ["<="]
+"<=" = ["<"]
+">" = [">="]
+">=" = [">"]
+
+[[operator]]
+id = "core/relational.negate"
+category = "Relational"
+report_name = "EqualityOperator"
+summary = "Negate relational comparison"
+in_default_set = true
+query = "queries/relational_negate.scm"
+capture = "op"
+[operator.replacements]
+"==" = ["!="]
+"!=" = ["=="]
+"<" = [">="]
+">" = ["<="]
+"<=" = [">"]
+">=" = ["<"]
+
+[[operator]]
+id = "core/logical.swap"
+category = "Logical"
+report_name = "LogicalOperator"
+summary = "Swap logical connective"
+in_default_set = true
+query = "queries/logical_swap.scm"
+capture = "op"
+[operator.replacements]
+"&&" = ["||"]
+"||" = ["&&"]
+
+[[operator]]
+id = "core/unary.remove"
+category = "Unary"
+report_name = "UnaryOperator"
+summary = "Remove unary negation"
+in_default_set = true
+query = "queries/unary_remove.scm"
+capture = "whole"
+template = "{inner}"
+
+[[operator]]
+id = "core/literal.boolean"
+category = "Literal"
+report_name = "BooleanLiteral"
+summary = "Flip boolean literal"
+in_default_set = true
+query = "queries/literal_boolean.scm"
+capture = "lit"
+[operator.replacements]
+"true" = ["false"]
+"false" = ["true"]
+
+[[operator]]
+id = "core/conditional.force"
+category = "Conditional"
+report_name = "ConditionalExpression"
+summary = "Force branch condition to true or false"
+in_default_set = true
+query = "queries/conditional_force.scm"
+capture = "cond"
+replace_with = ["true", "false"]
+
+[[operator]]
+id = "core/call.remove"
+category = "CallDeletion"
+report_name = "CallRemoval"
+summary = "Remove unused call statement"
+in_default_set = true
+query = "queries/call_remove.scm"
+capture = "stmt"
+replace_with = [""]
+
+# ── Core non-default operators (ported from dart_mutant) ──────────────────────────────────────
+
+[[operator]]
+id = "core/arithmetic.extended"
+category = "Arithmetic"
+report_name = "ArithmeticOperator"
+summary = "Additional arithmetic operator replacements"
+in_default_set = false
+query = "queries/arithmetic_swap.scm"
+capture = "op"
+[operator.replacements]
+"+" = ["*"]
+"-" = ["*"]
+"*" = ["+"]
+"%" = ["/"]
+
+[[operator]]
+id = "core/relational.flip"
+category = "Relational"
+report_name = "EqualityOperator"
+summary = "Reverse relational direction"
+in_default_set = false
+query = "queries/relational_boundary.scm"
+capture = "op"
+[operator.replacements]
+"<" = [">"]
+">" = ["<"]
+"<=" = [">="]
+">=" = ["<="]
+
+[[operator]]
+id = "core/unary.inc-dec"
+category = "Unary"
+report_name = "UpdateOperator"
+summary = "Swap increment and decrement operators"
+in_default_set = false
+query = "queries/unary_inc_dec.scm"
+capture = "op"
+[operator.replacements]
+"++" = ["--"]
+"--" = ["++"]
+
+[[operator]]
+id = "core/assignment.compound"
+category = "Assignment"
+report_name = "UpdateOperator"
+summary = "Swap compound assignment operator"
+in_default_set = false
+query = "queries/assignment_compound.scm"
+capture = "op"
+[operator.replacements]
+"+=" = ["-=", "*="]
+"-=" = ["+=", "*="]
+"*=" = ["/=", "+="]
+"/=" = ["*=", "-="]
+"%=" = ["*=", "/="]
+
+[[operator]]
+id = "core/conditional.negate"
+category = "Conditional"
+report_name = "ConditionalExpression"
+summary = "Negate branch condition"
+in_default_set = false
+query = "queries/conditional_negate.scm"
+capture = "cond"
+template = "!({cond})"
+
+[[operator]]
+id = "core/literal.string-empty"
+category = "Literal"
+report_name = "StringLiteral"
+summary = "Replace non-empty string literal with empty string"
+in_default_set = false
+query = "queries/literal_string_empty.scm"
+capture = "lit"
+replace_with = ["''"]
+
+[[operator]]
+id = "core/literal.string-nonempty"
+category = "Literal"
+report_name = "StringLiteral"
+summary = "Replace empty string literal with non-empty string"
+in_default_set = false
+query = "queries/literal_string_nonempty.scm"
+capture = "lit"
+[operator.replacements]
+"''" = ["'mutated'"]
+'""' = ['"mutated"']
+
+# ── Dart-specific operators [MIGRATE-DART-MUTANT] ─────────────────────────────────────────────
+
+[[operator]]
+id = "dart/null.coalesce-left"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullCoalescing"
+summary = "Drop null-coalescing fallback (`a ?? b` becomes `a`)"
+in_default_set = true
+query = "queries/null_coalesce.scm"
+capture = "whole"
+template = "{left}"
+
+[[operator]]
+id = "dart/null.aware-access"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullAwareAccess"
+summary = "Replace null-aware member access (`a?.b` becomes `a.b`)"
+in_default_set = true
+query = "queries/null_aware_access.scm"
+capture = "whole"
+template = "{obj}.{prop}"
+
+[[operator]]
+id = "dart/null.aware-subscript"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullAwareSubscript"
+summary = "Replace null-aware index access (`a?[i]` becomes `a[i]`)"
+in_default_set = false
+query = "queries/null_aware_subscript.scm"
+capture = "whole"
+template = "{obj}[{idx}]"
+
+[[operator]]
+id = "dart/null.assertion-remove"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullAssertion"
+summary = "Remove postfix null assertion (`a!` becomes `a`)"
+in_default_set = false
+query = "queries/null_assertion.scm"
+capture = "whole"
+template = "{val}"
+
+[[operator]]
+id = "dart/null.assign-coalesce"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullAwareAssignment"
+summary = "Replace null-aware assignment (`??=` becomes `=`)"
+in_default_set = false
+query = "queries/null_assign_coalesce.scm"
+capture = "op"
+[operator.replacements]
+"??=" = ["="]
+
+[[operator]]
+id = "dart/arithmetic.truncating-div"
+category = "Arithmetic"
+report_name = "ArithmeticOperator"
+summary = "Swap Dart truncating integer division (`~/`)"
+in_default_set = false
+query = "queries/arithmetic_swap.scm"
+capture = "op"
+[operator.replacements]
+"~/" = ["/", "%"]
+"/" = ["~/"]
+
+[[operator]]
+id = "dart/collection.empty-check"
+category = { LanguageSpecific = "collections" }
+report_name = "CollectionEmptyCheck"
+summary = "Swap collection emptiness property (`isEmpty` and `isNotEmpty`)"
+in_default_set = false
+query = "queries/collection_property.scm"
+capture = "prop"
+[operator.replacements]
+"isEmpty" = ["isNotEmpty"]
+"isNotEmpty" = ["isEmpty"]
+
+[[operator]]
+id = "dart/collection.boundary-access"
+category = { LanguageSpecific = "collections" }
+report_name = "CollectionBoundaryAccess"
+summary = "Swap collection end property (`first` and `last`)"
+in_default_set = false
+query = "queries/collection_property.scm"
+capture = "prop"
+[operator.replacements]
+"first" = ["last"]
+"last" = ["first"]
+
+[[operator]]
+id = "dart/async.await-remove"
+category = { LanguageSpecific = "async" }
+report_name = "AsyncAwaitRemoval"
+summary = "Remove `await` from an awaited expression"
+in_default_set = false
+query = "queries/async_await.scm"
+capture = "whole"
+template = "{inner}"

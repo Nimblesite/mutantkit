@@ -114,6 +114,7 @@ pub struct LoadedPack {
 
 fn grammar_by_name(name: &str) -> Result<Language, PackError> {
     match name {
+        "dart" => Ok(tree_sitter_dart::LANGUAGE.into()),
         "python" => Ok(tree_sitter_python::LANGUAGE.into()),
         other => Err(PackError(format!("unknown tree-sitter grammar '{other}'"))),
     }
