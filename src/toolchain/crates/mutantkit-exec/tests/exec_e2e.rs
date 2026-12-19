@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -41,6 +41,7 @@ fn run_exec(args: &[&str]) -> i32 {
 fn pid_alive(pid: u32) -> bool {
     Command::new("kill")
         .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
 }
@@ -100,20 +101,31 @@ fn exit_codes_missing_program_signal_and_no_deadline() {
 }
 
 #[cfg(unix)]
+fn wait_for_status(path: &Path, max: Duration) -> CommandEnd {
+    let deadline = Instant::now() + max;
+    while Instant::now() < deadline && !path.exists() {
+        thread::sleep(Duration::from_millis(20));
+    }
+    read_status(path)
+}
+
+#[cfg(unix)]
+fn assert_tree_cleaned(dir: &Path, name: &str, deadline: &str, tail: &str, expected: &CommandEnd) {
+    let st = dir.join(format!("{name}.json"));
+    let pid_file = dir.join(format!("{name}.pid"));
+    let script = format!("sleep 30 & echo $! > '{}' ; {tail}", pid_file.display());
+    assert_eq!(&run_sh(deadline, &st, &script), expected);
+    let gc = wait_for_pid_file(&pid_file);
+    assert!(gc > 0, "{name} grandchild pid was not recorded");
+    assert!(wait_until_dead(gc, Duration::from_secs(2)), "{name} grandchild {gc} survived");
+}
+
+#[cfg(unix)]
 #[test]
 fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
     let dir = temp_dir("trees");
-    let st1 = dir.join("timeout.json");
-    let pid1_file = dir.join("gc1.pid");
-    let script1 = format!("sleep 30 & echo $! > '{}' ; sleep 30", pid1_file.display());
-    assert_eq!(
-        run_exec(&["--deadline-ms", "200", "--status", &st1.to_string_lossy(), "--", "sh", "-c", &script1]),
-        0
-    );
-    assert_eq!(read_status(&st1), CommandEnd::TimedOut(Deadline { millis: 200 }));
-    let gc1 = wait_for_pid_file(&pid1_file);
-    assert!(gc1 > 0, "grandchild pid was not recorded");
-    assert!(wait_until_dead(gc1, Duration::from_secs(1)), "grandchild {gc1} survived deadline kill");
+    assert_tree_cleaned(&dir, "leaked", "5000", "exit 0", &CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_tree_cleaned(&dir, "timeout", "400", "sleep 30", &CommandEnd::TimedOut(Deadline { millis: 400 }));
 
     // Parent death: spawn a parent shell that runs mutantkit-exec, then SIGKILL the parent shell.
     let st2 = dir.join("pdeath.json");
@@ -137,9 +149,8 @@ fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
     assert!(gc2 > 0, "grandchild 2 pid was not recorded");
     let _ = Command::new("kill").args(["-9", &parent.id().to_string()]).status();
     let _ = parent.wait();
-    assert!(wait_until_dead(gc2, Duration::from_secs(1)), "grandchild {gc2} survived parent SIGKILL");
-    thread::sleep(Duration::from_millis(120));
-    assert_eq!(read_status(&st2), CommandEnd::Died("parent process died".to_owned()));
+    assert!(wait_until_dead(gc2, Duration::from_secs(2)), "grandchild {gc2} survived parent SIGKILL");
+    assert_eq!(wait_for_status(&st2, Duration::from_secs(2)), CommandEnd::Died("parent process died".to_owned()));
 
     let _ = fs::remove_dir_all(&dir);
 }

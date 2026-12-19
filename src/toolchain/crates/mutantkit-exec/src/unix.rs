@@ -32,26 +32,31 @@ fn kill_and_reap(child: &mut Child) {
     let _ = child.wait();
 }
 
+fn next_sleep(deadline: Option<Instant>) -> Option<Duration> {
+    match deadline {
+        None => Some(POLL_INTERVAL),
+        Some(limit) => limit
+            .checked_duration_since(Instant::now())
+            .map(|rem| POLL_INTERVAL.min(rem)),
+    }
+}
+
 fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String {
     let deadline = (deadline_ms > 0).then(|| Instant::now() + Duration::from_millis(deadline_ms));
     loop {
         if let Ok(Some(status)) = child.try_wait() {
+            kill_group(child.id());
             return status_json(status);
         }
         if parent_id() != initial_ppid {
             kill_and_reap(child);
             return died_json("parent process died");
         }
-        if let Some(limit) = deadline {
-            let now = Instant::now();
-            if now >= limit {
-                kill_and_reap(child);
-                return timed_out_json(deadline_ms);
-            }
-            thread::sleep(POLL_INTERVAL.min(limit.saturating_duration_since(now)));
-        } else {
-            thread::sleep(POLL_INTERVAL);
-        }
+        let Some(step) = next_sleep(deadline) else {
+            kill_and_reap(child);
+            return timed_out_json(deadline_ms);
+        };
+        thread::sleep(step);
     }
 }
 
