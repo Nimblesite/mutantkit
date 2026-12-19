@@ -27,14 +27,6 @@ fn digest_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn temp_file(label: &str, name: &str, src: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mk-reg-{label}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    assert!(fs::create_dir_all(&dir).is_ok());
-    assert!(fs::write(dir.join(name), src).is_ok());
-    dir
-}
-
 fn run_json(pack: &Path, reqs: &[GeneratorRequest]) -> Vec<GeneratorReply> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_mutantkit-treesitter"))
         .args(["--pack", &pack.to_string_lossy(), "--protocol", "json"])
@@ -64,7 +56,9 @@ fn run_json(pack: &Path, reqs: &[GeneratorRequest]) -> Vec<GeneratorReply> {
 }
 
 fn gen_python(label: &str, src: &str, ops: &[&str]) -> GeneratorReply {
-    let dir = temp_file(label, "m.py", src);
+    let dir = std::env::temp_dir().join(format!("mk-reg-{label}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join("m.py"), src)).is_ok());
     let req = GeneratorRequest::Generate(GenerateJob {
         root: dir.to_string_lossy().into_owned(),
         files: vec![SourceFile {
@@ -153,4 +147,20 @@ class B:
     assert_eq!(g2.mutants.len(), 3);
     let ids: HashSet<&str> = g2.mutants.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids.len(), 3, "mutants differing only in whitespace must get distinct IDs");
+}
+
+/// Issue #19: single-pass template rendering must never re-substitute placeholder syntax
+/// that appeared inside captured source text.
+#[test]
+fn issue_19_template_rendering_is_single_pass() {
+    let cases = [
+        ("def f(whole):\n    return not {whole}\n", "not {whole}", "{whole}"),
+        ("def f(whole):\n    return -len({whole})\n", "-len({whole})", "len({whole})"),
+        ("def f(whole):\n    return not (1, {whole})\n", "not (1, {whole})", "(1, {whole})"),
+    ];
+    for (idx, (src, orig, repl)) in cases.iter().enumerate() {
+        let g = expect_generated(gen_python(&format!("i19-{idx}"), src, &["core/unary.remove"]));
+        let pairs: Vec<_> = g.mutants.iter().map(|m| (m.original.as_str(), m.replacement.as_str())).collect();
+        assert_eq!(pairs, vec![(*orig, *repl)], "case {idx}: {src}");
+    }
 }

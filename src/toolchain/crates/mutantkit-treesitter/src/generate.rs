@@ -203,26 +203,32 @@ fn parses_cleanly(grammar: &tree_sitter::Language, source: &str) -> bool {
     parse_source(grammar, source).is_ok_and(|tree| !tree.root_node().has_error())
 }
 
-fn collect_enclosing(query: &Query, tree: &Tree, source: &str) -> Vec<(usize, usize)> {
+fn for_each_match(
+    query: &Query,
+    tree: &Tree,
+    source: &str,
+    mut on_match: impl FnMut(&[tree_sitter::QueryCapture<'_>]),
+) {
     let mut cursor = QueryCursor::new();
-    let mut ranges = Vec::new();
     let mut matches = cursor.matches(query, tree.root_node(), source.as_bytes());
     while let Some(m) = matches.next() {
-        for cap in m.captures() {
-            ranges.push((cap.node.start_byte(), cap.node.end_byte()));
-        }
+        on_match(m.captures());
     }
+}
+
+fn collect_enclosing(query: &Query, tree: &Tree, source: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    for_each_match(query, tree, source, |caps| {
+        ranges.extend(caps.iter().map(|c| (c.node.start_byte(), c.node.end_byte())));
+    });
     ranges
 }
 
 fn collect_rule_ranges(rules: &[CompiledRule], tree: &Tree, source: &str) -> Vec<RangeRule> {
     let mut out = Vec::new();
     for rule in rules {
-        let mut cursor = QueryCursor::new();
-        let mut matches = cursor.matches(&rule.query, tree.root_node(), source.as_bytes());
-        while let Some(m) = matches.next() {
-            if let Some(outer) = m
-                .captures()
+        for_each_match(&rule.query, tree, source, |caps| {
+            if let Some(outer) = caps
                 .iter()
                 .max_by_key(|c| c.node.end_byte().saturating_sub(c.node.start_byte()))
             {
@@ -232,8 +238,28 @@ fn collect_rule_ranges(rules: &[CompiledRule], tree: &Tree, source: &str) -> Vec
                     name: rule.name.clone(),
                 });
             }
-        }
+        });
     }
+    out
+}
+
+fn render_template(tmpl: &str, captures: &BTreeMap<&str, &str>) -> String {
+    let mut out = String::with_capacity(tmpl.len());
+    let mut rest = tmpl;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find('}')
+            && let Some(val) = captures.get(&after[..close])
+        {
+            out.push_str(val);
+            rest = &after[close + 1..];
+            continue;
+        }
+        out.push('{');
+        rest = after;
+    }
+    out.push_str(rest);
     out
 }
 
@@ -252,10 +278,7 @@ fn expand_replacements(
         }
     }
     if let Some(tmpl) = &op.template {
-        let mut rendered = tmpl.clone();
-        for (k, v) in captures {
-            rendered = rendered.replace(&format!("{{{k}}}"), v);
-        }
+        let rendered = render_template(tmpl, captures);
         if rendered != original {
             out.push(rendered);
         }
@@ -294,19 +317,17 @@ fn collect_operator_candidates(
     out: &mut Vec<RawCandidate>,
 ) {
     let capture_names = op.query.capture_names();
-    let mut cursor = QueryCursor::new();
-    let mut matches = cursor.matches(&op.query, tree.root_node(), source.as_bytes());
-    while let Some(m) = matches.next() {
-        let Some(target) = m.captures().iter().find(|c| c.index == op.capture_index) else {
-            continue;
+    for_each_match(&op.query, tree, source, |caps| {
+        let Some(target) = caps.iter().find(|c| c.index == op.capture_index) else {
+            return;
         };
         let start = target.node.start_byte();
         let end = target.node.end_byte();
         let Some(original) = source.get(start..end) else {
-            continue;
+            return;
         };
         let mut cap_map = BTreeMap::new();
-        for cap in m.captures() {
+        for cap in caps {
             if let Some(name) = capture_names.get(cap.index as usize)
                 && let Some(text) = source.get(cap.node.start_byte()..cap.node.end_byte())
             {
@@ -331,7 +352,7 @@ fn collect_operator_candidates(
                 description: format!("`{original}` becomes `{replacement}`"),
             });
         }
-    }
+    });
 }
 
 fn byte_to_line_col(source: &str, byte_offset: usize) -> (i64, i64) {
