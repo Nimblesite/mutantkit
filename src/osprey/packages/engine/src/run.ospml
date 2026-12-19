@@ -125,10 +125,13 @@ runPlanned(a, ctx, skipped, mutants) =
         _ => runWorkerPool(a, ctx, skipped, mutants)
 
 // The baseline decides the deadlines; a red one ends the run with its reason, and the run folder says so.
-afterBaseline(a, ctx, g, started, timed) =
+afterBaseline(a, ctx, g, started, baseRun) =
+    timed = baseRun.timed
     use recorded <- andThen (recordEvent(ctx, baselineOf timed))
     match baselineRefusal(timed.verdict, a.baselineMillis)
-        Some why => Error(message = why)
+        Some why =>
+            _ = saveBaselineLog(a.out, ctx.exec.scratch, baseRun.stage)
+            Error(message = why)
         _ => runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, timed)), g, started)
 
 runProject a =
@@ -140,4 +143,4 @@ runProject a =
     exec = Exec(helper = helperPath a.helper, scratch = scratch, statusName = "status-baseline")
     fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], events = "", out = a.out)
     use ctx <- andThen (recordAll(fresh, [runStartOf a, MutantsListed(_0 = listingOf(files, g))]))
-    afterBaseline(a, ctx, g, started, runCommands(exec, a.commands, [a.baselineMillis, a.baselineMillis], ws.root))
+    afterBaseline(a, ctx, g, started, runBaselineCommands(exec, a.commands, a.baselineMillis, ws.root))

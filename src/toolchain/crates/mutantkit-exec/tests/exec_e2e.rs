@@ -261,6 +261,24 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     assert_eq!(run_exec(&["--deadline-ms", "300", "--status", &st, "--stdout", &slow, "--", "sh", "-c", "echo started; sleep 30"]), 0);
     assert_eq!(read_status(Path::new(&st)), CommandEnd::TimedOut(Deadline { millis: 300 }));
     assert_eq!(fs::read_to_string(&slow).unwrap_or_default(), "started\n");
+
+    // `--stderr` captures stderr to a new file without pipes, refusing existing files, links and missing values.
+    let (both_out, both_err) = (path("both.out"), path("both.err"));
+    assert_eq!(
+        run_exec(&[
+            "--deadline-ms", "5000", "--status", &st, "--stdout", &both_out, "--stderr", &both_err,
+            "--", "sh", "-c", "echo out-line; echo err-line >&2; exit 254"
+        ]),
+        0
+    );
+    assert_eq!(read_status(Path::new(&st)), CommandEnd::Exited(ExitCode { code: 254 }));
+    assert_eq!(fs::read_to_string(&both_out).unwrap_or_default(), "out-line\n");
+    assert_eq!(fs::read_to_string(&both_err).unwrap_or_default(), "err-line\n");
+    for taken in [&both_err, &path("link.txt")] {
+        assert_eq!(run_exec(&["--status", &st, "--stderr", taken, "--", "true"]), 2, "{taken}");
+    }
+    assert_eq!(run_exec(&["--status", &st, "--stderr"]), 2);
+    assert_eq!(fs::read_to_string(path("victim.txt")).unwrap_or_default(), "keep");
     let _ = fs::remove_dir_all(&dir);
 }
 

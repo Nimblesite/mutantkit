@@ -69,7 +69,7 @@ afterRun(a, result) =
         Success done => withNote(reportOutcome(a.out, a.threshold, a.maxCompileError), done.note)
         Error why =>
             match readFile "${a.out}/${eventsFileName ()}"
-                Success _ => runFailed why
+                Success _ => withNote(runFailed why, baselineLogNote a.out)
                 Error _ =>
                     match removeTree a.out
                         _ => runFailed why

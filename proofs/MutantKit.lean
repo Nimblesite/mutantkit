@@ -500,4 +500,38 @@ theorem empty_selection_always_refused {α : Type} :
 theorem nonempty_selection_accepted {α : Type} (x : α) (xs : List α) :
     requireNonEmpty (x :: xs) = some (x :: xs) := rfl
 
+/-! ## Bounded baseline output tail [EXEC-PIPELINE] [SAFETY-INPUT] -/
+
+/-- Tail window into a capture file of `size` bytes, bounded by `maxBytes` (`readTailLines` in `baseline_output.ospml`). -/
+def tailStart (size maxBytes : Nat) : Nat := size - maxBytes
+
+def tailLen (size maxBytes : Nat) : Nat := size - tailStart size maxBytes
+
+/-- The tail window never reads more than `maxBytes` bytes, regardless of file size. -/
+theorem tailLen_le_maxBytes (size maxBytes : Nat) : tailLen size maxBytes ≤ maxBytes := by
+  unfold tailLen tailStart; omega
+
+/-- The tail window always ends at the exact end of the file (`start + len = size`). -/
+theorem tailStart_add_len (size maxBytes : Nat) : tailStart size maxBytes + tailLen size maxBytes = size := by
+  unfold tailLen tailStart; omega
+
+/-- `lastLines` in `baseline_output.ospml`: keep at most `limit` trailing lines. -/
+def lastLines {α : Type} (lines : List α) (limit : Nat) : List α :=
+  if lines.length > limit then lines.drop (lines.length - limit) else lines
+
+/-- `lastLines` never returns more than `limit` lines and never grows the input. -/
+theorem lastLines_bounded {α : Type} (lines : List α) (limit : Nat) :
+    (lastLines lines limit).length ≤ limit ∧ (lastLines lines limit).length ≤ lines.length := by
+  unfold lastLines
+  split
+  · rw [List.length_drop]; omega
+  · omega
+
+/-- Whether `safeByte` passes byte `b` through raw (printable ASCII excluding backslash). -/
+def isRawSafeByte (b : Nat) : Bool := b != 92 && b ≥ 32 && b < 127
+
+/-- No C0 control byte, DEL, backslash or non-ASCII byte ever passes through raw [SAFETY-INPUT]. -/
+theorem unsafe_byte_never_raw (b : Nat) (h : b < 32 ∨ b = 92 ∨ b ≥ 127) : isRawSafeByte b = false := by
+  rcases h with h | h | h <;> simp [isRawSafeByte] <;> omega
+
 end MutantKit

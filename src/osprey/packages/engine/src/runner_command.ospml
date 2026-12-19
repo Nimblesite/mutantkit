@@ -36,9 +36,10 @@ commandRunnerInfo version =
 // Run `argv` in the worker copy `cwd`, a folder of the scratch folder, under the helper; the helper is given the
 // status file relative to it, so a relative run folder works too. A command the helper could not report on never
 // ran properly: Died.
-runUnder(exec, tag, argv, deadline, cwd) =
+runUnderArgs(exec, tag, extra, argv, deadline, cwd) =
     name = "${exec.statusName}-${tag}.json"
-    helperEnd(exec.helper, "${exec.scratch}/${name}", runArgv(exec.helper, listConcat ["--deadline-ms", "${deadline}", "--status", "../${name}", "--"] argv, cwd))
+    prefix = listConcat ["--deadline-ms", "${deadline}", "--status", "../${name}"] extra
+    helperEnd(exec.helper, "${exec.scratch}/${name}", runArgv(exec.helper, listConcat (listConcat prefix ["--"]) argv, cwd))
 
 // Run a program plugin in the caller's working directory under the helper with its request on `--stdin` and its
 // reply written to a new `--stdout` file, under a deadline and parent-death guard [RUNNER-COMMAND-EXEC]
@@ -96,9 +97,20 @@ type Timed =
     buildMillis : int
     testMillis : int
 
-timedTest(exec, commands, deadline, cwd, buildMillis) =
+// Baseline outcome together with which stage ran last (`"build"` or `"test"`), for saved failure logs [EXEC-PIPELINE].
+type BaselineRun =
+    timed : Timed
+    stage : string
+
+runStage(exec, capture, tag, argv, deadline, cwd) =
+    extra = match capture
+        true => ["--stdout", "../baseline-${tag}.out", "--stderr", "../baseline-${tag}.err"]
+        false => []
+    runUnderArgs(exec, tag, extra, argv, deadline, cwd)
+
+timedTestStage(exec, capture, commands, deadline, cwd, buildMillis) =
     start = monotonicMillis ()
-    status = judgeTest (runUnder(exec, "test", commands.test, deadline, cwd))
+    status = judgeTest (runStage(exec, capture, "test", commands.test, deadline, cwd))
     Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start)
 
 buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0)
@@ -109,20 +121,26 @@ pastDeadline () = " ran past its deadline of "
 
 // A failed build is never a failed test, and a build past its deadline ran no test, so neither is a kill; the tests
 // run only after a green build [RUNNER-OUTCOME] [SCORE-HONEST].
-afterBuild(exec, commands, deadlines, cwd, built, buildMillis) =
+afterBuildStage(exec, capture, commands, deadlines, cwd, built, buildMillis) =
     match built
         Exited e =>
             match e.code == 0
-                true => timedTest(exec, commands, listGet deadlines 1 ?: 0, cwd, buildMillis)
-                false => buildStopped(BuildFailed(_0 = "the build command exited ${e.code}"), buildMillis)
-        TimedOut d => buildStopped(BuildFailed(_0 = "the build command${pastDeadline ()}${d.millis} ms"), buildMillis)
-        Died why => buildStopped(Crashed(_0 = why), buildMillis)
+                true => BaselineRun(timed = timedTestStage(exec, capture, commands, listGet deadlines 1 ?: 0, cwd, buildMillis), stage = "test")
+                false => BaselineRun(timed = buildStopped(BuildFailed(_0 = "the build command exited ${e.code}"), buildMillis), stage = "build")
+        TimedOut d => BaselineRun(timed = buildStopped(BuildFailed(_0 = "the build command${pastDeadline ()}${d.millis} ms"), buildMillis), stage = "build")
+        Died why => BaselineRun(timed = buildStopped(Crashed(_0 = why), buildMillis), stage = "build")
+
+runCommandsMode(exec, capture, commands, deadlines, cwd) =
+    start = monotonicMillis ()
+    built = runStage(exec, capture, "build", commands.build, listGet deadlines 0 ?: 0, cwd)
+    afterBuildStage(exec, capture, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
 
 // Build, then test. `deadlines` is [build, test] in milliseconds.
-runCommands(exec, commands, deadlines, cwd) =
-    start = monotonicMillis ()
-    built = runUnder(exec, "build", commands.build, listGet deadlines 0 ?: 0, cwd)
-    afterBuild(exec, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
+runCommands(exec, commands, deadlines, cwd) = (runCommandsMode(exec, false, commands, deadlines, cwd)).timed
+
+// Build, then test, capturing stdout and stderr to scratch files for red-baseline diagnostics [EXEC-PIPELINE].
+runBaselineCommands(exec, commands, baselineMillis, cwd) =
+    runCommandsMode(exec, true, commands, [baselineMillis, baselineMillis], cwd)
 
 // A red baseline stops the run: mutation testing a failing suite means nothing [EXEC-PIPELINE]. None means green.
 baselineRefusal(status, baselineMillis) =

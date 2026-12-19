@@ -1,0 +1,100 @@
+// Bounded, terminal-safe baseline failure output [EXEC-PIPELINE] [RUNNER-COMMAND-EXEC] [SAFETY-INPUT].
+// Baseline build and test commands write stdout and stderr to new files under `mutantkit-exec` (never pipes that a
+// descendant can hold open). On a red baseline, only the last bounded bytes of each stream are read, every untrusted
+// byte is safely escaped, and the tail is written to `<run>/baseline-<stage>.log` and shown in the terminal error.
+
+maxTailBytes () = 4096
+
+maxTailLines () = 20
+
+maxTailLineBytes () = 200
+
+asciiPrintable () = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+
+// Only printable ASCII passes through (with `\` doubled); every control byte, DEL and non-ASCII byte becomes `\xHH`.
+safeByte b =
+    match b == 92
+        true => "\\\\"
+        false =>
+            match b >= 32 && b < 127
+                true => substring(asciiPrintable (), wrapSub b 32, wrapSub b 31) ?: ""
+                false => "\\x${hexByte b}"
+
+appendBoundedByte(cur, b) =
+    match byteLength cur >= maxTailLineBytes ()
+        true => cur
+        false => "${cur}${safeByte b}"
+
+finishTailLine cur =
+    match byteLength cur >= maxTailLineBytes ()
+        true => "${cur}..."
+        false => cur
+
+newlineStep(b, next) =
+    match b == 10
+        true => 1
+        false =>
+            match b == 13 && next == 10
+                true => 2
+                false => 0
+
+decodeTailBytes(bytes, i, n, lines, cur) =
+    match i >= n
+        true =>
+            match cur == ""
+                true => lines
+                false => listAppend lines (finishTailLine cur)
+        false =>
+            b = listGet bytes i ?: 0
+            step = newlineStep(b, listGet bytes (wrapAdd i 1) ?: -1)
+            match step > 0
+                true => decodeTailBytes(bytes, wrapAdd i step, n, listAppend lines (finishTailLine cur), "")
+                false => decodeTailBytes(bytes, wrapAdd i 1, n, lines, appendBoundedByte(cur, b))
+
+lastLines(lines, limit) =
+    n = listLength lines
+    match n > limit
+        true => listDrop lines (wrapSub n limit)
+        false => lines
+
+readTailLines path =
+    size = fileSize path ?: 0
+    match size <= 0
+        true => []
+        false =>
+            start = max 0 (wrapSub size (maxTailBytes ()))
+            bytes = readFileBytes(path, start, wrapSub size start) ?: []
+            raw = decodeTailBytes(bytes, 0, listLength bytes, [], "")
+            whole = match start > 0 && listLength raw > 1
+                true => listDrop raw 1
+                false => raw
+            lastLines(whole, maxTailLines ())
+
+baselineLogPath(out, stage) = "${out}/baseline-${stage}.log"
+
+// Persist the bounded sanitized tail of the failing baseline stage in the run folder when output was produced.
+saveBaselineLog(out, scratch, stage) =
+    outLines = readTailLines "${scratch}/baseline-${stage}.out"
+    errLines = readTailLines "${scratch}/baseline-${stage}.err"
+    combined = lastLines(listConcat outLines errLines, maxTailLines ())
+    match combined
+        [] => ""
+        _ =>
+            _ = writeFile(baselineLogPath(out, stage), "${joinWith(combined, "\n")}\n") ?: 0
+            stage
+
+formatStageLog(out, stage) =
+    path = baselineLogPath(out, stage)
+    match readFile path
+        Error _ => ""
+        Success text =>
+            raw = split(text, "\n") ?: []
+            kept = filterList raw (\l => l != "")
+            "Baseline ${stage} output (last lines, saved to ${escapeTerminal path}):\n${joinWith(mapList kept (\l => "  ${l}"), "\n")}"
+
+// Read the saved baseline failure log from `out` (build first, then test) for the terminal error note.
+baselineLogNote out =
+    built = formatStageLog(out, "build")
+    match built == ""
+        true => formatStageLog(out, "test")
+        false => built

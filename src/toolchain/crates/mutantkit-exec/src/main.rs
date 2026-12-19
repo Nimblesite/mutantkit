@@ -31,9 +31,10 @@ struct Config {
     status_path: Option<PathBuf>,
     stdin_path: Option<PathBuf>,
     stdout_path: Option<PathBuf>,
+    stderr_path: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage: mutantkit-exec --deadline-ms <N> --status <file> [--stdin <file>] [--stdout <new-file>] -- <program> [args...]";
+const USAGE: &str = "usage: mutantkit-exec --deadline-ms <N> --status <file> [--stdin <file>] [--stdout <new-file>] [--stderr <new-file>] -- <program> [args...]";
 
 fn parse_deadline(raw: &str) -> Result<u64, String> {
     raw.parse::<u64>()
@@ -48,6 +49,7 @@ fn set_option(cfg: &mut Config, flag: &str, raw: Option<&String>) -> Result<(), 
         "--status" => cfg.status_path = Some(PathBuf::from(value)),
         "--stdin" => cfg.stdin_path = Some(PathBuf::from(value)),
         "--stdout" => cfg.stdout_path = Some(PathBuf::from(value)),
+        "--stderr" => cfg.stderr_path = Some(PathBuf::from(value)),
         other => return Err(format!("unknown argument '{other}'")),
     }
     Ok(())
@@ -67,12 +69,23 @@ fn parse_args(cli: &[String]) -> Result<(Config, &[String]), String> {
     Err(USAGE.to_owned())
 }
 
-/// The command with its input read from `--stdin` (else null), its stderr nulled, and its output written to a new
-/// `--stdout` file (else null). Never letting a child inherit the caller's stdout/stderr pipes prevents a leaked
+fn open_output(flag: &str, path: Option<&Path>) -> Result<Stdio, String> {
+    let Some(path) = path else {
+        return Ok(Stdio::null());
+    };
+    let file = fs::OpenOptions::new().write(true).create_new(true).open(path);
+    file.map(Stdio::from)
+        .map_err(|err| format!("cannot create {flag} {}: {err}", path.display()))
+}
+
+/// The command with its input read from `--stdin` (else null), and its stdout/stderr written to new `--stdout` /
+/// `--stderr` files (else null). Never letting a child inherit the caller's stdout/stderr pipes prevents a leaked
 /// descendant from hanging the engine past the deadline (`[SAFETY-CLEANUP]`, `[SAFETY-INPUT]`).
 fn command(cfg: &Config, program: &str, args: &[String]) -> Result<Command, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stderr(Stdio::null());
+    cmd.args(args)
+        .stdout(open_output("--stdout", cfg.stdout_path.as_deref())?)
+        .stderr(open_output("--stderr", cfg.stderr_path.as_deref())?);
     match &cfg.stdin_path {
         Some(path) => {
             let file = fs::File::open(path).map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))?;
@@ -80,15 +93,6 @@ fn command(cfg: &Config, program: &str, args: &[String]) -> Result<Command, Stri
         }
         None => {
             cmd.stdin(Stdio::null());
-        }
-    }
-    match &cfg.stdout_path {
-        Some(path) => {
-            let file = fs::OpenOptions::new().write(true).create_new(true).open(path);
-            cmd.stdout(file.map_err(|err| format!("cannot create --stdout {}: {err}", path.display()))?);
-        }
-        None => {
-            cmd.stdout(Stdio::null());
         }
     }
     Ok(cmd)

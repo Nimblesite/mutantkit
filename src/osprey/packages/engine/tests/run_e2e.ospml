@@ -125,6 +125,39 @@ testRedBaseline () =
     expect (endsWith((cliMain ["report", "${wsBase ()}/red0"]).text, incomplete "0 of 1")) true
     finishCalcTest project
 
+buildFail(project, n, extra, script) =
+    baselineStop(project, n, listConcat (listConcat ["--exec", helperForTests ()] extra) ["--build", "sh", "-c", script, "--test", "true"])
+
+// A failing baseline captures bounded stdout and stderr without pipes, escapes untrusted bytes, saves the tail to the
+// run folder, and prints where it is; a green baseline leaves no log file [EXEC-PIPELINE] [RUNNER-COMMAND-EXEC] [SAFETY-INPUT].
+testBaselineFailureOutput () =
+    project = shellProject ()
+    base = wsBase ()
+    // Failing build writing to stderr with exit 254.
+    bErr = buildFail(project, 10, [], "echo 'error: type mismatch on line 42' >&2; exit 254")
+    hasAll(bErr, ["the build command exited 254", "${base}/red10/baseline-build.log", "error: type mismatch on line 42"])
+    hasAll(textOf "${base}/red10/baseline-build.log", ["error: type mismatch on line 42"])
+    // Failing test writing to both stdout and stderr.
+    tBoth = baselineStop(project, 11, listConcat ["--exec", helperForTests ()] (thenTest ["sh", "-c", "echo 'FAILED: test_add'; echo 'expected 5 got 4' >&2; exit 1"]))
+    hasAll(tBoth, ["the tests fail on the unmutated project", "${base}/red11/baseline-test.log", "FAILED: test_add", "expected 5 got 4"])
+    hasAll(textOf "${base}/red11/baseline-test.log", ["FAILED: test_add", "expected 5 got 4"])
+    // Huge output (>4 KiB, >20 lines, >200-byte line without trailing newline): bounded to last lines and line width.
+    bBig = buildFail(project, 12, [], "i=1; while [ $i -le 79 ]; do printf 'line-%03d %080d\\n' \"$i\" 0; i=$((i+1)); done; printf 'line-080 %0220d' 0; exit 254")
+    expect [has(bBig, "line-080"), has(bBig, "..."), has(bBig, "line-001"), byteLength (textOf "${base}/red12/baseline-build.log") <= 4500] [true, true, false, true]
+    // Hostile untrusted bytes (ESC, NUL, BEL, invalid UTF-8 0xff, CR, backslash): escaped safely, never raw.
+    bSafe = buildFail(project, 13, [], "printf 'bad \\033[31mred\\000\\007\\377\\\\end\\r\\n' >&2; exit 2")
+    hasAll(bSafe, ["bad \\x1b[31mred\\x00\\x07\\xff\\\\end", "${base}/red13/baseline-build.log"])
+    rawEsc = shellBytes "\\033"
+    expect [byteLength rawEsc == 1, has(bSafe, rawEsc), has(textOf "${base}/red13/baseline-build.log", rawEsc)] [true, false, false]
+    // Timeout after partial output still reports the partial lines without hanging.
+    bTo = buildFail(project, 14, ["--baseline-deadline", "300"], "echo 'compiling slow module' >&2; sleep 30")
+    hasAll(bTo, ["ran past its deadline of 300 ms", "compiling slow module", "${base}/red14/baseline-build.log"])
+    // Green baseline printing noisy output leaves no baseline log files in the run folder.
+    green = runWith(project, "green-noisy", [killer ()], [], ["--exec", helperForTests (), "--jobs", "1", "--build", "sh", "-c", "echo build-ok; echo build-warn >&2", "--test", "sh", "-c", "echo test-ok; grep -q 'a + b' calc.src"])
+    expectOneKilled green
+    expect [isError (readFile "${base}/green-noisy/baseline-build.log"), isError (readFile "${base}/green-noisy/baseline-test.log")] [true, true]
+    finishCalcTest project
+
 oneMutant () = [killer ()]
 
 oneReply name = replyFile(name, generatedJson(oneMutant (), []))
