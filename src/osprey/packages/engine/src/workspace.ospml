@@ -44,6 +44,9 @@ copyFile(from, to) =
     use _ <- andThen (writeFileBytes(to, bytes))
     keepExecutable(from, to)
 
+// The copy tool's flags that copy a link itself, not what it points to.
+asLink () = ["-P", "--"]
+
 // What a copy leaves out and what it keeps as it is: entries named in `skip`, anywhere, and the project's links.
 type CopyRule =
     skip : List<string>
@@ -58,7 +61,7 @@ copyEntry(rule, to, entry) =
         true => Success(value = "")
         false =>
             match mapContains(rule.links, trimSlash entry)
-                true => toolOutput("cp", ["-P", "--", entry, target])
+                true => toolOutput("cp", listConcat (asLink ()) [entry, target])
                 false => copyKind(rule, target, entry)
 
 copyKind(rule, target, entry) =
