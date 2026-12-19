@@ -34,7 +34,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (afc61f7)
 - [x] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]) (dddd98c); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR]) (673934c)
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE]). Waits for [osprey#775](https://github.com/Nimblesite/osprey/issues/775): no theorem can name a package's functions yet
-- [ ] The first end-to-end fixture: a project in plain shell with a known set of survivors ([CONFORM-SUITE])
+- [ ] The first end-to-end fixture: a project tested by a plain shell command, with a known set of survivors ([CONFORM-SUITE]). The fixture and its three survivors, proved by an independent oracle in CI, are in `tests/fixtures/conform/python` (36ed5eb); the engine reporting exactly that set waits for `mutantkit run`
 
 ## Phase 3: the tree-sitter generator and the Dart pack [GENERATOR-TREESITTER]
 
