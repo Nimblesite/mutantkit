@@ -161,4 +161,27 @@ for _ in $(seq 1 30); do kill -0 "$gc" 2> /dev/null || break; sleep 0.1; done
 ! kill -0 "$gc" 2> /dev/null || { kill -9 "$gc" 2> /dev/null || true; echo "grandchild $gc outlived the killed engine"; exit 1; }
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "the killed run changed the project"; exit 1; }
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, and the conformance fixture's survivors proved by the oracle and by mutantkit run, and a killed run left nothing behind"
+echo "==> Step 11: Osprey AST generator + conformance fixture proved by oracle and \`mutantkit run\` [GENERATOR-OSPREY] [CONFORM-SUITE]"
+cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-ospreyast
+osprey_conform=tests/fixtures/conform/osprey
+osprey_before=$(git status --porcelain -- "$osprey_conform")
+python3 - "$osprey_conform/project" > "$work/osprey-conform-request.json" <<'PY'
+import hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+code = (root / "src/calc.ospml").read_bytes()
+print(json.dumps({"Generate": {"root": str(root), "files": [{"path": "src/calc.ospml", "contentHash": hashlib.sha256(code).hexdigest(), "language": "osprey-ml"}], "operatorIds": []}}))
+PY
+"src/toolchain/target/debug/mutantkit-ospreyast${exe}" --compiler "$osprey_bin" < "$work/osprey-conform-request.json" > "$work/osprey-conform-reply.json"
+"$work/mutantkit${exe}" list "$osprey_conform/project" "$work/osprey-conform-reply.json" osprey-ml .ospml > /dev/null
+python3 -I scripts/conform-oracle.py "$osprey_conform/project" "$work/osprey-conform-reply.json" \
+  --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-survivors.txt"
+diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-survivors.txt"
+"$work/mutantkit${exe}" run "$PWD/$osprey_conform/project" "$work/osprey-conform-reply.json" "$work/osprey-conform-run" osprey-ml .ospml \
+  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --threshold 70 --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-run.txt"
+sed -n 's/^  SURVIVED //p' "$work/osprey-conform-run.txt" | sort > "$work/osprey-conform-run-survivors.txt"
+diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-run-survivors.txt"
+grep -qx "MutantKit: 12 mutants: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/osprey-conform-run.txt"
+[ "$(git status --porcelain -- "$osprey_conform")" = "$osprey_before" ] || { echo "mutantkit run changed the Osprey project"; exit 1; }
+uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/osprey-conform-run/mutation-report.json"
+
+echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python and Osprey conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"

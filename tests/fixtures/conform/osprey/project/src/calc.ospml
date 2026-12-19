@@ -1,0 +1,21 @@
+clamp(value, low, high) =
+    match value < low
+        true => low
+        false =>
+            match value > high
+                true => high
+                false => value
+
+isAdult age =
+    age >= 18
+
+inRange(value, low, high) =
+    value >= low && value <= high
+
+totalAcc(prices, acc) =
+    match prices
+        [] => acc
+        [head, ...tail] => totalAcc(tail, try (acc + head) ?: 0)
+
+total prices =
+    totalAcc(prices, 0)
