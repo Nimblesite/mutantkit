@@ -37,6 +37,24 @@
 
 <p><b>Mutants are generated, run and reported.</b> The tree-sitter generator mutates Python and Dart (<code>packs/python</code> and <code>packs/dart</code>, covering every operator <code>dart_mutant</code> ships plus arid, equivalence and comment-suppression filters). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs a build and test command per mutant (<code>mutantkit run</code>), scores the outcomes, and rebuilds the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (validated in CI against the pinned schema) and terminal reports from a run's event log (<code>mutantkit report</code>). Until the Osprey runtime can kill a process tree (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>) and children die with a killed parent (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>), every command runs under the <code>mutantkit-exec</code> helper, which kills it at its deadline and when the engine dies. Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
 
+<h2>Use it</h2>
+
+<p>One command: the engine starts the generator, copies the project, proves the tests pass side by side, runs every mutant across the workers and prints the survivors. This is a real Dart package (41 mutants, 24 seconds on 8 workers):</p>
+
+<pre><code>mutantkit run path/to/package run-folder dart .dart --source lib --jobs 8 \
+  --exec mutantkit-exec \
+  --generator mutantkit-treesitter --pack packs/dart \
+  --build dart compile kernel test/all_test.dart -o /dev/null \
+  --test dart test
+
+Survivors (8):
+  SURVIVED lib/logging.dart:142:20 dart/null.coalesce-right: `minimumLogLevel ?? LogLevel.info` -> `LogLevel.info`
+  ...
+MutantKit: 41 mutants in 3 files: 24 killed, 0 timeout, 8 survived, 0 no coverage, 1 compile error, 0 runtime error, 8 ignored
+Mutation score 75.0% (covered 75.0%)</code></pre>
+
+<p><code>--build</code> must be the real compiler, so a mutant that does not compile is a compile error and never a kill. For Osprey code the generator is <code>mutantkit-ospreyast --compiler osprey</code>. <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> prints a finished run again.</p>
+
 <h2>Where it is going</h2>
 
 <table>
@@ -51,6 +69,8 @@
 <ul>
   <li><b>Your source tree is never written.</b> Mutants are applied in scratch copies.</li>
   <li><b>A tooling failure is never a kill.</b> A crash, a full disk or a lost plugin is reported as an error and kept out of the score.</li>
+  <li><b>Load is never a kill.</b> A timeout or crash seen while mutants ran side by side is judged again alone, so <code>--jobs 1</code> and <code>--jobs N</code> give the same verdicts.</li>
+  <li><b>The rules are proved.</b> The score, deadline, load and splice rules are theorems in <a href="proofs/MutantKit.lean">proofs/</a>, checked by Lean in CI.</li>
   <li><b>Runs are repeatable.</b> Sampling is seeded, order is fixed, and the report records every setting the score depends on.</li>
   <li><b>Reports open in existing tools.</b> The canonical output is the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> schema.</li>
   <li><b>Every design decision cites its evidence.</b> See <a href="docs/specs/research.md">the research</a>: 43 papers, from 1977 to 2026.</li>
