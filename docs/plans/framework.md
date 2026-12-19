@@ -112,3 +112,11 @@ From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduce
 - [x] 15. A file name in another Unicode normal form refuses the whole reply ([SAFETY-INPUT]) (fd80490)
 - [ ] 16. Speed: the events file is rewritten for every event (osprey#778), copies are made one after another, no test selection ([SCHED-SELECT])
 
+Toolchain review leads (`v0.3.0` release review):
+
+- [ ] T1. `mutantkit-exec` on Windows: `cmd.spawn()` runs before `AssignProcessToJobObject` (`CREATE_SUSPENDED` race), `Instant::now() + Duration::from_millis(u64::MAX)` can overflow QPC after spawn, no `SetConsoleCtrlHandler`, and `open_parent()` uses `CreateToolhelp32Snapshot` after startup ([RUNNER-COMMAND-EXEC], [SAFETY-CLEANUP]) — Windows-only; cannot reproduce on macOS, verify and fix on a Windows runner
+- [x] T2. `mutantkit-exec` `--stdin` followed symlinks instead of refusing them like `--status`/`--stdout`/`--stderr` ([SAFETY-INPUT]) (5c621f2)
+- [x] T5. `packs/dart/queries/enclosing.scm` omitted `member_declaration`, so editing a sibling method in a class shifted constructor mutant IDs ([MODEL-MUTANT-ID]) (5c621f2)
+- ~~T3. `mutantkit-exec` Unix `tracked` PID set never removes exited PIDs during a run~~ — deleted: retaining exited intermediate PIDs in `tracked` is intentional so `setsid()` grandchildren still match `tracked.contains(&pgid)` after their session leader exits, and PID wraparound does not reproduce within a single mutant deadline.
+- ~~T4. `mutantkit-ospreyast` does not run `osprey --check` per mutant (e.g. `"hi" + a` -> `"hi" - a`)~~ — deleted: type-dependent non-compiling mutants are intentionally caught by the required `--build` stage as `CompileError` ([RUNNER-OUTCOME]) rather than duplicating full compilation inside the interim generator; type-aware filtering belongs in the Osprey-repo generator ([GENERATOR-OSPREY]).
+
