@@ -130,6 +130,16 @@ checkCleanupAfterRunAndReport(project, base) =
     failsWith(roFail, "the unmutated project does not build")
     noWorkspace "${base}/ro-fail"
     expect (mapList ["-run/workspace", "./-run/workspace", "/abs/workspace", "rel/workspace"] safeToolPath) ["./-run/workspace", "./-run/workspace", "/abs/workspace", "./rel/workspace"]
+    // M2: a read-only source file (0444) is mutated in the copy with its mode restored before and after running [EXEC-WORKSPACE].
+    roProj = freshDir "${base}/ro-src-proj"
+    succeeds (writeFile("${roProj}/calc.src", calcText ()))
+    chmodPath("444", "${roProj}/calc.src", roProj)
+    roSrcOut = runSingleJob(roProj, "ro-src", [killer (), survivorEdit ()], ["true"], ["sh", "-c", "test ! -w calc.src && grep -q 'a + b' calc.src"])
+    expect roSrcOut.code 0
+    expect (eventSignature "${base}/ro-src") ["k:killed", "s:survived"]
+    expect (fileMode "${roProj}/calc.src" ?: 0) 292
+    noWorkspace "${base}/ro-src"
+    chmodPath("644", "${roProj}/calc.src", roProj)
     // Stale workspace/ left by a killed engine is removed on the next `mutantkit report`.
     stream = startAndListing(project, 1, 1, [alphaFile("calc.src", "h")])
     killed = writeRunFolder("killed-ws", eventsText stream ?: "")

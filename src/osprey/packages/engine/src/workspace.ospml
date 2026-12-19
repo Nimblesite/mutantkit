@@ -96,6 +96,22 @@ writeWithFreshMtime(path, text, minPrevSec) =
     use _ <- andThen (toolOutput("touch", ["-d", epochToIsoUtc next, "--", path]))
     Success(value = next)
 
+isReadOnlyMode mode = intDiv (mode % 256) 128 == 0
+
+octalMode mode =
+    "${intDiv (mode % 4096) 512}${intDiv (mode % 512) 64}${intDiv (mode % 64) 8}${mode % 8}"
+
+// Write `text` with a fresh mtime; if the source file started read-only (no owner-write bit), temporarily grant
+// `u+w` in the worker copy and restore its exact mode after writing [EXEC-WORKSPACE] [DEPEND-OSPREY].
+writeForEdit(path, text, minPrevSec, mode) =
+    match isReadOnlyMode mode
+        false => writeWithFreshMtime(path, text, minPrevSec)
+        true =>
+            use _ <- andThen (toolOutput("chmod", ["--", "u+w", path]))
+            use next <- andThen (writeWithFreshMtime(path, text, minPrevSec))
+            use _ <- andThen (toolOutput("chmod", ["--", octalMode mode, path]))
+            Success(value = next)
+
 // The copy tool's flags that copy a link itself, not what it points to.
 asLink () = ["-P", "--"]
 
@@ -217,12 +233,13 @@ plainOrRefused(rel, expected) =
 notPlain rel =
     Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
 
-// One mutant's edit of a workspace file: where, its relative path, its original bytes, and the mutated text.
+// One mutant's edit of a workspace file: where, its relative path, its original bytes, the mutated text, and its mode.
 type Edit =
     path : string
     rel : string
     original : string
     mutated : string
+    mode : int
 
 fileHash path =
     size = fileSize path ?: 0
@@ -246,16 +263,17 @@ workspaceDrift(root, files) =
 editIn(ws, mutant) =
     use rel <- andThen (checkedPath mutant.file)
     use realPath <- andThen (plainWorkspacePath(ws.root, rel))
+    use mode <- andThen (fileMode realPath)
     use original <- andThen (readFile realPath)
     use mutated <- andThen (applyMutant(original, mutant))
-    Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated))
+    Success(value = Edit(path = "${ws.root}/${rel}", rel = rel, original = original, mutated = mutated, mode = mode))
 
 // After the runner returns: verify the mutated file kept the mutant bytes, put the original bytes back with a
 // strictly later mtime, and re-verify every discovered source file against discovery [EXEC-WORKSPACE].
 finishEdit(ws, files, edit, writtenSec, outcome) =
     use realPath <- andThen (plainWorkspacePath(ws.root, edit.rel))
     sameMutant = (readFile realPath ?: "") == edit.mutated
-    use _ <- andThen (writeWithFreshMtime(realPath, edit.original, writtenSec))
+    use _ <- andThen (writeForEdit(realPath, edit.original, writtenSec, edit.mode))
     match sameMutant
         false => Error(message = "workspace copy drifted: mutated file `${edit.rel}` was modified while the mutant ran [EXEC-WORKSPACE]")
         true =>
@@ -267,7 +285,7 @@ finishEdit(ws, files, edit, writtenSec, outcome) =
 // gets a strictly later modification time so time-and-size caches invalidate. Any drift in a source file or failure
 // to restore stops the run, never producing a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
 withEdit(ws, files, edit, run) =
-    use writtenSec <- andThen (writeWithFreshMtime(edit.path, edit.mutated, 0))
+    use writtenSec <- andThen (writeForEdit(edit.path, edit.mutated, 0, edit.mode))
     outcome = run ws
     match finishEdit(ws, files, edit, writtenSec, outcome)
         Success v => Success(value = v)
