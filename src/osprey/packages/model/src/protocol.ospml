@@ -1,0 +1,53 @@
+// Protocol version check and refusal handling [PROTOCOL-VERSION] [PROTOCOL-FAILURE].
+
+modelVersion () = 1
+
+type ProtocolError =
+    VersionMismatch
+        peer : string
+        expected : int
+        actual : int
+    MalformedMessage
+        context : string
+        detail : string
+    PeerRefused
+        role : string
+        reason : string
+
+checkModelVersion(peer, actual) =
+    expected = modelVersion ()
+    match actual == expected
+        true => Success(value = 0)
+        false => Error(message = VersionMismatch(peer = peer, expected = expected, actual = actual))
+
+peerRefusedErr(role, reason) =
+    Error(message = PeerRefused(role = role, reason = reason))
+
+validateGeneratorReply reply =
+    match reply
+        GeneratorDescribed info => checkModelVersion(info.name, info.modelVersion)
+        GeneratorRefused reason => peerRefusedErr("generator", reason)
+        Generated _ => Success(value = 0)
+        Woven _ => Success(value = 0)
+
+validateRunnerReply reply =
+    match reply
+        RunnerDescribed info => checkModelVersion(info.name, info.modelVersion)
+        RunnerRefused reason => peerRefusedErr("runner", reason)
+        BaselineDone _ => Success(value = 0)
+        BaselineRed _ => Success(value = 0)
+        RunDone _ => Success(value = 0)
+
+decodeReplyChecked(context, text, decodeFn, validateFn) =
+    match decodeFn text
+        Error message => Error(message = MalformedMessage(context = context, detail = message))
+        Success reply =>
+            match validateFn reply
+                Success _ => Success(value = reply)
+                Error err => Error(message = err)
+
+decodeGeneratorReplyChecked text =
+    decodeReplyChecked("GeneratorReply", text, decodeGeneratorReply, validateGeneratorReply)
+
+decodeRunnerReplyChecked text =
+    decodeReplyChecked("RunnerReply", text, decodeRunnerReply, validateRunnerReply)

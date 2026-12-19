@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en" class="mk" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MutantKit — Design system</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="mutantkit.css">
+  <link rel="stylesheet" href="guide.css">
+  <script defer src="guide.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="#identity"><img src="../assets/logo.svg" alt="" width="36" height="36"><span class="mk-wordmark">MutantKit</span></a>
+      <nav aria-label="Design system">
+        <a href="#identity" aria-current="location">Identity</a>
+        <a href="#foundations">Foundations</a>
+        <a href="#components">Components</a>
+        <a href="#report">Report</a>
+      </nav>
+      <button id="theme" class="mk-button mk-button--outline" type="button" aria-label="Use dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+        <span>Dark</span>
+      </button>
+    </div>
+  </header>
+  <main>
+    <section id="identity">
+      <div class="mk-banner">
+        <div class="wrap">
+          <div class="eyebrow mk-label">MutantKit &nbsp;/&nbsp; Design system</div>
+          <h1 class="mk-display">Brand identity</h1>
+        </div>
+      </div>
+      <div class="wrap">
+        <div class="split toolbar">
+          <h2 class="mk-heading">Primary logo</h2>
+          <div class="modes" role="group" aria-label="Logo preview">
+            <button aria-pressed="true">Symbol</button><button aria-pressed="false">Lockup</button>
+          </div>
+        </div>
+        <div class="showcase">
+          <div class="plate">
+            <div class="reticle" aria-hidden="true"></div>
+            <div class="lockup">
+              <img id="symbol" src="../assets/logo.svg" alt="Fang, the four-winged MutantKit osprey with twin blue eyes">
+              <span class="mk-wordmark" aria-hidden="true">MutantKit</span>
+            </div>
+          </div>
+          <div class="assets">
+            <div>
+              <div class="mk-label">MutantKit &nbsp;/&nbsp; Osprey</div>
+              <h3>Fang</h3>
+              <p>Two blue eyes cut through the black mask. A second pair of wings echoes the mutation.</p>
+            </div>
+            <div class="sizes mk-mono" aria-label="Fang at icon sizes">
+              <span><img src="../assets/logo.svg" width="32" height="32" alt="">32 px</span>
+              <span><img src="../assets/logo.svg" width="48" height="48" alt="">48 px</span>
+              <span><img src="../assets/logo.svg" width="64" height="64" alt="">64 px</span>
+            </div>
+            <div class="downloads">
+              <a class="mk-button" href="../assets/logo.svg" download="mutantkit-fang.svg">Download SVG</a>
+              <a class="mk-button mk-button--outline" href="marks/fang.png" download="mutantkit-fang.png">Download PNG</a>
+            </div>
+          </div>
+        </div>
+        <div class="specs mk-mono split"><span>SVG · Transparent &nbsp; / &nbsp; PNG · 1254 × 1254 px on white</span><span>Clear space ≥ ¼ mark width &nbsp; / &nbsp; Minimum 32 px</span></div>
+      </div>
+    </section>
+    <section class="wrap" id="foundations">
+      <div class="eyebrow mk-label">Foundations</div>
+      <h2 class="mk-display">Colour &amp; type</h2>
+      <h3 class="mk-heading">Brand palette</h3>
+      <div class="swatches" id="palette"></div>
+      <p class="mk-prose">Use cobalt for the extra wings and primary actions. Keep the mark on white in both themes. Select a swatch to copy its hex value.</p>
+      <h3 class="mk-heading">Theme tokens</h3>
+      <div class="swatches" id="tokens"></div>
+      <h3 class="mk-heading">Typography</h3>
+      <div class="mk-panel type">
+        <div><span class="mk-mono">Display · 40–72</span><span class="mk-display">MutantKit</span></div>
+        <div><span class="mk-mono">Heading · 24</span><span class="mk-heading">Mutation score</span></div>
+        <div><span class="mk-mono">Body · 16</span><span>One mutant survived the test suite.</span></div>
+        <div><span class="mk-mono">Mono · 13</span><code class="mk-mono">balance &gt; 0 → balance &gt;= 0</code></div>
+        <div><span class="mk-mono">Label · 12</span><span class="mk-label">Test results</span></div>
+      </div>
+      <h3 class="mk-heading">Spacing</h3>
+      <div id="spacing" class="mk-panel mk-mono"></div>
+    </section>
+    <section class="wrap" id="components">
+      <div class="eyebrow mk-label">Components</div>
+      <h2 class="mk-display">Controls &amp; states</h2>
+      <div class="samples">
+        <div class="mk-panel">
+          <h3 class="mk-heading">Actions</h3>
+          <div class="mk-row">
+            <a class="mk-button" href="#report">View report</a>
+            <button class="mk-button mk-button--outline" id="copy">Copy link tag</button>
+            <button class="mk-button" disabled>Running…</button>
+          </div>
+        </div>
+        <div class="mk-panel">
+          <h3 class="mk-heading">Score threshold</h3>
+          <label for="target" class="mk-label">Minimum score (%)</label>
+          <input class="mk-input" type="number" id="target" min="0" max="100" step="any" required value="75" aria-describedby="hint">
+          <div id="hint" class="mk-mono" aria-live="polite"></div>
+        </div>
+      </div>
+      <h3 class="mk-heading">Verdicts</h3>
+      <div class="mk-row" id="verdicts"></div>
+      <p class="mk-prose">Always show the verdict in words. Keep tooling failures separate from kills, even if a test process exits early.</p>
+    </section>
+    <section class="wrap" id="report">
+      <div class="eyebrow mk-label">Report &nbsp;/&nbsp; Sample data</div>
+      <h2 class="mk-display">Mutation report</h2>
+      <div class="mk-panel report">
+        <div class="split">
+          <h3 class="mk-heading">Mutation score</h3>
+          <strong class="mk-heading">75%</strong>
+        </div>
+        <progress class="mk-meter" aria-label="Mutation score" max="100" value="75">75%</progress>
+        <p class="mk-prose">5 killed + 1 timeout out of 8 scored mutants. Two errors and one ignored mutant are excluded.</p>
+        <div class="split">
+          <label for="filter" class="mk-label">Filter by verdict</label>
+          <select class="mk-input" id="filter"><option value="">All verdicts</option></select>
+        </div>
+        <div class="overflow" tabindex="0" role="region" aria-label="Example results">
+          <table class="mk-table">
+            <thead><tr><th scope="col">Location</th><th scope="col">Change</th><th scope="col">Verdict</th></tr></thead>
+            <tbody>
+              <tr><td>balance:18</td><td>&gt; → &gt;=</td><td><span class="mk-badge" data-status="Survived">Survived</span></td></tr>
+              <tr><td>balance:23</td><td>+ → −</td><td><span class="mk-badge" data-status="Killed">Killed</span></td></tr>
+              <tr><td>balance:31</td><td>&lt; → &lt;=</td><td><span class="mk-badge" data-status="NoCoverage">No coverage</span></td></tr>
+              <tr><td>ledger:42</td><td>− → +</td><td><span class="mk-badge" data-status="Timeout">Timeout</span></td></tr>
+              <tr><td>ledger:49</td><td>0 → 1</td><td><span class="mk-badge" data-status="CompileError">Compile error</span></td></tr>
+              <tr><td>ledger:55</td><td>== → !=</td><td><span class="mk-badge" data-status="RuntimeError">Runtime error</span></td></tr>
+              <tr><td>ledger:62</td><td>1 → 0</td><td><span class="mk-badge" data-status="Ignored">Ignored</span></td></tr>
+              <tr><td>orders:13</td><td>+ → −</td><td data-repeat="Killed"></td></tr>
+              <tr><td>orders:21</td><td>&lt; → &gt;</td><td data-repeat="Killed"></td></tr>
+              <tr><td>orders:33</td><td>1 → 0</td><td data-repeat="Killed"></td></tr>
+              <tr><td>orders:58</td><td>== → !=</td><td data-repeat="Killed"></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <output class="mk-mono" id="count" for="filter"></output>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <div class="mk-row">
+      <a href="mutantkit.css" download>Download CSS</a>
+      <a href="flight.svg" download="mutantkit-flight.svg">Download Fang banner</a>
+      <a href="README.md">Usage guide</a>
+      <a href="#identity">Back to top ↑</a>
+    </div>
+    <div class="mk-row">
+      <span>© 2025–2026 <a href="https://www.nimblesite.co/">NIMBLESITE PTY LTD</a>, Australia</span>
+      <a href="https://github.com/Nimblesite/osprey">Osprey on GitHub ↗</a>
+    </div>
+  </footer>
+  <output class="mk-mono" id="notice" role="status"></output>
+</body>
+</html>

@@ -89,7 +89,7 @@ One edit to one file. The engine verifies `original` against the bytes at `span`
 
 ### Mutant identity [MODEL-MUTANT-ID]
 
-`id` is the first 16 hex digits of SHA-256 over: the file path, the operator id, `original`, `replacement`, the text of the enclosing declaration with whitespace runs collapsed, and the index of this occurrence within it. It does not include a line number. Code moving up or down a file keeps its ids, so cached verdicts and suppressions survive unrelated edits.
+`id` is the first 16 lower-case hex digits of SHA-256 over six fields, in order: the file path, the operator id, `original`, `replacement`, the text of the enclosing declaration, and the 0-based decimal index of this occurrence within it. Each field is its UTF-8 byte length in decimal, `:`, its bytes, then `\n`, so no field can run into the next. In the declaration every run of space, tab, `\n` and `\r` becomes one space, and runs at either end are dropped. [tests/conformance/mutant-id-vectors.json](../../tests/conformance/mutant-id-vectors.json) holds inputs and ids every implementation must reproduce. It does not include a line number. Code moving up or down a file keeps its ids, so cached verdicts and suppressions survive unrelated edits.
 
 ### Skip reason [MODEL-SKIP]
 
@@ -260,7 +260,7 @@ Schemata are an optimization with a proof obligation: with the switch unset the 
 
 ### Nothing escapes [SAFETY-CLEANUP]
 
-When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner).
+When the engine exits, by any route, no process it started is still running and no scratch folder remains. Child processes die with the engine ([RUN-PARENT-DEATH](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/TestRunner.md) is the same rule in Osprey's own runner). On Osprey 0.46.3 a child outlives a `SIGKILL`ed parent ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), and the engine does not ship before that is fixed.
 
 ### Untrusted input [SAFETY-INPUT]
 
@@ -455,10 +455,17 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 
 | Need | State |
 | --- | --- |
-| Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the first release |
+| Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the engine's first release |
+| Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.3 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Blocks [SAFETY-CLEANUP] |
 | Start a process from an argument list, in a folder, capturing output | Present (`runArgv`) |
-| Many child processes at once, from fibers | Present; to be measured at 16 workers |
-| Copy a directory tree | No builtin: written here over `listDir` and the byte file functions, or requested upstream if too slow |
-| SHA-256 | To be confirmed in the released standard library |
-| Per-test coverage from `osprey test` | Missing: per suite only. `osprey-test` runs one filtered pass per case until it exists |
-| Osprey types and tdbin codecs generated from typeDiagram | typeDiagram emits Osprey types; an Osprey tdbin codec is to be confirmed |
+| Many child processes at once, from fibers | Present. Measured on 0.46.2: 16 fibers, ten minutes, 486,921 `runArgv` runs all correct, open handles flat, no child left |
+| Copy a directory tree | No builtin; written here over `listDir` and the byte file functions. Measured on 0.46.2: 10,000 files in 1.83 s against 1.96 s for `cp -R` |
+| SHA-256 | Missing from the standard library: [osprey#771](https://github.com/Nimblesite/osprey/issues/771) |
+| Per-test coverage from `osprey test` | Missing: per suite only ([osprey#772](https://github.com/Nimblesite/osprey/issues/772)). `osprey-test` runs one filtered pass per case until it exists |
+| Osprey types and tdbin codecs generated from typeDiagram | Types: typediagram-core 0.14.0 emits Osprey ML (`generateOspreyModule`), not yet offered by the CLI. Codec: missing. Both asked in [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96); program plugins use `--protocol json` until the codec lands |
+
+### Pin and packages [DEPEND-OSPREY-PIN]
+
+The compiler is pinned in one place, [scripts/pins](../../scripts/pins), with every other pinned tool: one released version and the SHA-256 of each platform's archive on its GitHub release. Everything that installs Osprey reads it and refuses an archive whose digest differs; a bump changes that file and nothing else.
+
+MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]) and `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command). A plugin written by someone else is its own package in its own organization.

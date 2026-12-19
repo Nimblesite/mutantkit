@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="MutantKit logo: a mutant osprey with three glowing green eyes" height="200">
+  <img src="docs/assets/logo.svg" alt="Fang, the four-winged MutantKit osprey with twin blue eyes" height="200">
 </p>
 
 <h1 align="center">MutantKit</h1>
@@ -13,7 +13,8 @@
   <a href="docs/specs/framework.md"><b>Spec</b></a> ·
   <a href="docs/specs/research.md">Research</a> ·
   <a href="docs/models/mutation.td">Model</a> ·
-  <a href="docs/plans/framework.md">Plan</a>
+  <a href="docs/plans/framework.md">Plan</a> ·
+  <a href="docs/design/README.md">Design system</a>
 </p>
 
 <h2>What this is</h2>
@@ -34,7 +35,7 @@
 
 <h2>Status</h2>
 
-<p><b>Specification only. There is no code yet.</b> This repository holds the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>. The first release is blocked on one Osprey runtime feature, killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>).</p>
+<p><b>The contract is in code; the engine is not.</b> The model generates Rust and Osprey types with mutant ids (Phase 1). Beside it are the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>. The engine's first release is blocked on two Osprey runtime features: killing a process tree at a deadline (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>), and a child process dying with a killed parent (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>).</p>
 
 <h2>Where it is going</h2>
 
@@ -60,10 +61,18 @@
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
-  <tr><td><code>make _ci</code></td><td>Everything CI runs</td></tr>
+  <tr><td><code>make _models</code></td><td>Regenerate the Rust and Osprey model code from <code>docs/models/mutation.td</code></td></tr>
+  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
   <tr><td><code>make _help</code></td><td>Every target</td></tr>
 </table>
 
 <h2>Licence</h2>
 
-<p>MIT, © NIMBLESITE PTY LTD, Australia (<a href="LICENSE">LICENSE</a>). MutantKit is an independent project. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
+<p>MutantKit is an independent project. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
+
+<hr>
+<p align="center">
+  © 2025–2026 <a href="https://www.nimblesite.co/">NIMBLESITE PTY LTD</a>, Australia ·
+  <a href="https://github.com/Nimblesite/osprey">Osprey on GitHub</a> ·
+  <a href="LICENSE">MIT licence</a>
+</p>

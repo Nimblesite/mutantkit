@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" role="img" aria-labelledby="title">
+  <title id="title">Fang in flight, the MutantKit osprey</title>
+  <rect width="900" height="340" fill="#203cff"/>
+  <path fill="#090a10" d="M26 5Q245 6 411 39L324 2C596 8 748 71 828 211
+    C858 245 857 285 817 326C835 252 773 248 664 246Q558 241 495 336
+    Q386 294 203 324L383 291Q225 244 46 245L315 194Q188 127 0 92L290 115Z"/>
+  <path fill="#fff" d="M147 32Q365 28 549 90L447 25
+    C574 39 754 99 807 221C657 118 390 163 147 32Z"/>
+  <path fill="#fff" d="M242 223Q435 179 601 240Q524 235 471 293Q386 233 242 223Z"/>
+  <path fill="#203cff" d="M443 132 565 174 620 216 529 210Z M584 153 790 233 680 226Z"/>
+</svg>

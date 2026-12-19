@@ -1,0 +1,11 @@
+[project]
+name = "model_roundtrip"
+source_roots = [".", "../src", "../conformance"]
+default_namespace = "mutantkit_model"
+entry = "main.ospml"
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

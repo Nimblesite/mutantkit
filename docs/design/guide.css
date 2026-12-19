@@ -1,0 +1,212 @@
+body { margin: 0 }
+button, a { color: inherit; font: inherit; cursor: pointer }
+button { padding: 0; border: 0; background: none }
+svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+.wrap { width: min(1200px, 89%); margin-inline: auto }
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--mk-surface);
+  border-bottom: 1px solid var(--mk-line);
+}
+header .wrap, .brand, nav, .split, .modes, .type > div { display: flex; align-items: center }
+header .wrap, .split { justify-content: space-between }
+header .wrap { height: 76px }
+.brand, nav a { text-decoration: none }
+.brand { gap: 10px }
+.brand img { background: white; border-radius: 3px; padding: 2px }
+nav { height: 100%; gap: clamp(20px, 3vw, 44px) }
+nav a {
+  height: 100%;
+  display: grid;
+  align-items: center;
+  position: relative;
+  color: var(--mk-secondary);
+  font-size: .9375rem;
+  font-weight: 500;
+}
+nav a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: currentColor;
+  transform: scaleX(0);
+}
+nav a:is([aria-current], :hover, :focus-visible) { color: var(--mk-action) }
+nav a:is([aria-current], :hover, :focus-visible)::after { transform: scaleX(1) }
+#theme { min-width: 94px; border-color: var(--mk-line) }
+section { padding-block: clamp(44px, 4vw, 64px); scroll-margin-top: 76px }
+section + section, footer { border-top: 1px solid var(--mk-line) }
+.split { flex-wrap: wrap; gap: 16px }
+.eyebrow { display: flex; align-items: center; gap: 12px; color: var(--mk-action); margin-bottom: 14px }
+.eyebrow::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 14px;
+  transform: skewX(-28deg);
+  margin-left: 4px;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
+}
+.modes { padding: 3px; border: 1px solid var(--mk-line); border-radius: 6px; background: var(--mk-surface) }
+.modes button { padding: 9px 18px; font-size: .875rem; font-weight: 600; color: var(--mk-secondary); border-radius: 3px }
+.modes [aria-pressed=true] { background: var(--mk-text); color: var(--mk-surface) }
+.showcase { margin-top: 16px; display: grid; grid-template-columns: 1.65fr 1fr }
+.plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: clamp(416px, 33vw, 488px);
+  background: white;
+  color: var(--mk-ink);
+  border: 1px solid var(--mk-line);
+  container-type: inline-size;
+}
+.plate::before, .plate::after {
+  content: "+";
+  font: 24px/1 var(--mk-mono);
+  position: absolute;
+  left: 20px;
+  top: 18px;
+  color: var(--mk-cobalt);
+  text-shadow: calc(100cqw - 54px) 0;
+}
+.plate::after { top: auto; bottom: 18px }
+.lockup { position: relative; width: 100%; display: flex; align-items: center; justify-content: center; font-size: 7.4cqw }
+#symbol { width: min(46cqw, 330px) }
+.lockup:has([aria-hidden="false"]) #symbol { width: 16cqw }
+.lockup .mk-wordmark { max-width: 67cqw; margin-left: 2.5cqw; overflow: clip; padding-right: .08em }
+.lockup [aria-hidden="true"] { max-width: 0; padding: 0; margin-left: 0; opacity: 0; visibility: hidden }
+.assets {
+  position: relative;
+  isolation: isolate;
+  justify-content: space-between;
+  padding: clamp(28px, 3vw, 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  background: var(--mk-ink);
+  color: white;
+}
+.assets .mk-label { color: #99baff }
+.assets h3 { font: italic 900 3.5rem/1 "Arial Black", var(--mk-sans); text-transform: uppercase; margin: 12px 0; letter-spacing: -.035em }
+.assets p { color: #c3c8d7; margin: 0; max-width: 38ch }
+.sizes { display: flex; gap: 32px; align-items: end; color: #c3c8d7 }
+.sizes span { display: grid; justify-items: center; gap: 8px }
+.sizes img { box-sizing: content-box; background: white; padding: 6px; border-radius: 3px }
+.downloads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto }
+.downloads .mk-button { min-height: 48px; padding-inline: 8px; color: white; background: var(--mk-cobalt) }
+.downloads .mk-button--outline { background: white; color: var(--mk-ink) }
+.downloads .mk-button:not(:disabled):hover { background: #1833db; color: white }
+.specs { margin-top: 14px; color: var(--mk-secondary); font-size: .75rem }
+h3.mk-heading { margin: 40px 0 16px }
+.mk-panel h3.mk-heading { margin-top: 0 }
+.swatches, .samples { display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr) }
+.swatches button { text-align: left; border: 1px solid var(--mk-line); background: var(--mk-surface) }
+.swatches button:hover { border-color: var(--mk-action) }
+.chip { display: block; height: 110px; border-bottom: 1px solid var(--mk-line) }
+.swatches .split { padding: 12px 16px; gap: 4px }
+.swatches code { color: var(--mk-secondary) }
+#tokens { grid-template-columns: repeat(4, 1fr) }
+#tokens .chip { height: 64px }
+.type > div { padding-block: 16px; gap: 10px }
+.type > div + div { border-top: 1px solid var(--mk-line) }
+.type > div > :first-child { width: 28%; color: var(--mk-secondary) }
+#spacing { display: flex; flex-wrap: wrap; gap: 24px; align-items: end }
+#spacing span { display: grid; gap: 8px }
+#spacing span::before { content: ""; background: var(--mk-cobalt); height: var(--size); width: 32px }
+.samples { grid-template-columns: repeat(2, 1fr); margin-top: 32px }
+#target { width: 100px; margin-left: 8px }
+#hint { margin-top: 8px; color: var(--mk-secondary) }
+#target:invalid + #hint { color: var(--mk-negative) }
+.report { margin-top: 32px }
+.report h3.mk-heading { margin-bottom: 0 }
+.mk-meter { margin-top: 16px }
+.report p { margin-bottom: 36px }
+.overflow { overflow: auto; margin-block: 14px; white-space: nowrap }
+#notice:not(:empty) { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--mk-text); color: var(--mk-surface); padding: 12px 18px }
+footer { padding-block: 32px; font-size: .875rem }
+footer .mk-row + .mk-row { margin-top: 24px; color: var(--mk-secondary) }
+footer .mk-row > a:last-child { margin-left: auto }
+footer a:hover { color: var(--mk-action) }
+@media (max-width: 950px) {
+  .showcase { grid-template-columns: 1.3fr 1fr }
+  #symbol { width: 60cqw }
+  #tokens { grid-template-columns: repeat(2, 1fr) }
+  .samples { grid-template-columns: 1fr }
+}
+@media (max-width: 760px) {
+  header .wrap { flex-wrap: wrap; height: 110px; padding-top: 12px; gap: 6px }
+  nav { order: 3; height: 46px; width: 100%; justify-content: space-between; gap: 0 }
+  nav a { font-size: clamp(.73rem, 3.35vw, .875rem) }
+  section { scroll-margin-top: 110px; padding-block: 32px }
+  .showcase { grid-template-columns: 1fr; margin-top: 20px }
+  .plate { min-height: auto; height: min(72vw, 390px) }
+  #symbol { width: min(48cqw, 256px) }
+  .assets { gap: 22px; padding: 20px }
+  .assets h3 { font-size: 2.75rem }
+  .specs { gap: 4px; font-size: .7rem }
+  .type > div { flex-direction: column; align-items: start }
+  .type > div > :first-child { width: auto }
+  .swatches { gap: 8px }
+  .swatches .split { padding: 8px; font-size: .875rem }
+  .mk-panel { padding: 16px }
+  .chip { height: 80px }
+  .modes button { padding: 8px 12px }
+}
+#identity { padding-top: 0 }
+.mk-banner .eyebrow { color: white; margin-bottom: 12px }
+.mk-banner .eyebrow::before { color: #a1e4ff }
+.toolbar { margin-top: 32px }
+.toolbar .mk-heading { font-size: 1.75rem }
+.assets::before {
+  content: "";
+  position: absolute;
+  width: 28%;
+  height: 42px;
+  bottom: 0;
+  right: 0;
+  z-index: -1;
+  background: repeating-linear-gradient(-52deg, #1e2a73 0 3px, transparent 3px 9px);
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+}
+.assets .mk-button { border-radius: 0; clip-path: polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px) }
+.assets .mk-button:focus-visible { box-shadow: inset 0 0 0 3px white }
+.plate { overflow: hidden; isolation: isolate }
+.reticle {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#92a5d5 .9px, transparent 1px) center / 14px 14px;
+  mask-image: radial-gradient(ellipse, transparent 45%, #0008 98%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+  html, header, .mk-panel, .mk-prose, .mk-badge, .modes, .modes button,
+  .eyebrow, .swatches button, .chip, nav a, footer a, tbody tr {
+    transition: background-color var(--mk-speed), color var(--mk-speed), border-color var(--mk-speed), transform var(--mk-speed) var(--mk-ease);
+  }
+  nav a::after, #theme svg { transition: transform var(--mk-reveal) var(--mk-ease) }
+  [data-theme="dark"] #theme svg { transform: rotate(45deg) }
+  .mk-banner .mk-display { animation: arrive var(--mk-reveal) var(--mk-ease) }
+  .lockup img { animation: dive var(--mk-reveal) var(--mk-ease); transition: width var(--mk-reveal) var(--mk-ease) }
+  .lockup .mk-wordmark {
+    transition: max-width var(--mk-reveal) var(--mk-ease), margin-left var(--mk-reveal),
+      opacity var(--mk-speed), visibility var(--mk-reveal);
+  }
+  #notice:not(:empty) { animation: arrive var(--mk-speed) ease-out }
+  @keyframes arrive { from { opacity: .3; translate: 0 5px } }
+  @keyframes dive { from { opacity: .3; translate: -10px -6px } }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .swatches button:hover, .downloads a:hover { transform: translateY(-2px) }
+  tbody tr:hover { background: var(--mk-canvas) }
+}
+@media (max-width: 500px) {
+  footer .mk-row > a:last-child { margin-left: 0 }
+  .downloads .mk-button { font-size: .8125rem }
+  .toolbar { margin-top: 22px; gap: 8px }
+  .toolbar .mk-heading { font-size: 1.18rem }
+  .modes button { padding-inline: 8px; font-size: .8125rem }
+}

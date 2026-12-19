@@ -1,0 +1,77 @@
+// JSON encoding and decoding support for generated codecs [MODEL-SOURCE] [PROTOCOL-FRAMING].
+
+jsonEncodeOption(opt, encFn) =
+    match opt
+        Some value => encFn value
+        None => JsonNull
+
+jsonEncodeList(items, encFn) =
+    JsonArray (mapList items encFn)
+
+jsonExpectObject j =
+    match j
+        JsonObject _ => Success(value = j)
+        _ => Error(message = "expected JSON object")
+
+jsonReadFloat j =
+    match j
+        JsonFloat value => Success(value = value)
+        JsonInt value => Success(value = toFloat value)
+        _ => Error(message = "expected JSON number")
+
+jsonReadBool j =
+    match j
+        JsonBool value => Success(value = value)
+        _ => Error(message = "expected JSON boolean")
+
+jsonReadOption(j, reader) =
+    match j
+        JsonNull => Success(value = None)
+        other =>
+            match reader other
+                Success value => Success(value = Some(value = value))
+                Error message => Error(message = message)
+
+jsonReadListAcc(items, acc, reader) =
+    match items
+        [] => Success(value = acc)
+        [head, ...tail] =>
+            match reader head
+                Success value => jsonReadListAcc(tail, listAppend acc value, reader)
+                Error message => Error(message = message)
+
+jsonReadList(j, reader) =
+    match j
+        JsonArray items => jsonReadListAcc(items, [], reader)
+        _ => Error(message = "expected JSON array")
+
+jsonReqField(j, name, reader) =
+    match jsonField j name
+        Success value => reader value
+        Error _ => Error(message = "missing required field: ${name}")
+
+jsonOptField(j, name, reader) =
+    match jsonField j name
+        Success value => jsonReadOption(value, reader)
+        Error _ => Success(value = None)
+
+jsonDecodeAnd(text, reader) =
+    match jsonDecode text
+        Success parsed => reader parsed
+        Error message => Error(message = message)
+
+jsonTryVariant(j, name, reader, wrap) =
+    match jsonField j name
+        Success raw =>
+            match reader raw
+                Success value => Some(value = Success(value = wrap value))
+                Error message => Some(value = Error(message = message))
+        Error _ => None
+
+jsonPickVariant(attempts, missingMsg) =
+    match attempts
+        [] => Error(message = missingMsg)
+        [head, ...tail] =>
+            match head ()
+                Some res => res
+                None => jsonPickVariant(tail, missingMsg)

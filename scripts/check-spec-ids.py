@@ -4,11 +4,10 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from collections import Counter
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from repo_files import ROOT, tracked
+
 SLUG = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+"
 DEFINED = re.compile(rf"^#+ .*\[({SLUG})\]\s*$", re.MULTILINE)
 CITED = re.compile(rf"\[({SLUG})\]")
@@ -33,8 +32,7 @@ KEY_ROW = re.compile(rf"^\| ({NAME}) \|", re.MULTILINE)
 
 
 def texts(pattern: str) -> dict[str, str]:
-    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", pattern], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return {name: (ROOT / name).read_text(encoding="utf-8") for name in listed.splitlines() if (ROOT / name).is_file()}
+    return {str(path.relative_to(ROOT)): path.read_text(encoding="utf-8") for path in tracked(pattern)}
 
 
 def known(found: str, defined: Counter[str]) -> bool:

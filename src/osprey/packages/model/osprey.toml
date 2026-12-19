@@ -1,0 +1,16 @@
+[project]
+name = "model"
+source_roots = ["src"]
+default_namespace = "mutantkit_model"
+
+[package]
+name = "@mutantkit/model"
+license = "MIT"
+summary = "MutantKit contract types, mutant identity, and wire codecs generated from docs/models/mutation.td"
+keywords = ["testing", "mutation-testing", "model"]
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

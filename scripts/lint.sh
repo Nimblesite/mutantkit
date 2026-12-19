@@ -3,6 +3,8 @@
 # laptop and CI agree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck disable=SC1091
+. scripts/pins
 
 tool() { uvx --quiet --from "$1" "${@:2}"; }
 tracked() { git ls-files -co --exclude-standard -- "$@"; }
@@ -25,13 +27,68 @@ echo "==> Links and spec IDs"
 python3 scripts/check-links.py
 python3 scripts/check-spec-ids.py
 
-echo "==> The model is valid typeDiagram and frames as tdbin [MODEL-SOURCE]"
-npx --yes typediagram@0.14.0 verify docs/models/mutation.td
+echo "==> The model and engine name no language or test tool [ARCH-ROLES]"
+python3 scripts/check-neutral.py
+cases=$(mktemp -d)
+trap 'rm -rf "$cases"' EXIT
+fails() { printf '%s\n' "$2" > "$cases/$1"; ! python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral passed $1: $2"; exit 1; }; }
+passes() { printf '%s\n' "$2" > "$cases/$1"; python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral failed $1: $2"; exit 1; }; }
+fails type.td 'type DartMutant { x: Int }'
+fails field.td 'type Run { jest_config: String }'
+fails pair.td 'type TreeSitterNode { x: Int }'
+fails upper.td 'union Lang { PYTHON {} }'
+fails ext.md 'neutral'
+fails code.ospml 'let runner = "pytest" // neutral'
+passes note.ospml 'let x = 1 // the dart pack'
+passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
+passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
+
+echo "==> The coverage gate fails below a floor [CI-PHASES]"
+printf 'SF:a.rs\nLF:4\nLH:1\nend_of_record\nSF:b.rs\nLF:4\nLH:3\nend_of_record\n' > "$cases/rust.lcov"
+printf '{"files":{"a.osp":{"lines":{"1":2,"2":0,"3":1,"4":0}}}}' > "$cases/osprey.json"
+gate() { printf '{"rust": %s, "osprey": %s}' "$1" "$2" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" > /dev/null; }
+gate 50 50 || { echo "coverage gate failed at its floors (rust 50%, osprey 50%)"; exit 1; }
+! gate 50.01 50 || { echo "coverage gate passed rust 50% under a 50.01% floor"; exit 1; }
+! gate 50 75 || { echo "coverage gate passed osprey 50% under a 75% floor"; exit 1; }
+
+echo "==> Editor colours come from the design system (docs/design/mutantkit.css)"
+stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)
+[ -z "$stray" ] || { echo ".vscode/settings.json colours not in docs/design/mutantkit.css: $stray"; exit 1; }
+
+echo "==> The model is valid typeDiagram, frames as tdbin, and its generated code is current [MODEL-SOURCE]"
+npx --yes "typediagram@$TYPEDIAGRAM_VERSION" verify docs/models/mutation.td
+scripts/models.sh --check
+mkdir -p "$cases/stale"
+! scripts/models.sh --check --out "$cases/stale" > /dev/null 2>&1 || { echo "models.sh --check passed on missing generated files"; exit 1; }
+scripts/models.sh --out "$cases/stale" > /dev/null
+printf '\n// drift\n' >> "$cases/stale/src/osprey/packages/model/src/types.ospml"
+! scripts/models.sh --check --out "$cases/stale" > /dev/null 2>&1 || { echo "models.sh --check passed on drifted generated file"; exit 1; }
+
+echo "==> A pinned download is refused unless its SHA-256 matches"
+mkdir "$cases/pkg" && echo tool > "$cases/pkg/tool" && tar -czf "$cases/pkg.tar.gz" -C "$cases/pkg" tool
+pkg_sha=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$cases/pkg.tar.gz")
+! scripts/fetch-pinned.sh "file://$cases/pkg.tar.gz" "${pkg_sha//?/0}" "$cases/bad" 2> /dev/null || { echo "fetch-pinned accepted a wrong SHA-256"; exit 1; }
+[ ! -e "$cases/bad" ] || { echo "fetch-pinned unpacked an archive it refused"; exit 1; }
+scripts/fetch-pinned.sh "file://$cases/pkg.tar.gz" "$pkg_sha" "$cases/good" && [ "$(cat "$cases/good/tool")" = tool ] || { echo "fetch-pinned refused its pinned archive"; exit 1; }
+
+echo "==> Duplication under the .deslop.toml ceiling (https://deslop.live/docs/for-ai/)"
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) deslop_platform=macos-arm64 deslop_sha=$DESLOP_SHA256_MACOS_ARM64 ;;
+  Linux-x86_64) deslop_platform=linux-x64 deslop_sha=$DESLOP_SHA256_LINUX_X64 ;;
+  *) echo "no deslop pinned for $(uname -s)-$(uname -m)"; exit 1 ;;
+esac
+deslop_dir="${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/deslop-$DESLOP_VERSION-$deslop_platform"
+scripts/fetch-pinned.sh "https://github.com/Nimblesite/Deslop/releases/download/v$DESLOP_VERSION/deslop-$DESLOP_VERSION-$deslop_platform.tar.gz" "$deslop_sha" "$deslop_dir"
+"$deslop_dir/deslop-$DESLOP_VERSION-$deslop_platform/deslop" . --nohtml --nojson --output "$cases/deslop" > /dev/null 2>&1 || { cat "$cases/deslop.txt"; exit 1; }
+head -2 "$cases/deslop.txt"
+
+echo "==> Pins that cannot source scripts/pins match it"
+grep -q "tag = \"v$TYPEDIAGRAM_VERSION\"" src/toolchain/crates/mutantkit-model/Cargo.toml || { echo "Cargo.toml's tdbin tag is not v$TYPEDIAGRAM_VERSION (scripts/pins)"; exit 1; }
 
 echo "==> Shell, Python, workflows"
-tool shellcheck-py==0.12.0.1 shellcheck scripts/*.sh
-tool ruff==0.17.7 ruff check scripts/*.py
-tool ruff==0.17.7 ruff format --check scripts/*.py
-tool actionlint-py==1.7.12.24 actionlint
+tool "shellcheck-py==$SHELLCHECK_PY_VERSION" shellcheck scripts/*.sh
+tool "ruff==$RUFF_VERSION" ruff check scripts/*.py
+tool "ruff==$RUFF_VERSION" ruff format --check scripts/*.py
+tool "actionlint-py==$ACTIONLINT_PY_VERSION" actionlint
 unpinned=$(grep -rnE 'uses: [^./]' .github | grep -vE '@[0-9a-f]{40} # ' || true)
 [ -z "$unpinned" ] || { echo "pin each action to a commit SHA with its version in a comment:"; echo "$unpinned"; exit 1; }

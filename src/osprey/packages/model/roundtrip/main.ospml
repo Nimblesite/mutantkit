@@ -1,0 +1,24 @@
+// Cross-language round-trip driver in Osprey ML [PROTOCOL-MESSAGES].
+// Reads a JSON corpus file written by a peer, decodes every message into typed Osprey values,
+// re-encodes them, and writes the result to the output path.
+
+cycleFile(inPath, outPath) =
+    use raw <- andThen (readFile inPath)
+    use corpus <- andThen (decodeCorpus raw)
+    use encoded <- andThen (encodeCorpus corpus)
+    writeFile outPath encoded
+
+main () =
+    argv = args ()
+    match listLength argv == 2
+        false =>
+            print "usage: roundtrip <in.json> <out.json>"
+            1
+        true =>
+            inPath = listGet argv 0 ?: ""
+            outPath = listGet argv 1 ?: ""
+            match cycleFile(inPath, outPath)
+                Success _ => 0
+                Error message =>
+                    print "roundtrip error: ${message}"
+                    1

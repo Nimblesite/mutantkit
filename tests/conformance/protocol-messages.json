@@ -1,0 +1,682 @@
+{
+  "generatorRequests": [
+    "DescribeGenerator",
+    {
+      "Generate": {
+        "root": "/work/sample-project",
+        "files": [
+          {
+            "path": "src/math.src",
+            "contentHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "language": "alpha"
+          },
+          {
+            "path": "src/util.src",
+            "contentHash": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "language": "beta"
+          }
+        ],
+        "operatorIds": [
+          "core/arithmetic.swap",
+          "core/relational.boundary",
+          "alpha/null.guard"
+        ]
+      }
+    },
+    {
+      "Weave": {
+        "root": "/work/sample-project",
+        "file": {
+          "path": "src/math.src",
+          "contentHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "language": "alpha"
+        },
+        "mutantIds": [
+          "3f2f7a53c324532a",
+          "5259931ad2cc610d"
+        ]
+      }
+    },
+    "StopGenerator"
+  ],
+  "generatorReplies": [
+    {
+      "GeneratorDescribed": {
+        "name": "sample-generator",
+        "version": "0.1.0",
+        "modelVersion": 1,
+        "languages": ["alpha", "beta"],
+        "suffixes": [".src", ".mod"],
+        "operators": [
+          {
+            "id": "core/arithmetic.swap",
+            "category": "Arithmetic",
+            "reportName": "ArithmeticOperator",
+            "summary": "Swap arithmetic operator",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/relational.boundary",
+            "category": "Relational",
+            "reportName": "EqualityOperator",
+            "summary": "Shift relational boundary",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/logical.swap",
+            "category": "Logical",
+            "reportName": "LogicalOperator",
+            "summary": "Swap logical connective",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/unary.remove",
+            "category": "Unary",
+            "reportName": "UnaryOperator",
+            "summary": "Drop unary operator",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/assign.swap",
+            "category": "Assignment",
+            "reportName": "AssignmentOperator",
+            "summary": "Swap compound assignment",
+            "inDefaultSet": false
+          },
+          {
+            "id": "core/bitwise.swap",
+            "category": "Bitwise",
+            "reportName": "BitwiseOperator",
+            "summary": "Swap bitwise operator",
+            "inDefaultSet": false
+          },
+          {
+            "id": "core/literal.boolean",
+            "category": "Literal",
+            "reportName": "BooleanLiteral",
+            "summary": "Flip boolean literal",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/conditional.force",
+            "category": "Conditional",
+            "reportName": "ConditionalExpression",
+            "summary": "Force branch condition",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/stmt.delete",
+            "category": "StatementDeletion",
+            "reportName": "StatementDeletion",
+            "summary": "Delete statement",
+            "inDefaultSet": false
+          },
+          {
+            "id": "core/call.remove",
+            "category": "CallDeletion",
+            "reportName": "CallRemoval",
+            "summary": "Remove unused call",
+            "inDefaultSet": true
+          },
+          {
+            "id": "core/return.default",
+            "category": "ReturnValue",
+            "reportName": "ReturnValue",
+            "summary": "Return default value",
+            "inDefaultSet": true
+          },
+          {
+            "id": "alpha/null.guard",
+            "category": { "LanguageSpecific": "null-safety" },
+            "reportName": "NullSafety",
+            "summary": "Drop null guard",
+            "inDefaultSet": false
+          },
+          {
+            "id": "learned/bug-pattern",
+            "category": { "Learned": "mined-v1" },
+            "reportName": "LearnedPattern",
+            "summary": "Apply mined fault template",
+            "inDefaultSet": false
+          }
+        ],
+        "schemata": true
+      }
+    },
+    {
+      "Generated": {
+        "mutants": [
+          {
+            "id": "3f2f7a53c324532a",
+            "file": "src/math.src",
+            "span": {
+              "startByte": 24,
+              "endByte": 25,
+              "startLine": 3,
+              "startColumn": 12,
+              "endLine": 3,
+              "endColumn": 13
+            },
+            "original": "<",
+            "replacement": "<=",
+            "operatorId": "core/relational.boundary",
+            "generator": "sample-generator",
+            "description": "`a < b` becomes `a <= b`",
+            "confidence": null
+          },
+          {
+            "id": "5259931ad2cc610d",
+            "file": "src/math.src",
+            "span": {
+              "startByte": 60,
+              "endByte": 64,
+              "startLine": 7,
+              "startColumn": 5,
+              "endLine": 7,
+              "endColumn": 9
+            },
+            "original": "true",
+            "replacement": "false",
+            "operatorId": "learned/bug-pattern",
+            "generator": "sample-generator",
+            "description": "`true` becomes `false`",
+            "confidence": 0.875
+          }
+        ],
+        "skipped": [
+          {
+            "mutant": {
+              "id": "aaaa0000bbbb1111",
+              "file": "src/math.src",
+              "span": {
+                "startByte": 100,
+                "endByte": 108,
+                "startLine": 12,
+                "startColumn": 3,
+                "endLine": 12,
+                "endColumn": 11
+              },
+              "original": "log(msg)",
+              "replacement": "",
+              "operatorId": "core/call.remove",
+              "generator": "sample-generator",
+              "description": "remove logging call",
+              "confidence": null
+            },
+            "reason": { "Arid": "logging-call" }
+          },
+          {
+            "mutant": {
+              "id": "bbbb1111cccc2222",
+              "file": "src/math.src",
+              "span": {
+                "startByte": 120,
+                "endByte": 121,
+                "startLine": 15,
+                "startColumn": 9,
+                "endLine": 15,
+                "endColumn": 10
+              },
+              "original": "+",
+              "replacement": "-",
+              "operatorId": "core/arithmetic.swap",
+              "generator": "sample-generator",
+              "description": "swap + with -",
+              "confidence": null
+            },
+            "reason": {
+              "Suppressed": {
+                "reason": "equivalent on zero",
+                "by": "comment"
+              }
+            }
+          },
+          {
+            "mutant": {
+              "id": "cccc2222dddd3333",
+              "file": "src/util.src",
+              "span": {
+                "startByte": 5,
+                "endByte": 6,
+                "startLine": 1,
+                "startColumn": 6,
+                "endLine": 1,
+                "endColumn": 7
+              },
+              "original": ">",
+              "replacement": ">=",
+              "operatorId": "core/relational.boundary",
+              "generator": "sample-generator",
+              "description": "outside diff",
+              "confidence": null
+            },
+            "reason": "OutOfScope"
+          },
+          {
+            "mutant": {
+              "id": "dddd3333eeee4444",
+              "file": "src/util.src",
+              "span": {
+                "startByte": 15,
+                "endByte": 17,
+                "startLine": 2,
+                "startColumn": 4,
+                "endLine": 2,
+                "endColumn": 6
+              },
+              "original": "&&",
+              "replacement": "||",
+              "operatorId": "core/logical.swap",
+              "generator": "sample-generator",
+              "description": "dropped by sampling",
+              "confidence": null
+            },
+            "reason": { "Sampled": { "value": 4242 } }
+          },
+          {
+            "mutant": {
+              "id": "eeee4444ffff5555",
+              "file": "src/util.src",
+              "span": {
+                "startByte": 30,
+                "endByte": 31,
+                "startLine": 4,
+                "startColumn": 2,
+                "endLine": 4,
+                "endColumn": 3
+              },
+              "original": "!",
+              "replacement": "",
+              "operatorId": "core/unary.remove",
+              "generator": "sample-generator",
+              "description": "equivalent to original",
+              "confidence": null
+            },
+            "reason": { "Equivalent": { "mutantId": null } }
+          },
+          {
+            "mutant": {
+              "id": "ffff555500006666",
+              "file": "src/util.src",
+              "span": {
+                "startByte": 40,
+                "endByte": 42,
+                "startLine": 5,
+                "startColumn": 2,
+                "endLine": 5,
+                "endColumn": 4
+              },
+              "original": "==",
+              "replacement": "!=",
+              "operatorId": "core/relational.negate",
+              "generator": "sample-generator",
+              "description": "twin mutant",
+              "confidence": null
+            },
+            "reason": { "Equivalent": { "mutantId": "3f2f7a53c324532a" } }
+          }
+        ]
+      }
+    },
+    {
+      "Woven": {
+        "file": "src/math.src",
+        "content": "fn clamp(a, b) = if env(\"MK_ACTIVE\") == \"1\" { a <= b } else { a < b }",
+        "switchVariable": "MK_ACTIVE"
+      }
+    },
+    {
+      "GeneratorRefused": "content hash mismatch for src/math.src"
+    }
+  ],
+  "runnerRequests": [
+    "DescribeRunner",
+    {
+      "RunBaseline": {
+        "root": "/tmp/mk-scratch/worker-0",
+        "worker": 0
+      }
+    },
+    {
+      "RunMutant": {
+        "workspace": {
+          "root": "/tmp/mk-scratch/worker-1",
+          "worker": 1
+        },
+        "mutantId": "3f2f7a53c324532a",
+        "testIds": ["suite/clamp_low", "suite/clamp_high"],
+        "deadlineMillis": 7500
+      }
+    },
+    "StopRunner"
+  ],
+  "runnerReplies": [
+    {
+      "RunnerDescribed": {
+        "name": "sample-runner",
+        "version": "0.1.0",
+        "modelVersion": 1,
+        "perTestCoverage": true,
+        "testSelection": true,
+        "testAttribution": true,
+        "artifactHash": true,
+        "distinguishesBuild": true
+      }
+    },
+    {
+      "BaselineDone": {
+        "tests": [
+          {
+            "id": "suite/clamp_low",
+            "name": "clamp picks lower bound",
+            "file": "tests/math_test.src",
+            "baselineMillis": 12
+          },
+          {
+            "id": "suite/smoke",
+            "name": "anonymous suite check",
+            "file": null,
+            "baselineMillis": 4
+          }
+        ],
+        "coverage": {
+          "lines": [
+            {
+              "file": "src/math.src",
+              "line": 3,
+              "testIds": ["suite/clamp_low"]
+            },
+            {
+              "file": "src/util.src",
+              "line": 1,
+              "testIds": []
+            }
+          ]
+        },
+        "buildMillis": 420,
+        "testMillis": 16,
+        "artifactHash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      }
+    },
+    {
+      "BaselineDone": {
+        "tests": [],
+        "coverage": null,
+        "buildMillis": 0,
+        "testMillis": 0,
+        "artifactHash": null
+      }
+    },
+    {
+      "BaselineRed": {
+        "failedTestIds": ["suite/clamp_low"],
+        "output": "expected 1, got 2\n"
+      }
+    },
+    {
+      "RunDone": { "Passed": { "ids": ["suite/clamp_low"] } }
+    },
+    {
+      "RunDone": { "Failed": { "ids": ["suite/clamp_low", "suite/clamp_high"] } }
+    },
+    {
+      "RunDone": { "BuildFailed": "type error on line 3" }
+    },
+    {
+      "RunDone": { "Crashed": "signal 11" }
+    },
+    {
+      "RunnerRefused": "workspace outside scratch root"
+    }
+  ],
+  "events": [
+    {
+      "RunStarted": {
+        "root": "/work/sample-project",
+        "generators": [
+          {
+            "name": "sample-generator",
+            "version": "0.1.0",
+            "modelVersion": 1,
+            "languages": ["alpha"],
+            "suffixes": [".src"],
+            "operators": [],
+            "schemata": false
+          }
+        ],
+        "runner": {
+          "name": "sample-runner",
+          "version": "0.1.0",
+          "modelVersion": 1,
+          "perTestCoverage": false,
+          "testSelection": false,
+          "testAttribution": false,
+          "artifactHash": false,
+          "distinguishesBuild": true
+        }
+      }
+    },
+    {
+      "BaselineFinished": {
+        "tests": [],
+        "coverage": null,
+        "buildMillis": 100,
+        "testMillis": 50,
+        "artifactHash": null
+      }
+    },
+    {
+      "MutantsListed": {
+        "total": 12,
+        "toRun": 7
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "3f2f7a53c324532a",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 24,
+            "endByte": 25,
+            "startLine": 3,
+            "startColumn": 12,
+            "endLine": 3,
+            "endColumn": 13
+          },
+          "original": "<",
+          "replacement": "<=",
+          "operatorId": "core/relational.boundary",
+          "generator": "sample-generator",
+          "description": "`a < b` becomes `a <= b`",
+          "confidence": null
+        },
+        "status": { "Killed": { "ids": ["suite/clamp_low"] } },
+        "durationMillis": 35,
+        "cached": false
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "5259931ad2cc610d",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 60,
+            "endByte": 64,
+            "startLine": 7,
+            "startColumn": 5,
+            "endLine": 7,
+            "endColumn": 9
+          },
+          "original": "true",
+          "replacement": "false",
+          "operatorId": "core/literal.boolean",
+          "generator": "sample-generator",
+          "description": "flip bool",
+          "confidence": 0.5
+        },
+        "status": { "Survived": { "ids": ["suite/clamp_low"] } },
+        "durationMillis": 41,
+        "cached": true
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "1111222233334444",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 1,
+            "endByte": 2,
+            "startLine": 1,
+            "startColumn": 2,
+            "endLine": 1,
+            "endColumn": 3
+          },
+          "original": "+",
+          "replacement": "-",
+          "operatorId": "core/arithmetic.swap",
+          "generator": "sample-generator",
+          "description": "uncovered",
+          "confidence": null
+        },
+        "status": "NoCoverage",
+        "durationMillis": 0,
+        "cached": false
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "2222333344445555",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 2,
+            "endByte": 3,
+            "startLine": 2,
+            "startColumn": 1,
+            "endLine": 2,
+            "endColumn": 2
+          },
+          "original": "<",
+          "replacement": ">",
+          "operatorId": "core/relational.negate",
+          "generator": "sample-generator",
+          "description": "infinite loop",
+          "confidence": null
+        },
+        "status": { "Timeout": { "millis": 5000 } },
+        "durationMillis": 5001,
+        "cached": false
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "3333444455556666",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 3,
+            "endByte": 4,
+            "startLine": 2,
+            "startColumn": 2,
+            "endLine": 2,
+            "endColumn": 3
+          },
+          "original": "1",
+          "replacement": "bad",
+          "operatorId": "core/literal.boolean",
+          "generator": "sample-generator",
+          "description": "compile error",
+          "confidence": null
+        },
+        "status": { "CompileError": "cannot coerce" },
+        "durationMillis": 120,
+        "cached": false
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "4444555566667777",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 4,
+            "endByte": 5,
+            "startLine": 2,
+            "startColumn": 3,
+            "endLine": 2,
+            "endColumn": 4
+          },
+          "original": "-",
+          "replacement": "+",
+          "operatorId": "core/arithmetic.swap",
+          "generator": "sample-generator",
+          "description": "runner crash",
+          "confidence": null
+        },
+        "status": { "RuntimeError": "disk full" },
+        "durationMillis": 8,
+        "cached": false
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
+          "id": "5555666677778888",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 5,
+            "endByte": 6,
+            "startLine": 2,
+            "startColumn": 4,
+            "endLine": 2,
+            "endColumn": 5
+          },
+          "original": "a",
+          "replacement": "b",
+          "operatorId": "core/unary.remove",
+          "generator": "sample-generator",
+          "description": "ignored arid",
+          "confidence": null
+        },
+        "status": { "Ignored": { "Arid": "tracing" } },
+        "durationMillis": 0,
+        "cached": false
+      }
+    },
+    {
+      "RunFinished": {
+        "score": {
+          "killed": 5,
+          "timeout": 1,
+          "survived": 2,
+          "noCoverage": 2,
+          "compileErrors": 1,
+          "runtimeErrors": 0,
+          "ignored": 3,
+          "mutationScore": 60.0,
+          "coveredScore": 75.0
+        },
+        "wallMillis": 1234
+      }
+    },
+    {
+      "RunFinished": {
+        "score": {
+          "killed": 0,
+          "timeout": 0,
+          "survived": 0,
+          "noCoverage": 0,
+          "compileErrors": 0,
+          "runtimeErrors": 0,
+          "ignored": 2,
+          "mutationScore": null,
+          "coveredScore": null
+        },
+        "wallMillis": 12
+      }
+    }
+  ]
+}

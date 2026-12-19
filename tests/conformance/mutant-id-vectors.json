@@ -1,0 +1,105 @@
+{
+  "spec": "[MODEL-MUTANT-ID]",
+  "vectors": [
+    {
+      "name": "relational boundary basic",
+      "file": "src/math.src",
+      "operatorId": "core/relational.boundary",
+      "original": "<",
+      "replacement": "<=",
+      "enclosingDeclaration": "fn clamp(a, b) = if a < b { a } else { b }",
+      "occurrence": 0,
+      "expectedId": "3f2f7a53c324532a"
+    },
+    {
+      "name": "whitespace collapsed matches basic",
+      "file": "src/math.src",
+      "operatorId": "core/relational.boundary",
+      "original": "<",
+      "replacement": "<=",
+      "enclosingDeclaration": "  fn clamp(a, b) =\n\tif   a < b {\n\t\ta\n\t}  else\r\n { b }  ",
+      "occurrence": 0,
+      "expectedId": "3f2f7a53c324532a"
+    },
+    {
+      "name": "second occurrence differs",
+      "file": "src/math.src",
+      "operatorId": "core/relational.boundary",
+      "original": "<",
+      "replacement": "<=",
+      "enclosingDeclaration": "fn clamp(a, b) = if a < b { a } else { b }",
+      "occurrence": 1,
+      "expectedId": "5259931ad2cc610d"
+    },
+    {
+      "name": "different file path differs",
+      "file": "src/other.src",
+      "operatorId": "core/relational.boundary",
+      "original": "<",
+      "replacement": "<=",
+      "enclosingDeclaration": "fn clamp(a, b) = if a < b { a } else { b }",
+      "occurrence": 0,
+      "expectedId": "c60d430c2ce379e3"
+    },
+    {
+      "name": "different operator differs",
+      "file": "src/math.src",
+      "operatorId": "core/relational.negate",
+      "original": "<",
+      "replacement": ">=",
+      "enclosingDeclaration": "fn clamp(a, b) = if a < b { a } else { b }",
+      "occurrence": 0,
+      "expectedId": "878fe309a9d30d12"
+    },
+    {
+      "name": "empty replacement for call deletion",
+      "file": "src/notify.src",
+      "operatorId": "core/call.remove",
+      "original": "emit(msg)",
+      "replacement": "",
+      "enclosingDeclaration": "fn send(msg) = { emit(msg); true }",
+      "occurrence": 0,
+      "expectedId": "ac4f2459cdf9e521"
+    },
+    {
+      "name": "unicode text in enclosing declaration",
+      "file": "src/text.src",
+      "operatorId": "core/literal.boolean",
+      "original": "true",
+      "replacement": "false",
+      "enclosingDeclaration": "fn label() = { note(\"café — naïve\"); true }",
+      "occurrence": 0,
+      "expectedId": "110b0ee29c3f37d2"
+    },
+    {
+      "name": "delimiter injection safety A",
+      "file": "src/a.src",
+      "operatorId": "core/logical.swap",
+      "original": "a:b\nc",
+      "replacement": "d",
+      "enclosingDeclaration": "fn check() = a && b",
+      "occurrence": 0,
+      "expectedId": "46c8bf817e2ad109"
+    },
+    {
+      "name": "delimiter injection safety B",
+      "file": "src/a.src",
+      "operatorId": "core/logical.swap",
+      "original": "a",
+      "replacement": "b\nc:d",
+      "enclosingDeclaration": "fn check() = a && b",
+      "occurrence": 0,
+      "expectedId": "4875636ad2f312a3"
+    },
+    {
+      "name": "multi-block sha256 long declaration",
+      "file": "src/engine/scheduler.src",
+      "operatorId": "core/arithmetic.swap",
+      "original": "+",
+      "replacement": "-",
+      "enclosingDeclaration": "fn schedule(alpha, beta, gamma, delta, epsilon, zeta) = (alpha + beta) * (gamma + delta) + (epsilon + zeta) + 1234567890",
+      "occurrence": 2,
+      "expectedId": "53a7b95a2651d7d7"
+    }
+  ]
+}
