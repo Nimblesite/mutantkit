@@ -19,6 +19,7 @@ const CORPUS_FILES: &[&str] = &[
     "arithmetic_logic.dart",
     "null_safety_async.dart",
     "filters.dart",
+    "null_promotion.dart",
 ];
 
 fn corpus_root() -> PathBuf {
@@ -121,7 +122,7 @@ fn ops_pairs<'a>(mutants: &'a [Mutant], op_id: &str) -> HashSet<(&'a str, &'a st
 
 fn assert_core_operator_semantics(mutants: &[Mutant]) {
     let arith = ops_pairs(mutants, "core/arithmetic.swap");
-    assert_eq!(arith, HashSet::from([("+", "-"), ("-", "+"), ("*", "/"), ("/", "*"), ("%", "*")]));
+    assert_eq!(arith, HashSet::from([("+", "-"), ("-", "+"), ("*", "+"), ("/", "*"), ("%", "*")]));
     let rel_b = ops_pairs(mutants, "core/relational.boundary");
     assert_eq!(rel_b, HashSet::from([("<", "<="), ("<=", "<"), (">", ">="), (">=", ">")]));
     let rel_n = ops_pairs(mutants, "core/relational.negate");
@@ -139,6 +140,7 @@ fn assert_core_operator_semantics(mutants: &[Mutant]) {
 
 fn assert_dart_and_extended_operators(mutants: &[Mutant]) {
     assert!(ops_pairs(mutants, "dart/null.coalesce-left").contains(&("label ?? 'fallback'", "label")));
+    assert_null_check_operators(mutants);
     assert!(ops_pairs(mutants, "dart/null.aware-access").contains(&("label?.length", "label.length")));
     assert!(ops_pairs(mutants, "dart/null.aware-subscript").contains(&("items?[0]", "items[0]")));
     assert!(ops_pairs(mutants, "dart/null.assertion-remove").contains(&("label!", "label")));
@@ -154,6 +156,27 @@ fn assert_dart_and_extended_operators(mutants: &[Mutant]) {
     assert_eq!(ops_pairs(mutants, "core/literal.string-nonempty"), HashSet::from([("''", "'mutated'"), ("\"\"", "\"mutated\"")]));
 }
 
+/// A fallback is taken, never dropped, by default; a comparison with null is only touched by its own operators.
+fn assert_null_check_operators(mutants: &[Mutant]) {
+    let right = ops_pairs(mutants, "dart/null.coalesce-right");
+    for pair in [("label ?? 'fallback'", "'fallback'"), ("tags ?? []", "[]"), ("level ?? this.level", "this.level"), ("items?.length ?? 0", "0")] {
+        assert!(right.contains(&pair), "missing coalesce-right {pair:?}");
+    }
+    assert_eq!(ops_pairs(mutants, "dart/null.check-negate"), HashSet::from([("==", "!="), ("!=", "==")]));
+    let forced = ops_pairs(mutants, "dart/null.check-force");
+    let checks = ["label == null", "data == null || data.isEmpty", "null == label"];
+    for check in checks {
+        assert!(forced.contains(&(check, "true")) && forced.contains(&(check, "false")), "missing {check}");
+    }
+    assert_eq!(forced.len(), checks.len() * 2);
+    let plain = ops_pairs(mutants, "core/conditional.force");
+    assert!(!plain.iter().any(|(orig, _)| orig.contains("null")), "a null check must not be forced by default");
+    assert!(plain.contains(&("count > 3", "true")) && plain.contains(&("count > 3", "false")));
+    let null_lines: HashSet<i64> = mutants.iter().filter(|m| m.operator_id.starts_with("dart/null.check-")).map(|m| m.span.start_line).collect();
+    let touched = |op: &str| mutants.iter().any(|m| m.operator_id == op && m.file == "null_promotion.dart" && null_lines.contains(&m.span.start_line));
+    assert!(!touched("core/relational.negate") && !touched("core/logical.swap") && !touched("core/conditional.force"));
+}
+
 #[test]
 fn dart_corpus_json_tdbin_and_all_operators_conformance() {
     let root = corpus_root();
@@ -166,7 +189,7 @@ fn dart_corpus_json_tdbin_and_all_operators_conformance() {
     };
     assert_eq!((info.model_version, info.schemata), (MODEL_VERSION, false));
     assert_eq!((&info.languages, &info.suffixes), (&vec!["dart".to_owned()], &vec![".dart".to_owned()]));
-    assert_eq!(info.operators.len(), 24);
+    assert_eq!(info.operators.len(), 27);
     let all_ops: Vec<String> = info.operators.iter().map(|o| o.id.clone()).collect();
     let job = GenerateJob { root: root.to_string_lossy().into_owned(), files: files.clone(), operator_ids: all_ops.clone() };
     let reqs = vec![

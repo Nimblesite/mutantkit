@@ -44,7 +44,7 @@ capture = "op"
 [operator.replacements]
 "+" = ["-"]
 "-" = ["+"]
-"*" = ["/"]
+"*" = ["+"]
 "/" = ["*"]
 "%" = ["*"]
 
@@ -145,7 +145,7 @@ capture = "op"
 [operator.replacements]
 "+" = ["*"]
 "-" = ["*"]
-"*" = ["+"]
+"*" = ["/"]
 "%" = ["/"]
 
 [[operator]]
@@ -222,23 +222,58 @@ capture = "lit"
 '""' = ['"mutated"']
 
 # ── Dart-specific operators [MIGRATE-DART-MUTANT] ─────────────────────────────────────────────
+# Under sound null safety a mutant that drops a fallback (`a ?? b` to `a`), a null-aware access (`a?.b` to `a.b`)
+# or a null check that promotes a variable does not compile, so those are opt-in and the default set holds the
+# ones that do: every default mutant of the corpus is compiled by the Dart analyzer in dart_compile_e2e.rs.
 
 [[operator]]
 id = "dart/null.coalesce-left"
 category = { LanguageSpecific = "null-safety" }
 report_name = "NullCoalescing"
 summary = "Drop null-coalescing fallback (`a ?? b` becomes `a`)"
-in_default_set = true
+in_default_set = false
 query = "queries/null_coalesce.scm"
 capture = "whole"
 template = "{left}"
+
+[[operator]]
+id = "dart/null.coalesce-right"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullCoalescing"
+summary = "Always take the null-coalescing fallback (`a ?? b` becomes `b`)"
+in_default_set = true
+query = "queries/null_coalesce.scm"
+capture = "whole"
+template = "{right}"
+
+[[operator]]
+id = "dart/null.check-negate"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullCheck"
+summary = "Negate a comparison with null (`a == null` becomes `a != null`)"
+in_default_set = false
+query = "queries/null_check_negate.scm"
+capture = "op"
+[operator.replacements]
+"==" = ["!="]
+"!=" = ["=="]
+
+[[operator]]
+id = "dart/null.check-force"
+category = { LanguageSpecific = "null-safety" }
+report_name = "NullCheck"
+summary = "Force a branch condition that compares with null to true or false"
+in_default_set = false
+query = "queries/null_check_force.scm"
+capture = "cond"
+replace_with = ["true", "false"]
 
 [[operator]]
 id = "dart/null.aware-access"
 category = { LanguageSpecific = "null-safety" }
 report_name = "NullAwareAccess"
 summary = "Replace null-aware member access (`a?.b` becomes `a.b`)"
-in_default_set = true
+in_default_set = false
 query = "queries/null_aware_access.scm"
 capture = "whole"
 template = "{obj}.{prop}"

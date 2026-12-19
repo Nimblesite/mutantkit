@@ -1,1 +1,1 @@
-(if_null_expression (_) @left "??" (_)) @whole
+(if_null_expression (_) @left "??" (_) @right) @whole

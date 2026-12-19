@@ -167,6 +167,8 @@ On by default, in every language that has the construct ([Offutt1996], [Coles201
 
 Off by default: every other relational replacement, assignment and bitwise swaps, string and numeric literal changes, statement deletion, and each pack's own operators unless the pack marks them default. `--operators all` turns everything on.
 
+A default mutant must compile: one that does not costs a build and says nothing about the tests. A pack therefore narrows a default operator where the language's types would break it, and keeps the rest opt-in. The `dart` pack swaps `*` for `+` (not `/`, which turns an `int` into a `double`), takes a `??` fallback instead of dropping it (`dart/null.coalesce-right`), and leaves a comparison with `null` to `dart/null.check-negate` and `dart/null.check-force`, because that comparison is what promotes the variable. The pack's conformance test compiles every default mutant of its corpus with the real compiler and pins the few that still fail by name ([CONFORM-SUITE]).
+
 ### Arid code [FILTER-ARID]
 
 Code whose mutants nobody would write a test for: logging and tracing calls, assertions of internal invariants, generated files, `toString`-style debugging output. Each pack lists its arid rules as queries. An arid mutant is `Ignored` with the rule that matched ([Petrovic2018], [Petrovic2022]).
