@@ -27,7 +27,7 @@ runList a =
     scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
     use _ <- andThen (makeDirExclusive scratch)
     res = generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis)
-    match removeTree scratch
+    match cleanDir scratch
         _ =>
             use g <- andThen res
             Success(value = listText(files, g))
@@ -71,17 +71,17 @@ afterRun(a, result) =
             match readFile "${a.out}/${eventsFileName ()}"
                 Success _ => withNote(runFailed why, baselineLogNote a.out)
                 Error _ =>
-                    match removeTree a.out
+                    match cleanDir a.out
                         _ => runFailed why
 
-// Run in a new run folder, then report from it as `mutantkit report` would. The workspace copy is always removed,
-// and only what this run created is ever removed [SAFETY-CLEANUP].
+// Run in a new run folder, then report from it as `mutantkit report` would. The workspace copy is always unlocked
+// and removed, and only what this run created is ever removed [SAFETY-CLEANUP].
 runOutcome a =
     match newRunFolder a
         Error why => runFailed why
         Success _ =>
             result = runProject a
-            match removeTree "${a.out}/workspace"
+            match cleanScratchWorkspace a.out
                 _ => afterRun(a, result)
 
 reportArgsOutcome(folder, rest) =

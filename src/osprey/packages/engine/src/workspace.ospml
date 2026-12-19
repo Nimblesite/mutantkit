@@ -162,7 +162,7 @@ canonical path = toolOutput("realpath", ["--", path])
 // truncates at NUL so `-print0` cannot be read directly) [SAFETY-INPUT] [DEPEND-OSPREY].
 linkQuery () =
     pruned = foldList (neverCopied ()) ["(", "-false"] (\(acc, n) => listConcat acc ["-o", "-name", n])
-    listConcat pruned [")", "-prune", "-o", "-type", "l", "-exec", "perl", "-e", "for (@ARGV) { print length($_), ':', $_, \"\\n\" }", "{}", "+"]
+    listConcat pruned [")", "-prune", "-o", "-type", "l", "-exec", "perl", "-e", "for (@ARGV) { print length($_), ':', $_, \"\\n\" }", "--", "{}", "+"]
 
 parseLinksFrom(text, i, n, acc) =
     match i >= n

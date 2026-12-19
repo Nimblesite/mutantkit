@@ -121,10 +121,15 @@ seedLeftoverWorkspace folder =
     succeeds (writeFile("${folder}/workspace/worker-0/stale.txt", "x"))
 
 checkCleanupAfterRunAndReport(project, base) =
-    // Read-only nested dir created by a test must still be removed so workspace/ never lingers [SAFETY-CLEANUP].
-    roOut = runSingleJob(project, "ro-ws", [killer ()], ["true"], ["sh", "-c", "mkdir -p ro/sub && printf x > ro/sub/f && chmod 000 ro/sub ro; grep -q 'a + b' calc.src"])
+    // Read-only nested dir (including one starting with `-`) created by a test or failing baseline must be unlocked
+    // and removed so workspace/ never lingers [SAFETY-CLEANUP] [SAFETY-INPUT].
+    roOut = runSingleJob(project, "ro-ws", [killer ()], ["true"], ["sh", "-c", "mkdir -p -- -ro/sub && printf x > ./-ro/sub/f && chmod 000 -- ./-ro/sub ./-ro; grep -q 'a + b' calc.src"])
     expectOneKilled roOut
     noWorkspace "${base}/ro-ws"
+    roFail = runSingleJob(project, "ro-fail", [killer ()], ["sh", "-c", "mkdir -p ro/sub && printf x > ro/sub/f && chmod 555 ro/sub ro && exit 1"], ["true"])
+    failsWith(roFail, "the unmutated project does not build")
+    noWorkspace "${base}/ro-fail"
+    expect (mapList ["-run/workspace", "./-run/workspace", "/abs/workspace", "rel/workspace"] safeToolPath) ["./-run/workspace", "./-run/workspace", "/abs/workspace", "./rel/workspace"]
     // Stale workspace/ left by a killed engine is removed on the next `mutantkit report`.
     stream = startAndListing(project, 1, 1, [alphaFile("calc.src", "h")])
     killed = writeRunFolder("killed-ws", eventsText stream ?: "")
