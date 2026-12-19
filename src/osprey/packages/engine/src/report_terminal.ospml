@@ -66,12 +66,16 @@ joinWith(items, sep) =
         [] => ""
         [head, ...tail] => foldList tail head (\(acc, s) => "${acc}${sep}${s}")
 
+// Where a mutant is and what it changes, escaped: `file:line:column operator: `a` -> `b``.
+editText m =
+    "${escapeTerminal m.file}:${m.span.startLine}:${m.span.startColumn} ${escapeTerminal m.operatorId}: `${escapeTerminal m.original}` -> `${escapeTerminal m.replacement}`"
+
 survivorLine r =
     m = r.mutant
     label = match isCovered r
         true => "SURVIVED"
         false => "NO COVERAGE"
-    "  ${label} ${escapeTerminal m.file}:${m.span.startLine}:${m.span.startColumn} ${escapeTerminal m.operatorId}: `${escapeTerminal m.original}` -> `${escapeTerminal m.replacement}`${passedBy r.status}"
+    "  ${label} ${editText m}${passedBy r.status}"
 
 lineIfRank(ops, rank, acc, r) =
     match survivorRank(ops, r) == rank

@@ -1,0 +1,34 @@
+// The `mutantkit` command [CLI-COMMANDS] [CLI-EXIT]. `list` runs steps 1 and 2 only: it prints the mutants and
+// runs nothing. Until the configuration file lands [CONFIG-FILE], its inputs are arguments.
+
+type CliOutcome =
+    code : int
+    text : string
+
+usageText () = "usage: mutantkit list <project-root> <generator-reply.json> <language> <suffix>..."
+
+mutantLine m = "${escapeTerminal m.id} ${editText m}"
+
+skippedLine s = "${mutantLine s.mutant} (skipped: ${escapeTerminal (skipText s.reason)})"
+
+listText(files, g) =
+    listing = listingOf(files, g)
+    lines = listConcat (mapList g.mutants mutantLine) (mapList g.skipped skippedLine)
+    summary = "${listing.total} mutants in ${listLength files} files, ${listing.toRun} to run"
+    joinWith(listConcat lines [summary], "\n")
+
+runList(root, reply, language, suffixes) =
+    use files <- andThen (discoverFiles(root, suffixes, language, []))
+    use g <- andThen (generationFromFile(reply, files))
+    Success(value = listText(files, g))
+
+listOutcome(root, reply, language, suffixes) =
+    match runList(root, reply, language, suffixes)
+        Success text => CliOutcome(code = exitMet (), text = text)
+        Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit list: ${escapeTerminal why}")
+
+// Exit 0 with the listing, or 2 with the reason it could not run.
+cliMain argv =
+    match argv
+        ["list", root, reply, language, first, ...rest] => listOutcome(root, reply, language, listConcat [first] rest)
+        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())

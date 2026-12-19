@@ -1,0 +1,6 @@
+// The `mutantkit` executable: argument list in, text and exit code out [CLI-COMMANDS] [CLI-EXIT].
+
+main () =
+    outcome = cliMain (args ())
+    print outcome.text
+    outcome.code

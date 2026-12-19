@@ -80,3 +80,4 @@ test "the terminal report lists survivors covered and default first, escapes con
 test "the terminal report of an empty or dishonest run says so" testTerminalEdges
 test "discovery lists and hashes the files in scope in path order, never entering skipped folders" testDiscoverFiles
 test "a generator reply is used only when every mutant names a file it was sent, inside the root" testGenerationFromFile
+test "mutantkit list prints every mutant and skip, exit 0; bad input or usage exits 2" testCliList

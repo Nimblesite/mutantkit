@@ -19,7 +19,7 @@ case "${1:-}" in
   build)
     (cd "$rust_dir" && cargo clippy --locked --all-targets -- -D warnings)
     osprey=$(scripts/osprey-compiler.sh)
-    for p in "${osprey_packages[@]}"; do "$osprey" "$p" --warnings-as-errors; done
+    for p in "${osprey_packages[@]}" src/osprey/packages/engine/cli; do "$osprey" "$p" --warnings-as-errors; done
     ;;
   test-rust)
     mkdir -p "$coverage_dir"

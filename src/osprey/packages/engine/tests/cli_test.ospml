@@ -1,0 +1,20 @@
+// End-to-end `mutantkit list` on a real project and reply file [CLI-COMMANDS] [CLI-EXIT] [MODEL-SKIP].
+
+outcomeText o = "${o.code}|${o.text}"
+
+testCliList () =
+    project = freshProject ()
+    m1 = editAt("m1", "a.src", spanAt(8, 9), "+", "-")
+    m2 = editAt("m2", "ü é.src", spanAt(14, 15), "+", "\t")
+    skip = Skipped(mutant = editAt("m3", "sub/b.src", spanAt(14, 15), "+", "-"), reason = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))
+    reply = replyFile("reply.json", generatedJson([m1, m2], [skip]))
+    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".src"])) "0|m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\nm2 ü é.src:1:14 core/arithmetic.add-sub: `+` -> `\\x09`\nm3 sub/b.src:1:14 core/arithmetic.add-sub: `+` -> `-` (skipped: suppressed by comment: slow)\n3 mutants in 4 files, 2 to run"
+    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".none", ".src"])) (outcomeText (cliMain ["list", project, reply, "alpha", ".src"]))
+    empty = replyFile("empty.json", generatedJson([], []))
+    expect (outcomeText (cliMain ["list", project, empty, "alpha", ".src"])) "0|0 mutants in 4 files, 0 to run"
+    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".bin"])) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
+    expect ((cliMain ["list", "${project}/gone", reply, "alpha", ".src"]).code) 2
+    expect ((cliMain ["list", project, "${project}/absent.json", "alpha", ".src"]).code) 2
+    usage = "2|${usageText ()}"
+    forEachList [[], ["list"], ["list", project, reply, "alpha"], ["run", project, reply, "alpha", ".src"], ["LIST", project, reply, "alpha", ".src"]] (\a => expect (outcomeText (cliMain a)) usage)
+    succeeds (removeTree (wsBase ()))
