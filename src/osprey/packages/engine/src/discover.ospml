@@ -62,8 +62,7 @@ protocolText err =
         PeerRefused role reason => "the ${role} refused: ${reason}"
 
 // A reply may only name files it was sent, by a path that stays in the root [MODEL-SOURCE-FILE] [SAFETY-INPUT].
-foreignRefusal(files, mutants) =
-    foldList mutants None (\(acc, m) => keepFirst(acc, \() => notSent(files, mutantFile m)))
+foreignRefusal(files, mutants) = firstRefusalOf(mutants, \m => notSent(files, mutantFile m))
 
 notSent(files, path) =
     match hasPath(files, path)

@@ -2,23 +2,26 @@
 
 outcomeText o = "${o.code}|${o.text}"
 
+// `mutantkit list` of the `.src` files under `project` with the reply at `reply`.
+listSrc(project, reply) = cliMain ["list", project, reply, "alpha", ".src"]
+
 testCliList () =
     project = freshProject ()
-    m1 = editAt("m1", "a.src", spanAt(8, 9), "+", "-")
+    m1 = plusAt("m1", "a.src", 8)
     m2 = editAt("m2", "ü é.src", spanAt(14, 15), "+", "\t")
-    skip = Skipped(mutant = editAt("m3", "sub/b.src", spanAt(14, 15), "+", "-"), reason = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))
+    skip = Skipped(mutant = plusAt("m3", "sub/b.src", 14), reason = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))
     reply = replyFile("reply.json", generatedJson([m1, m2], [skip]))
-    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".src"])) "0|m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\nm2 ü é.src:1:14 core/arithmetic.add-sub: `+` -> `\\x09`\nm3 sub/b.src:1:14 core/arithmetic.add-sub: `+` -> `-` (skipped: suppressed by comment: slow)\n3 mutants in 4 files, 2 to run"
-    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".none", ".src"])) (outcomeText (cliMain ["list", project, reply, "alpha", ".src"]))
+    expect (outcomeText (listSrc(project, reply))) "0|m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\nm2 ü é.src:1:14 core/arithmetic.add-sub: `+` -> `\\x09`\nm3 sub/b.src:1:14 core/arithmetic.add-sub: `+` -> `-` (skipped: suppressed by comment: slow)\n3 mutants in 4 files, 2 to run"
+    expect (outcomeText (cliMain ["list", project, reply, "alpha", ".none", ".src"])) (outcomeText (listSrc(project, reply)))
     empty = replyFile("empty.json", generatedJson([], []))
-    expect (outcomeText (cliMain ["list", project, empty, "alpha", ".src"])) "0|0 mutants in 4 files, 0 to run"
+    expect (outcomeText (listSrc(project, empty))) "0|0 mutants in 4 files, 0 to run"
     one = replyFile("one.json", generatedJson([m1], []))
-    expect (endsWith((cliMain ["list", "${project}/sub/deep", one, "alpha", ".src"]).text, "replied about `a.src`, which it was not sent")) true
-    expect (endsWith((cliMain ["list", project, one, "alpha", ".src"]).text, "\n1 mutant in 4 files, 1 to run")) true
+    expect (endsWith((listSrc("${project}/sub/deep", one)).text, "replied about `a.src`, which it was not sent")) true
+    expect (endsWith((listSrc(project, one)).text, "\n1 mutant in 4 files, 1 to run")) true
     expect (counted(1, "file")) "1 file"
     expect (outcomeText (cliMain ["list", project, reply, "alpha", ".bin"])) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
-    expect ((cliMain ["list", "${project}/gone", reply, "alpha", ".src"]).code) 2
-    expect ((cliMain ["list", project, "${project}/absent.json", "alpha", ".src"]).code) 2
+    expect ((listSrc("${project}/gone", reply)).code) 2
+    expect ((listSrc(project, "${project}/absent.json")).code) 2
     usage = "2|${usageText ()}"
     forEachList [[], ["list"], ["list", project, reply, "alpha"], ["run", project, reply, "alpha", ".src"], ["LIST", project, reply, "alpha", ".src"]] (\a => expect (outcomeText (cliMain a)) usage)
     succeeds (removeTree (wsBase ()))

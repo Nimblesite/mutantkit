@@ -33,8 +33,8 @@ refusalOf(files, name, text) =
 testGenerationFromFile () =
     project = freshProject ()
     files = discovered project
-    m1 = editAt("m1", "a.src", spanAt(8, 9), "+", "-")
-    m2 = editAt("m2", "sub/b.src", spanAt(14, 15), "+", "-")
+    m1 = plusAt("m1", "a.src", 8)
+    m2 = plusAt("m2", "sub/b.src", 14)
     skip = Skipped(mutant = m2, reason = Arid(_0 = "logging"))
     g = generationFromFile(replyFile("ok.json", generatedJson([m1], [skip])), files) ?: Generation(mutants = [], skipped = [])
     expect (mapList g.mutants (\m => m.id)) ["m1"]

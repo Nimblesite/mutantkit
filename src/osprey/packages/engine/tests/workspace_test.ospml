@@ -50,10 +50,10 @@ checkEdit(ws, project, m, seen) =
 testWithMutant () =
     project = freshProject ()
     ws = wsOf(project, 1, [])
-    checkEdit(ws, project, editAt("m1", "sub/b.src", spanAt(14, 15), "+", "-"), "sub/b.src = a - b\n")
+    checkEdit(ws, project, plusAt("m1", "sub/b.src", 14), "sub/b.src = a - b\n")
     checkEdit(ws, project, editAt("m2", "ü é.src", spanAt(14, 15), "+", "*"), "ü é.src = a * b\n")
     checkEdit(ws, project, editAt("m3", "a.src", spanAt(0, 13), "a.src = a + b", ""), "\n")
-    refusedEdits = [editAt("s", "sub/b.src", spanAt(14, 15), "-", "+"), editAt("o", "sub/b.src", spanAt(14, 99), "+", "-"), editAt("e", "../project/a.src", spanAt(6, 7), "+", "-"), editAt("a", "/etc/hosts", spanAt(0, 1), "#", "x"), editAt("n", "nope.src", spanAt(0, 1), "a", "b")]
+    refusedEdits = [editAt("s", "sub/b.src", spanAt(14, 15), "-", "+"), editAt("o", "sub/b.src", spanAt(14, 99), "+", "-"), plusAt("e", "../project/a.src", 6), editAt("a", "/etc/hosts", spanAt(0, 1), "#", "x"), editAt("n", "nope.src", spanAt(0, 1), "a", "b")]
     forEachList refusedEdits (\m => expect (isError (withMutant(ws, m, seenBy "sub/b.src"))) true)
     forEachList ["sub/b.src", "a.src"] (\f => expect (textOf "${ws.root}/${f}") "${f} = a + b\n")
     succeeds (removeTree (wsBase ()))

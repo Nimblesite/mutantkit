@@ -7,6 +7,9 @@ mutantWith(id, file, sp, orig, repl, op) =
 
 editAt(id, file, sp, orig, repl) = mutantWith(id, file, sp, orig, repl, "core/arithmetic.add-sub")
 
+// `+` becomes `-` at byte `at` of `file`.
+plusAt(id, file, at) = editAt(id, file, spanAt(at, wrapAdd at 1), "+", "-")
+
 resultFor(m, status) = MutantResult(mutant = m, status = status, durationMillis = 7, cached = false)
 
 isError res =

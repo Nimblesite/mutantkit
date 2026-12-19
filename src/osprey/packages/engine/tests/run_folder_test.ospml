@@ -3,7 +3,7 @@
 
 folderStream project =
     files = [SourceFile(path = "a.src", contentHash = "h", language = "alpha"), SourceFile(path = "../escape.src", contentHash = "h", language = "alpha")]
-    [runStartWith(project, [reportOp]), MutantsListed(_0 = Listing(total = 2, toRun = 2, files = files)), MutantFinished(_0 = resultFor(editAt("m1", "a.src", spanAt(8, 9), "+", "-"), Survived(_0 = TestIds(ids = ["t1"])))), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), Killed(_0 = TestIds(ids = ["t1"]))))]
+    [runStartWith(project, [reportOp]), MutantsListed(_0 = Listing(total = 2, toRun = 2, files = files)), MutantFinished(_0 = resultFor(plusAt("m1", "a.src", 8), Survived(_0 = TestIds(ids = ["t1"])))), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), Killed(_0 = TestIds(ids = ["t1"]))))]
 
 writeRunFolder(name, text) =
     folder = "${wsBase ()}/${name}"

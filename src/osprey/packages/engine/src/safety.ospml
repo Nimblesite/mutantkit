@@ -43,8 +43,10 @@ checkedPath path =
 // A generator reply is refused whole when any mutant names a path outside the root: the plugin failed.
 mutantFile (m : Mutant) = m.file
 
-mutantsRefusal mutants =
-    foldList mutants None (\(acc, m) => keepFirst(acc, \() => pathRefusal (mutantFile m)))
+// The first refusal `check` gives for any of `items`.
+firstRefusalOf(items, check) =
+    foldList items None (\(acc, x) => keepFirst(acc, \() => check x))
 
-filesRefusal files =
-    foldList files None (\(acc, f) => keepFirst(acc, \() => pathRefusal f.path))
+mutantsRefusal mutants = firstRefusalOf(mutants, \m => pathRefusal (mutantFile m))
+
+filesRefusal files = firstRefusalOf(files, \f => pathRefusal f.path)
