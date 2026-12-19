@@ -335,7 +335,11 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// not UTF-8.
 pub fn read_verified_source(root: &Path, file: &SourceFile) -> Result<(PathBuf, String), String> {
     let path = safe_join(root, &file.path)?;
-    let bytes = fs::read(&path).map_err(|err| format!("cannot read '{}': {err}", file.path))?;
+    let bytes = fs::symlink_metadata(&path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|_| fs::read(&path).ok())
+        .ok_or_else(|| format!("cannot read '{}': not a readable regular file", file.path))?;
     let actual_hash = sha256_hex(&bytes);
     if actual_hash != file.content_hash {
         return Err(format!(

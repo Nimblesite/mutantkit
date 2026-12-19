@@ -1,7 +1,18 @@
 //! Unix process-tree execution with hard SIGKILL deadline, descendant tracking and parent-death polling.
 
 use std::collections::HashSet;
+use std::os::unix::io::AsRawFd as _;
 use std::os::unix::process::{ExitStatusExt, parent_id};
+
+/// Clear `O_NONBLOCK` on an already-verified regular file descriptor (`[SAFETY-INPUT]`).
+#[allow(unsafe_code)]
+pub(crate) fn clear_nonblock(file: &std::fs::File) {
+    let fd = file.as_raw_fd();
+    // SAFETY: `fd` is an open file descriptor owned by `file`.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    // SAFETY: `fd` is live; clearing `O_NONBLOCK` restores normal blocking I/O on the regular file.
+    let _ = unsafe { libc::fcntl(fd, libc::F_SETFL, flags.max(0) & !libc::O_NONBLOCK) };
+}
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;

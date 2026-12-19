@@ -409,6 +409,14 @@ fn safety_refuses_symlink_escapes_and_invalid_utf8() {
         assert!(std::os::unix::fs::symlink(outside.join("secret.py"), root.join("link.py")).is_ok());
         assert_refused_file(&root, "link.py", b"x = 1 + 2\n", "symlink");
 
+        // FIFOs in the project root or pack dir are refused without blocking ([SAFETY-INPUT]).
+        let fifo_src = root.join("pipe.py");
+        assert!(std::process::Command::new("mkfifo").arg(&fifo_src).status().is_ok_and(|s| s.success()));
+        assert_refused_file(&root, "pipe.py", b"", "cannot read");
+        assert!(fs::create_dir_all(root.join("fifo-pack")).is_ok());
+        assert!(std::process::Command::new("mkfifo").arg(root.join("fifo-pack/operators.toml")).status().is_ok_and(|s| s.success()));
+        assert!(mutantkit_treesitter::load_pack(&root.join("fifo-pack")).is_err());
+
         assert!(fs::create_dir_all(root.join("link-manifest")).is_ok());
         assert!(std::os::unix::fs::symlink(outside.join("q.scm"), root.join("link-manifest/operators.toml")).is_ok());
         let manifest_err = mutantkit_treesitter::load_pack(&root.join("link-manifest")).err().map_or_else(String::new, |e| e.to_string());

@@ -69,13 +69,40 @@ fn parse_args(cli: &[String]) -> Result<(Config, &[String]), String> {
     Err(USAGE.to_owned())
 }
 
+fn require_regular(file: fs::File, action: &str, flag: &str, path: &Path) -> Result<fs::File, String> {
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+        return Err(format!("cannot {action} {flag} {}: not a regular file", path.display()));
+    }
+    #[cfg(unix)]
+    unix::clear_nonblock(&file);
+    Ok(file)
+}
+
+fn open_new_file(flag: &str, path: &Path, exclusive_share: bool) -> Result<fs::File, String> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let _ = exclusive_share;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    if exclusive_share {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        opts.share_mode(0);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|err| format!("cannot create {flag} {}: {err}", path.display()))?;
+    require_regular(file, "create", flag, path)
+}
+
 fn open_output(flag: &str, path: Option<&Path>) -> Result<Stdio, String> {
-    let Some(path) = path else {
-        return Ok(Stdio::null());
-    };
-    let file = fs::OpenOptions::new().write(true).create_new(true).open(path);
-    file.map(Stdio::from)
-        .map_err(|err| format!("cannot create {flag} {}: {err}", path.display()))
+    match path {
+        Some(p) => open_new_file(flag, p, false).map(Stdio::from),
+        None => Ok(Stdio::null()),
+    }
 }
 
 fn open_stdin(path: &Path) -> Result<fs::File, String> {
@@ -84,32 +111,39 @@ fn open_stdin(path: &Path) -> Result<fs::File, String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(libc::O_NOFOLLOW);
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err(format!("cannot read --stdin {}: refusing symlink", path.display()));
     }
-    opts.open(path)
-        .map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))
+    let file = opts
+        .open(path)
+        .map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))?;
+    require_regular(file, "read", "--stdin", path)
 }
 
 /// The command with its input read from `--stdin` (else null), and its stdout/stderr written to new `--stdout` /
 /// `--stderr` files (else null). Never letting a child inherit the caller's stdout/stderr pipes prevents a leaked
 /// descendant from hanging the engine past the deadline (`[SAFETY-CLEANUP]`, `[SAFETY-INPUT]`).
 fn command(cfg: &Config, program: &str, args: &[String]) -> Result<Command, String> {
+    let stdin = match &cfg.stdin_path {
+        Some(path) => Stdio::from(open_stdin(path)?),
+        None => Stdio::null(),
+    };
+    let stdout = open_output("--stdout", cfg.stdout_path.as_deref())?;
+    let stderr = match open_output("--stderr", cfg.stderr_path.as_deref()) {
+        Ok(s) => s,
+        Err(err) => {
+            drop(stdout);
+            if let Some(out) = &cfg.stdout_path {
+                let _ = fs::remove_file(out);
+            }
+            return Err(err);
+        }
+    };
     let mut cmd = Command::new(program);
-    cmd.args(args)
-        .stdout(open_output("--stdout", cfg.stdout_path.as_deref())?)
-        .stderr(open_output("--stderr", cfg.stderr_path.as_deref())?);
-    match &cfg.stdin_path {
-        Some(path) => {
-            cmd.stdin(open_stdin(path)?);
-        }
-        None => {
-            cmd.stdin(Stdio::null());
-        }
-    }
+    cmd.args(args).stdin(stdin).stdout(stdout).stderr(stderr);
     Ok(cmd)
 }
 
@@ -142,15 +176,7 @@ pub(crate) fn timed_out_json(millis: u64) -> String {
 }
 
 fn open_status(path: &Path) -> Result<fs::File, String> {
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        opts.share_mode(0);
-    }
-    opts.open(path)
-        .map_err(|err| format!("cannot create --status {}: {err}", path.display()))
+    open_new_file("--status", path, true)
 }
 
 #[cfg(unix)]

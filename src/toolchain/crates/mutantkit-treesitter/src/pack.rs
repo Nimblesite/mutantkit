@@ -123,10 +123,17 @@ fn grammar_by_name(name: &str) -> Result<Language, PackError> {
     }
 }
 
+fn read_regular_text(path: &Path, label: &str) -> Result<String, PackError> {
+    fs::symlink_metadata(path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|_| fs::read_to_string(path).ok())
+        .ok_or_else(|| PackError(format!("cannot read {label}: not a readable regular file")))
+}
+
 fn read_query(pack_root: &Path, rel: &str, grammar: &Language) -> Result<Query, PackError> {
     let full = safe_join(pack_root, rel).map_err(PackError)?;
-    let source = fs::read_to_string(&full)
-        .map_err(|err| PackError(format!("cannot read query {}: {err}", full.display())))?;
+    let source = read_regular_text(&full, &format!("query {}", full.display()))?;
     Query::new(grammar, &source)
         .map_err(|err| PackError(format!("invalid query {}: {err}", full.display())))
 }
@@ -188,8 +195,7 @@ pub fn load_pack(dir: &Path) -> Result<LoadedPack, PackError> {
     let pack_root = fs::canonicalize(dir)
         .map_err(|err| PackError(format!("cannot open pack dir {}: {err}", dir.display())))?;
     let manifest_path = safe_join(&pack_root, "operators.toml").map_err(PackError)?;
-    let raw_text = fs::read_to_string(&manifest_path)
-        .map_err(|err| PackError(format!("cannot read {}: {err}", manifest_path.display())))?;
+    let raw_text = read_regular_text(&manifest_path, &manifest_path.display().to_string())?;
     let raw: RawPackFile = toml::from_str(&raw_text)
         .map_err(|err| PackError(format!("invalid {}: {err}", manifest_path.display())))?;
     if raw.pack.suffixes.is_empty() || raw.pack.suffixes.iter().any(|s| !s.starts_with('.')) {

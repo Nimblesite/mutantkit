@@ -106,7 +106,9 @@ fn exit_codes_missing_program_signal_and_no_deadline() {
 #[cfg(unix)]
 fn wait_for_status(path: &Path, max: Duration) -> CommandEnd {
     let deadline = Instant::now() + max;
-    while Instant::now() < deadline && !path.exists() {
+    while Instant::now() < deadline
+        && !fs::read_to_string(path).is_ok_and(|s| !s.trim().is_empty())
+    {
         thread::sleep(Duration::from_millis(20));
     }
     read_status(path)
@@ -356,7 +358,32 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     }
     assert_eq!(run_exec(&["--status", &path("s-err-miss.json"), "--stderr"]), 2);
     assert_eq!(fs::read_to_string(path("victim.txt")).unwrap_or_default(), "keep");
+    assert_special_io_refused(&dir, &both_err);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+fn assert_special_io_refused(dir: &Path, taken_err: &str) {
+    let fifo = dir.join("io.fifo");
+    assert!(Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()));
+    let (fifo_s, dir_s) = (fifo.to_string_lossy().into_owned(), dir.to_string_lossy().into_owned());
+    for (idx, flag, target) in [
+        (0, "--stdin", fifo_s.as_str()), (1, "--stdin", "/dev/null"), (2, "--stdin", dir_s.as_str()),
+        (3, "--stdout", fifo_s.as_str()), (4, "--stdout", "/dev/null"),
+        (5, "--stderr", fifo_s.as_str()), (6, "--stderr", "/dev/null"),
+    ] {
+        let st = dir.join(format!("s-special-{idx}.json"));
+        let args: Vec<String> = ["--deadline-ms", "200", "--status", &st.to_string_lossy(), flag, target, "--", "true"]
+            .into_iter().map(str::to_owned).collect();
+        let out = run_piped_with_guard(&args, Duration::from_secs(2));
+        assert!(out.is_some(), "{flag} {target}: helper hung");
+        assert_eq!(out.and_then(|o| o.status.code()), Some(2), "{flag} {target}: exit code");
+        assert!(!st.exists(), "{flag} {target}: stale status left behind");
+    }
+    assert_no_hang_exit2("dev-null-status", Path::new("/dev/null"), &["true"]);
+    let (orphan_st, orphan_out) = (dir.join("s-orphan.json"), dir.join("orphan.out"));
+    assert_eq!(run_exec(&["--status", &orphan_st.to_string_lossy(), "--stdout", &orphan_out.to_string_lossy(), "--stderr", taken_err, "--", "true"]), 2);
+    assert!(!orphan_st.exists() && !orphan_out.exists(), "failed setup left status or stdout behind");
 }
 
 #[cfg(unix)]
