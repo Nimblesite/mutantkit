@@ -40,7 +40,8 @@ keepUnder(n, acc, x) =
 // The first `n` items, so one structural `expect` checks a whole block of report lines.
 firstOf(items, n) = foldList items [] (\(acc, x) => keepUnder(n, acc, x))
 
-wsBase () = "${tempDir ()}/mutantkit-engine-test"
+// One test folder per checkout, named after where the tests run, so two checkouts testing at once never share one.
+wsBase () = "${tempDir ()}/mutantkit-engine-test${joinWith(split(canonical "." ?: "", "/") ?: [], "-")}"
 
 succeeds res = expect (isError res) false
 
@@ -124,3 +125,6 @@ linkEach(project, pairs) =
 expectOneKilled out =
     expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
     expect out.code 0
+
+// A build that always passes, then the test command `argv`: for runs whose mutants never break the build.
+thenTest argv = listConcat ["--build", "true", "--test"] argv

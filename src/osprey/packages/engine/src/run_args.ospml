@@ -71,47 +71,49 @@ thresholdOf options =
         Some text => Some(value = parseFloat text ?: 0.0)
         _ => None
 
-// Options, then the commands; None when anything does not fit.
+// Without a build step, a mutant that does not compile fails the tests and would count as killed, so a run must
+// have one [RUNNER-OUTCOME] [SCORE-HONEST].
+buildRequired () = "mutantkit run: --build <program> <arg>... is required: without a build step, a mutant that does not compile would fail the tests and count as killed [RUNNER-OUTCOME] [SCORE-HONEST]"
+
+// Options, then the commands; the usage when anything does not fit.
 splitRun(rest, options) =
     match rest
         [flag, value, ...tail] =>
             match optionFits(flag, value)
                 true => splitRun(tail, listAppend options [flag, value])
                 false => commandsWith(rest, options)
-        _ => None
+        _ => Error(message = usageText ())
 
 // The build command runs up to `--test`; the test command is everything after it. Neither may be empty.
 buildThenTest(items, build) =
     match items
         ["--test", first, ...more] =>
             match build
-                [] => None
-                _ => Some(value = Commands(build = Some(value = build), test = listConcat [first] more))
+                [] => Error(message = usageText ())
+                _ => Success(value = Commands(build = build, test = listConcat [first] more))
         [head, ...tail] => buildThenTest(tail, listAppend build head)
-        _ => None
+        _ => Error(message = usageText ())
 
 commandsOf rest =
     match rest
-        ["--test", first, ...more] => Some(value = Commands(build = None, test = listConcat [first] more))
+        ["--test", _, ..._] => Error(message = buildRequired ())
         ["--build", ...tail] => buildThenTest(tail, [])
-        _ => None
+        _ => Error(message = usageText ())
 
 type ParsedRun =
     options : List<List<string>>
     commands : Commands
 
 commandsWith(rest, options) =
-    match commandsOf rest
-        Some c => Some(value = ParsedRun(options = options, commands = c))
-        _ => None
+    use c <- andThen (commandsOf rest)
+    Success(value = ParsedRun(options = options, commands = c))
 
 runArgsOf(fixed, parsed) =
     o = parsed.options
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", (defaultDeadlineRule ()).factorPercent), slackMillis = intOption(o, "--deadline-slack", (defaultDeadlineRule ()).slackMillis))
     RunArgs(root = listGet fixed 0 ?: "", reply = listGet fixed 1 ?: "", out = listGet fixed 2 ?: "", language = listGet fixed 3 ?: "", suffixes = split(listGet fixed 4 ?: "", ",") ?: [], commands = parsed.commands, helper = helperOf o, threshold = thresholdOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
 
-// `run`'s five fixed arguments, then options and commands.
+// `run`'s five fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =
-    match splitRun(rest, [])
-        Some parsed => Some(value = runArgsOf(fixed, parsed))
-        _ => None
+    use parsed <- andThen (splitRun(rest, []))
+    Success(value = runArgsOf(fixed, parsed))

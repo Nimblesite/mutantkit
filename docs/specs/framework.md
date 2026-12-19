@@ -213,7 +213,7 @@ Killing the tree is not optional: a test command is usually a shell that starts 
 
 ### The command runner [RUNNER-COMMAND]
 
-The runner for everything else: a build command and a test command from the configuration, exit code 0 means passed. It has no capabilities, so it is slow and exact. Any project that has a test command can be mutation tested on day one.
+The runner for everything else: a build command and a test command from the configuration, exit code 0 means passed. Both are required: without the build, a mutant that does not compile fails the tests and would count as killed, so `mutantkit run` refuses to start ([RUNNER-OUTCOME], [SCORE-HONEST]). The build must be the compiler, not a linter: a lint promoted to an error (dead code, an unused name) makes a mutant that compiles a `CompileError` and hides a survivor. It has no capabilities, so it is slow and exact. Any project that has a test command and a way to compile can be mutation tested on day one.
 
 ### The process helper [RUNNER-COMMAND-EXEC]
 
@@ -225,7 +225,7 @@ The helper is a workaround for two gaps in the Osprey runtime ([osprey#765](http
 
 | Runner | Runs | Per-test coverage | Selection | Tells build from test |
 | --- | --- | --- | --- | --- |
-| `command` | Anything | No | No | Only with a separate build command |
+| `command` | Anything | No | No | Yes: its build command is required |
 | `dart-test` | `dart test` | Yes, from the VM's coverage per test file | Yes | Yes |
 | `flutter-test` | `flutter test` | Yes | Yes | Yes |
 | `osprey-test` | `osprey test`, under GC, ARC or ownership | Per suite today; per case by one filtered run each | Yes (`--filter`) | Yes |

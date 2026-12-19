@@ -52,10 +52,7 @@ fileGenerator(a) =
     GeneratorInfo(name = "reply-file", version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
 
 runStartOf a =
-    hasBuild = match a.commands.build
-        Some _ => true
-        _ => false
-    RunStarted(_0 = RunStart(root = a.root, generators = [fileGenerator a], runner = commandRunnerInfo(engineVersion (), hasBuild)))
+    RunStarted(_0 = RunStart(root = a.root, generators = [fileGenerator a], runner = commandRunnerInfo (engineVersion ())))
 
 baselineOf timed =
     BaselineFinished(_0 = Baseline(tests = [], coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))

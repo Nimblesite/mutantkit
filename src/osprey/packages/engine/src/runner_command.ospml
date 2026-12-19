@@ -15,9 +15,11 @@ defaultDeadlineRule () = DeadlineRule(factorPercent = 150, slackMillis = 5000)
 deadlineFor(rule, baselineMillis) =
     atLeastOne (wrapAdd ((try (intDiv (wrapAdd (wrapMul baselineMillis rule.factorPercent) 99) 100)) ?: 0) rule.slackMillis)
 
-// The test command, and the build command when the configuration gives one; each is a program and its arguments.
+// The build command and the test command; each is a program and its arguments. The build is required: a runner that
+// cannot tell a build failure from a test failure builds each mutant first, so one that does not compile is never
+// counted as killed [RUNNER-OUTCOME] [SCORE-HONEST].
 type Commands =
-    build : Option<List<string>>
+    build : List<string>
     test : List<string>
 
 // The helper to run commands under, the scratch folder its status files go in, and the name they start with. Each
@@ -27,10 +29,9 @@ type Exec =
     scratch : string
     statusName : string
 
-// It has no capabilities, so it is slow and exact. It tells a build failure from a test failure only when the
-// configuration gives a separate build command.
-commandRunnerInfo(version, hasBuild) =
-    RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = hasBuild)
+// It has no capabilities, so it is slow and exact. It tells a build failure from a test failure by its build command.
+commandRunnerInfo version =
+    RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
 
 // Run `argv` in the worker copy `cwd`, a folder of the scratch folder, under the helper; the helper is given the
 // status file relative to it, so a relative run folder works too. A command the helper could not report on never
@@ -87,14 +88,11 @@ afterBuild(exec, commands, deadlines, cwd, built, buildMillis) =
         TimedOut d => buildStopped(BuildFailed(_0 = "the build command ran past its deadline of ${d.millis} ms"), buildMillis)
         Died why => buildStopped(Crashed(_0 = why), buildMillis)
 
-// Build when there is a build command, then test. `deadlines` is [build, test] in milliseconds.
+// Build, then test. `deadlines` is [build, test] in milliseconds.
 runCommands(exec, commands, deadlines, cwd) =
-    match commands.build
-        Some argv =>
-            start = monotonicMillis ()
-            built = runUnder(exec, "build", argv, listGet deadlines 0 ?: 0, cwd)
-            afterBuild(exec, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
-        _ => timedTest(exec, commands, listGet deadlines 1 ?: 0, cwd, 0)
+    start = monotonicMillis ()
+    built = runUnder(exec, "build", commands.build, listGet deadlines 0 ?: 0, cwd)
+    afterBuild(exec, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
 
 // A red baseline stops the run: mutation testing a failing suite means nothing [EXEC-PIPELINE]. None means green.
 baselineRefusal(status, baselineMillis) =

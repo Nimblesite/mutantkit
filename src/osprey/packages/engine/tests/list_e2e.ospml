@@ -69,7 +69,7 @@ linkedReport project =
 linkRefused(project, reply, target, name) =
     linkEach(project, [[target, name]])
     expect (outcomeText (listSrc(project, reply))) "2|mutantkit list: ${linkText name}"
-    expect (outcomeText (cliMain ["run", project, reply, "${wsBase ()}/linked", "alpha", ".src", "--test", "true"])) "2|mutantkit run: ${linkText name}"
+    expect (outcomeText (cliMain (listConcat ["run", project, reply, "${wsBase ()}/linked", "alpha", ".src"] (thenTest ["true"])))) "2|mutantkit run: ${linkText name}"
     expect (isError (listDir "${wsBase ()}/linked")) true
     succeeds (removeTree "${project}/${name}")
 

@@ -129,7 +129,7 @@ echo "==> Step 9: \`mutantkit run\` reports exactly the fixture's survivors and 
 cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-exec
 before=$(git status --porcelain -- "$conform")
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-reply.json" "$work/conform-run" python .py \
-  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --threshold 70 --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
+  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --threshold 70 --build python3 -I -m py_compile calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
 grep -qx "MutantKit: 11 mutants: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
@@ -140,7 +140,7 @@ echo "==> Step 10: killing the engine mid-run leaves no process and the project 
 gc_pid_file="$PWD/$work/gc.pid"
 rm -f "$gc_pid_file"
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-reply.json" "$work/killed-run" python .py \
-  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --test sh -c 'sleep 2718 & echo $! > "$1"; sleep 2718' _ "$gc_pid_file" > /dev/null 2>&1 &
+  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --build true --test sh -c 'sleep 2718 & echo $! > "$1"; sleep 2718' _ "$gc_pid_file" > /dev/null 2>&1 &
 engine=$!
 gc=
 for _ in $(seq 1 50); do
