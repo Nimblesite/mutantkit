@@ -85,3 +85,5 @@ testScore () =
 test "a mutant is applied by byte span only when its original is there" testSplice
 test "each runner outcome maps to exactly one status; a build failure is never a kill" testOutcomeStatus
 test "score counts detected over valid mutants and a run with over 1% RuntimeError is dishonest" testScore
+test "elements-json reports every finished mutant under its file with status, tests and reason" testElementsReport
+test "an empty stream is a valid empty report and every skip reason is spelled out" testEmptyStream

@@ -24,7 +24,8 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (1c2a2ca)
 - [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
 - [ ] `mutantkit run`, `list`, exit codes ([CLI-COMMANDS], [CLI-EXIT]); `mutantkit.toml` ([CONFIG-FILE])
-- [ ] `elements-json` and `terminal` reporters ([REPORT-ELEMENTS]); the JSON validates against the published schema
+- [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (SHA_ELEM)
+- [ ] The `terminal` reporter ([REPORT-ELEMENTS]); CI validates the elements JSON against a pinned copy of the published schema
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE])
 - [ ] The first end-to-end fixture: a project in plain shell with a known set of survivors ([CONFORM-SUITE])
 

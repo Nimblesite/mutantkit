@@ -1,0 +1,69 @@
+// End-to-end elements-json report over a whole event stream [REPORT-ELEMENTS] [REPORT-EVENTS] [MODEL-SKIP].
+
+reportOp = Operator(id = "core/arithmetic.add-sub", category = Arithmetic, reportName = "R", summary = "S", inDefaultSet = true)
+
+reportStart () =
+    gen = GeneratorInfo(name = "gen-a", version = "1.2.3", modelVersion = 2, languages = ["alpha"], suffixes = [".a"], operators = [reportOp], schemata = false)
+    run = RunnerInfo(name = "run-b", version = "0.9", modelVersion = 2, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
+    RunStart(root = "/w/proj", generators = [gen], runner = run)
+
+reportMutant(id, file, line) =
+    sp = Span(startByte = 4, endByte = 5, startLine = line, startColumn = 5, endLine = line, endColumn = 6)
+    Mutant(id = id, file = file, span = sp, original = "+", replacement = "-", operatorId = "core/arithmetic.add-sub", generator = "gen-a", description = "a + b becomes a - b", confidence = None)
+
+finished(id, file, status) =
+    MutantFinished(_0 = MutantResult(mutant = reportMutant(id, file, 2), status = status, durationMillis = 7, cached = false))
+
+reportStream () =
+    files = [SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha"), SourceFile(path = "src/ü b.a", contentHash = "h2", language = "alpha"), SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha")]
+    [RunStarted(_0 = reportStart ()), MutantsListed(_0 = Listing(total = 9, toRun = 8, files = files)), finished("k1", "src/a.a", Killed(_0 = TestIds(ids = ["t one", "t\"two"]))), finished("s1", "src/a.a", Survived(_0 = TestIds(ids = ["t3"]))), finished("n1", "src/ü b.a", NoCoverage), finished("o1", "src/ü b.a", Timeout(_0 = Deadline(millis = 1500))), finished("c1", "src/a.a", CompileError(_0 = "no\nbuild")), finished("r1", "src/a.a", RuntimeError(_0 = "disk full")), finished("i1", "src/a.a", Ignored(_0 = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))), finished("x1", "gone/c.a", Ignored(_0 = Arid(_0 = "logging"))), RunFinished(_0 = RunEnd(score = scoreOf [], wallMillis = 3))]
+
+sourceFor path =
+    match path == "src/a.a"
+        true => "x = a + b\n"
+        false => "y = \"q\" + é\n"
+
+has(text, needle) =
+    match indexOf(text, needle)
+        Success _ => true
+        Error _ => false
+
+count(text, needle) =
+    match indexOf(text, needle)
+        Error _ => 0
+        Success i =>
+            rest = substring(text, wrapAdd i (byteLength needle), byteLength text) ?: ""
+            wrapAdd 1 (count(rest, needle))
+
+testElementsReport () =
+    json = elementsJson(reportStream (), sourceFor) ?: "ENCODE FAILED"
+    expect (has(json, "\"schemaVersion\":\"2\"")) true
+    expect (has(json, "\"thresholds\":{\"high\":80,\"low\":60}")) true
+    expect (has(json, "\"projectRoot\":\"/w/proj\"")) true
+    expect (has(json, "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]")) true
+    expect (has(json, "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}")) true
+    expect (count(json, "\"src/a.a\":{")) 1
+    expect (has(json, "\"src/ü b.a\":{\"language\":\"alpha\",\"source\":\"y = \\\"q\\\" + é\\n\"")) true
+    expect (has(json, "\"gone/c.a\":{\"language\":\"\",\"source\":\"y = ")) true
+    expect (count(json, "\"mutatorName\":\"core/arithmetic.add-sub\"")) 8
+    expect (count(json, "\"location\":{\"start\":{\"line\":2,\"column\":5},\"end\":{\"line\":2,\"column\":6}}")) 8
+    forEachList ["Killed", "Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeError"] (\s => expect (count(json, "\"status\":\"${s}\"")) 1)
+    expect (count(json, "\"status\":\"Ignored\"")) 2
+    expect (has(json, "\"killedBy\":[\"t one\",\"t\\\"two\"]")) true
+    expect (has(json, "\"coveredBy\":[\"t3\"]")) true
+    expect (has(json, "\"statusReason\":\"deadline 1500 ms\"")) true
+    expect (has(json, "\"statusReason\":\"no\\nbuild\"")) true
+    expect (has(json, "\"statusReason\":\"suppressed by comment: slow\"")) true
+    expect (has(json, "\"statusReason\":\"arid: logging\"")) true
+    expect (count(json, "\"statusReason\"")) 5
+    expect (count(json, "\"duration\":7")) 8
+    expect (has(json, "\"replacement\":\"-\",\"description\":\"a + b becomes a - b\"")) true
+
+testEmptyStream () =
+    expect (elementsJson([], sourceFor) ?: "") "{\"schemaVersion\":\"2\",\"thresholds\":{\"high\":80,\"low\":60},\"files\":{},\"framework\":{\"name\":\"MutantKit\"}}"
+    skips = [Sampled(_0 = Seed(value = 42)), OutOfScope, Equivalent(_0 = Twin(mutantId = None))]
+    stream = mapList skips (\r => finished("z", "f.a", Ignored(_0 = r)))
+    json = elementsJson(stream, sourceFor) ?: ""
+    expect (count(json, "\"id\":\"z\"")) 3
+    forEachList ["not sampled (seed 42)", "out of scope", "equivalent"] (\w => expect (has(json, "\"statusReason\":\"${w}\"")) true)
+    expect (has(json, "projectRoot")) false
