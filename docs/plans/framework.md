@@ -16,6 +16,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
+- [x] `make _lint` fails when the model or the engine names a language or a test tool outside a comment (`scripts/check-neutral.py`, with failing cases); those live only in generators, runners and presets ([GOALS-SCOPE], [ARCH-ROLES])
 - [ ] `make _models` generates Osprey types (`src/osprey/packages/model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale. Every type is covered: spans, operators and their classes, mutants, skips, tests, baselines, statuses and results ([MODEL-SPAN], [MODEL-OPERATOR-CLASS], [MODEL-OPERATOR], [MODEL-MUTANT], [MODEL-SKIP], [MODEL-TEST], [MODEL-BASELINE], [MODEL-STATUS], [MODEL-RESULT]). The Osprey half calls typediagram-core's `generateOspreyModule` until the CLI offers it ([typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96))
 - [ ] Mutant ids ([MODEL-MUTANT-ID]) in Osprey and Rust, with one shared table of inputs and expected ids that both must reproduce
 - [ ] JSON and tdbin round-trip tests for every message, each language reading what the other wrote ([PROTOCOL-MESSAGES]); a peer on another protocol version and a malformed or failed reply are refused with a named error, never a verdict ([PROTOCOL-VERSION], [PROTOCOL-FAILURE])
@@ -25,7 +26,6 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file.
 
 - [ ] CI grows to the three phases, on Linux, macOS and Windows ([CI-PHASES])
-- [ ] A lint fails when the engine or the model names a language or a test tool: those live only in generators, runners and presets ([GOALS-SCOPE], [ARCH-ROLES])
 - [ ] A configuration, plugin reply or source path that leaves the project root or scratch folder is refused, by an end-to-end test per input ([SAFETY-INPUT])
 - [ ] Workspace copy, splice, restore ([EXEC-WORKSPACE]); a test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP])
 - [ ] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME])

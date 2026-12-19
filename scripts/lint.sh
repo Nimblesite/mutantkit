@@ -25,6 +25,22 @@ echo "==> Links and spec IDs"
 python3 scripts/check-links.py
 python3 scripts/check-spec-ids.py
 
+echo "==> The model and engine name no language or test tool [ARCH-ROLES]"
+python3 scripts/check-neutral.py
+cases=$(mktemp -d)
+trap 'rm -rf "$cases"' EXIT
+fails() { printf '%s\n' "$2" > "$cases/$1"; ! python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral passed $1: $2"; exit 1; }; }
+passes() { printf '%s\n' "$2" > "$cases/$1"; python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral failed $1: $2"; exit 1; }; }
+fails type.td 'type DartMutant { x: Int }'
+fails field.td 'type Run { jest_config: String }'
+fails pair.td 'type TreeSitterNode { x: Int }'
+fails upper.td 'union Lang { PYTHON {} }'
+fails ext.md 'neutral'
+fails code.ospml 'let runner = "pytest" // neutral'
+passes note.ospml 'let x = 1 // the dart pack'
+passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
+passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
+
 echo "==> The model is valid typeDiagram and frames as tdbin [MODEL-SOURCE]"
 npx --yes typediagram@0.14.0 verify docs/models/mutation.td
 
