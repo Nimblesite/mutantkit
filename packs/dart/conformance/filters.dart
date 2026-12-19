@@ -15,6 +15,11 @@ class Logger {
 class Audited {
   final Logger logger = Logger();
 
+  @Deprecated('use process instead')
+  int legacy(int x) {
+    return-x;
+  }
+
   int process(int a, int b) {
     print('starting ${a + b}');
     debugPrint('trace');
@@ -23,6 +28,11 @@ class Audited {
 
     // mutantkit: ignore core/arithmetic.swap -- intentional offset
     final kept = a + b;
+
+    // mutantkit: ignore core/arithmetic.swap -- block comment separated
+    /* multi-line
+       block comment before code */
+    final afterBlock = a - b;
 
     // mutantkit: ignore core/arithmetic.swap -- stacked first
     // mutantkit: ignore core/relational.boundary -- stacked second
@@ -44,7 +54,7 @@ class Audited {
       return dead;
     }
 
-    return stacked ? kept + live + decoy.length : trailing;
+    return stacked ? kept + afterBlock + live + decoy.length : trailing;
   }
 
   @override

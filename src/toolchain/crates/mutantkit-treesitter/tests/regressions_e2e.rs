@@ -219,6 +219,51 @@ if a + b < c:
     let g4 = expect_generated(gen_python("i23-glued", glued, &["core/arithmetic.swap"]));
     assert_eq!(g4.mutants.len(), 1, "ignoreall without whitespace must not suppress");
     assert_eq!(g4.skipped.len(), 0);
+
+    let eof_sup = "x = 1 + 2\n# mutantkit: ignore all -- trailing at eof\n";
+    let r5 = gen_python("i23-eof", eof_sup, &["core/arithmetic.swap"]);
+    assert!(matches!(r5, GeneratorReply::GeneratorRefused(m) if m.contains("unused suppression")));
+}
+
+struct FailingIo;
+impl std::io::Read for FailingIo {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("read boom"))
+    }
+}
+impl std::io::BufRead for FailingIo {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        Err(std::io::Error::other("read boom"))
+    }
+    fn consume(&mut self, _amt: usize) {}
+}
+impl std::io::Write for FailingIo {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("write boom"))
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// `[PROTOCOL-FRAMING]`: clean JSON EOF, read errors, and write errors return explicit `Result`.
+#[test]
+fn protocol_io_handles_clean_eof_and_io_errors_explicitly() {
+    let Ok(pack) = mutantkit_treesitter::load_pack(&pack_dir("python")) else {
+        assert_eq!(0, 1, "load python pack");
+        return;
+    };
+    let engine = mutantkit_treesitter::GeneratorEngine::new(vec![pack]);
+    let mut out = Vec::new();
+    assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Json, &b"\"DescribeGenerator\"\n"[..], &mut out).is_ok());
+    assert!(String::from_utf8_lossy(&out).contains("GeneratorDescribed"));
+    assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Json, FailingIo, &mut out).is_err());
+    assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Tdbin, FailingIo, &mut out).is_err());
+    assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Json, &b"\"DescribeGenerator\"\n"[..], FailingIo).is_err());
+    let tdbin_desc = mutantkit_model::encode_tdbin("GeneratorRequest", &GeneratorRequest::DescribeGenerator).unwrap_or_default();
+    let mut frame = u32::try_from(tdbin_desc.len()).unwrap_or(0).to_be_bytes().to_vec();
+    frame.extend_from_slice(&tdbin_desc);
+    assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Tdbin, frame.as_slice(), FailingIo).is_err());
 }
 
 fn assert_refused_file(root: &std::path::Path, rel: &str, bytes: &[u8], needle: &str) {

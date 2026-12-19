@@ -23,6 +23,10 @@ query = "queries/arid_tostring.scm"
 name = "directive-uri"
 query = "queries/arid_directives.scm"
 
+[[arid]]
+name = "annotation"
+query = "queries/arid_annotations.scm"
+
 [[equivalent]]
 name = "unreachable-block"
 query = "queries/equiv_unreachable.scm"

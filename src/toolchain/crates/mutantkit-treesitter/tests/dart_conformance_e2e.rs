@@ -82,7 +82,7 @@ fn assert_filter_skips(generated: &Generation) {
     let has_arid = |rule: &str| {
         generated.skipped.iter().any(|s| matches!(&s.reason, SkipReason::Arid(r) if r == rule))
     };
-    for rule in ["logging-call", "assert-statement", "to-string-method", "directive-uri"] {
+    for rule in ["logging-call", "assert-statement", "to-string-method", "directive-uri", "annotation"] {
         assert!(has_arid(rule), "missing arid rule {rule}");
     }
     let sup_reasons: HashSet<&str> = generated
@@ -93,7 +93,14 @@ fn assert_filter_skips(generated: &Generation) {
             _ => None,
         })
         .collect();
-    for expected in ["intentional offset", "stacked first", "stacked second", "inline reason", "multiline trailing"] {
+    for expected in [
+        "intentional offset",
+        "block comment separated",
+        "stacked first",
+        "stacked second",
+        "inline reason",
+        "multiline trailing",
+    ] {
         assert!(sup_reasons.contains(expected), "missing suppression '{expected}'");
     }
     assert!(!sup_reasons.contains("text inside string is not a comment"));
@@ -121,7 +128,7 @@ fn assert_core_operator_semantics(mutants: &[Mutant]) {
     assert_eq!(rel_n, HashSet::from([("==", "!="), ("!=", "=="), ("<", ">="), (">", "<="), ("<=", ">"), (">=", "<")]));
     assert_eq!(ops_pairs(mutants, "core/logical.swap"), HashSet::from([("&&", "||"), ("||", "&&")]));
     assert_eq!(ops_pairs(mutants, "core/literal.boolean"), HashSet::from([("true", "false"), ("false", "true")]));
-    assert_eq!(ops_pairs(mutants, "core/unary.remove"), HashSet::from([("!active", "active"), ("-x", "x")]));
+    assert_eq!(ops_pairs(mutants, "core/unary.remove"), HashSet::from([("!active", "active"), ("-x", "x"), ("-x", " x")]));
     let cond = ops_pairs(mutants, "core/conditional.force");
     assert!(cond.contains(&("flag", "true")) && cond.contains(&("flag", "false")));
     assert!(!cond.iter().any(|(orig, _)| *orig == "raw"), "if-case pattern must not be forced");
