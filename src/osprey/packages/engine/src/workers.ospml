@@ -171,18 +171,16 @@ coordLoop(doneCh, st) =
                 WorkerFailed why => coordLoop(doneCh, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, flush = st.flush, fatal = firstError(st.fatal, why)))
                 WorkerDone d => handleDone(doneCh, st, d)
 
-// Worker 0 reuses the warm baseline workspace; workers 1..N-1 get their own copies [EXEC-WORKSPACE].
-makeExtraSlots(root, scratch, next, total, acc) =
+// Fresh cold copies for workers `next..total-1`, removing any prior copy so every worker proves from the same cold
+// state [EXEC-WORKSPACE] [EXEC-LOAD].
+makeFreshSlots(root, scratch, next, total, acc) =
     match next >= total
         true => Success(value = acc)
         false =>
+            use _ <- andThen (cleanDir "${scratch}/worker-${next}")
             use ws <- andThen (makeWorkspace(root, scratch, next, []))
             use ch <- andThen (Channel 1)
-            makeExtraSlots(root, scratch, wrapAdd next 1, total, listAppend acc (WorkerSlot(workspace = ws, inCh = ch)))
-
-makeWorkerSlots(root, scratch, ws0, count) =
-    use ch0 <- andThen (Channel 1)
-    makeExtraSlots(root, scratch, 1, count, [WorkerSlot(workspace = ws0, inCh = ch0)])
+            makeFreshSlots(root, scratch, wrapAdd next 1, total, listAppend acc (WorkerSlot(workspace = ws, inCh = ch)))
 
 // Seed each worker slot with its initial mutant in order (worker 0 gets mutant 0).
 seedSlots(slots, jobs, inFlight, flush) =
@@ -208,8 +206,7 @@ finishPool(a, st, note) =
 // Run every mutant across the load-proved worker count (up to `min(jobs, len(mutants))`) and return results in order.
 runWorkerPool(a, ctx, skipped, mutants) =
     count = min a.jobs (listLength mutants)
-    use slots <- andThen (makeWorkerSlots(a.root, ctx.exec.scratch, ctx.workspace, count))
-    proved = provePool(a, ctx, slots, count, count)
+    use proved <- andThen (provePool(a, ctx, count, count))
     used = listLength proved.slots
     loadedCtx = withDeadlines(ctx, proved.deadlines)
     use doneCh <- andThen (Channel used)

@@ -79,12 +79,14 @@ unlockAndRemove dir =
         Success _ => Success(value = "")
         Error why => Error(message = "could not remove scratch workspace `${dir}`: ${why} [SAFETY-CLEANUP]")
 
-// Remove any scratch workspace left behind by a killed engine or a failed cleanup [SAFETY-CLEANUP].
-cleanScratchWorkspace folder =
-    dir = workspaceDir folder
+// Remove a directory if it exists, unlocking read-only subdirectories first [SAFETY-CLEANUP].
+cleanDir dir =
     match fileMode dir
         Error _ => Success(value = "")
         Success _ => unlockAndRemove dir
+
+// Remove any scratch workspace left behind by a killed engine or a failed cleanup [SAFETY-CLEANUP].
+cleanScratchWorkspace folder = cleanDir (workspaceDir folder)
 
 // Write the elements report beside the events and return the terminal report.
 rebuildReports folder =

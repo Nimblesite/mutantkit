@@ -234,28 +234,27 @@ theorem deadline_never_wraps (factor slack base : Nat) (hf : factor ≤ 100000) 
 
 /-! ## Load is never a kill [EXEC-LOAD] -/
 
-/-- `slowShaped` in `alone.ospml`: a verdict slowness can produce. `lateBuild` says a `compileError` is a build
-stopped at its deadline. -/
-def slowShaped (s : Status) (lateBuild : Bool) : Bool :=
+/-- `slowShaped` in `alone.ospml`: any timeout, runner crash or compile error reached beside another mutant
+may be caused by contention or load and must be judged again alone [EXEC-LOAD] [SCORE-HONEST]. -/
+def slowShaped (s : Status) : Bool :=
   match s with
-  | .timeout | .runtimeError => true
-  | .compileError => lateBuild
+  | .timeout | .runtimeError | .compileError => true
   | _ => false
 
-/-- `flushReady`: a verdict reached beside other mutants is recorded only when slowness cannot produce it. -/
-def recordedBeside (s : Status) (lateBuild : Bool) : Bool := !slowShaped s lateBuild
+/-- `flushReady`: a verdict reached beside other mutants is recorded only when slowness/load cannot produce it. -/
+def recordedBeside (s : Status) : Bool := !slowShaped s
 
 /-- `longerDeadlines`: the deadline a mutant is judged alone under. -/
 def aloneDeadline (first again : Nat) : Nat := max first again
 
-/-- No timeout, runner crash or late build reached beside another mutant is ever recorded. -/
-theorem slow_verdict_beside_is_never_recorded (s : Status) (late : Bool) (h : recordedBeside s late = true) :
-    s ≠ .timeout ∧ s ≠ .runtimeError ∧ ¬(s = .compileError ∧ late = true) := by
-  cases s <;> cases late <;> simp [recordedBeside, slowShaped] at h ⊢
+/-- No timeout, runner crash or compile error reached beside another mutant is ever recorded. -/
+theorem slow_verdict_beside_is_never_recorded (s : Status) (h : recordedBeside s = true) :
+    s ≠ .timeout ∧ s ≠ .runtimeError ∧ s ≠ .compileError := by
+  cases s <;> simp [recordedBeside, slowShaped] at h ⊢
 
-/-- A kill is never held back: only verdicts slowness can produce are judged again. -/
-theorem kill_and_survival_stand (late : Bool) :
-    recordedBeside .killed late = true ∧ recordedBeside .survived late = true := by
+/-- A kill or survival is never held back: only load-shaped verdicts are judged again. -/
+theorem kill_and_survival_stand :
+    recordedBeside .killed = true ∧ recordedBeside .survived = true := by
   simp [recordedBeside, slowShaped]
 
 /-- A mutant judged alone never has less time than it had beside the others. -/

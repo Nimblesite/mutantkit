@@ -27,6 +27,7 @@ test "run: concurrent workspace restore failure drains in-flight workers and lea
 test "run: unwritable events file shuts down all workers promptly with exit 2 and no lingering processes" testRunEventsUnwritableStopsPromptly
 test "run: load is never a kill: a mutant slowed past its deadline by the mutants beside it is judged again alone" testRunLoadIsNeverAKill
 test "run: side-by-side baseline sets loaded deadlines and halves workers on failure down to one" testRunLoadedBaselineAndHalving
+test "run: cold side-by-side baseline and alone retry on concurrent CompileError keep --jobs 1 and --jobs 2 identical" testRunConcurrentBuildHonesty
 test "run: workspace copies keep file times and every mutant write advances mtime past any cache" testWorkspaceFileTimes
 test "run: workspace drift in any discovered source file or mutated file stops the run with no verdict" testWorkspaceDriftDetection
 test "run: leftover workspace cleanup errors surface and Unicode NFC/NFD paths match discovery" testCleanupAndUnicodePaths
