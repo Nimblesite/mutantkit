@@ -31,14 +31,31 @@ fn dispatch(engine: &GeneratorEngine, req: GeneratorRequest) -> Option<Generator
     }
 }
 
-fn read_tdbin_frame<R: Read>(reader: &mut R) -> Result<Option<Vec<u8>>, String> {
+const MAX_TDBIN_FRAME_BYTES: usize = 64 * 1024 * 1024;
+
+fn read_tdbin_header<R: Read>(reader: &mut R) -> Result<Option<usize>, String> {
     let mut header = [0u8; 4];
-    match reader.read_exact(&mut header) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(err) => return Err(format!("read frame length: {err}")),
+    let mut read_total = 0;
+    while read_total < 4 {
+        match reader.read(&mut header[read_total..]) {
+            Ok(0) if read_total == 0 => return Ok(None),
+            Ok(0) => return Err(format!("truncated frame header: got {read_total} of 4 bytes")),
+            Ok(n) => read_total += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(format!("read frame length: {err}")),
+        }
     }
     let len = u32::from_be_bytes(header) as usize;
+    if len > MAX_TDBIN_FRAME_BYTES {
+        return Err(format!("frame length {len} exceeds maximum {MAX_TDBIN_FRAME_BYTES}"));
+    }
+    Ok(Some(len))
+}
+
+fn read_tdbin_frame<R: Read>(reader: &mut R) -> Result<Option<Vec<u8>>, String> {
+    let Some(len) = read_tdbin_header(reader)? else {
+        return Ok(None);
+    };
     let mut payload = vec![0u8; len];
     reader
         .read_exact(&mut payload)

@@ -191,3 +191,34 @@ fn issue_20_splice_separates_adjacent_word_tokens() {
     assert!(out3.iter().any(|o| o.contains("if True:")));
     assert!(out3.iter().any(|o| o.contains("if False:")));
 }
+
+/// Issue #21: truncated 1-3 byte tdbin headers must fail (not silent EOF) and oversized frame
+/// lengths must be rejected before allocating payload memory (`[PROTOCOL-FRAMING]`, `[SAFETY-INPUT]`).
+#[test]
+fn issue_21_tdbin_rejects_truncated_headers_and_oversized_frames() {
+    let run_raw = |bytes: &[u8]| -> (bool, String) {
+        let child = Command::new(env!("CARGO_BIN_EXE_mutantkit-treesitter"))
+            .args(["--pack", &pack_dir("python").to_string_lossy(), "--protocol", "tdbin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .ok();
+        let Some(mut child) = child else {
+            return (false, String::new());
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(bytes);
+        }
+        child.wait_with_output().map_or((false, String::new()), |o| {
+            (o.status.success(), String::from_utf8_lossy(&o.stderr).into_owned())
+        })
+    };
+    assert!(run_raw(&[]).0, "clean 0-byte EOF must succeed");
+    for truncated in [&[0u8][..], &[0u8, 0][..], &[0u8, 0, 5][..]] {
+        let (ok, err) = run_raw(truncated);
+        assert!(!ok && err.contains("truncated"), "expected truncated error for {truncated:?}, got ok={ok} err={err}");
+    }
+    let (ok, err) = run_raw(&0xFFFF_FFFFu32.to_be_bytes());
+    assert!(!ok && err.contains("exceeds maximum"), "expected max frame error, got ok={ok} err={err}");
+}
