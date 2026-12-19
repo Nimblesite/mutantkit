@@ -98,6 +98,17 @@ head -2 "$cases/deslop.txt"
 echo "==> Pins that cannot source scripts/pins match it"
 grep -q "tag = \"v$TYPEDIAGRAM_VERSION\"" src/toolchain/crates/mutantkit-model/Cargo.toml || { echo "Cargo.toml's tdbin tag is not v$TYPEDIAGRAM_VERSION (scripts/pins)"; exit 1; }
 
+echo "==> Pinned mutation-testing-elements schema matches its SHA-256 and rejects invalid reports [REPORT-ELEMENTS]"
+elements_schema=tests/conformance/mutation-testing-report-schema.json
+elements_sha=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$elements_schema")
+[ "$elements_sha" = "$ELEMENTS_SCHEMA_SHA256" ] || { echo "$elements_schema SHA-256 is $elements_sha, expected $ELEMENTS_SCHEMA_SHA256"; exit 1; }
+printf '{"schemaVersion":"2","thresholds":{"high":80,"low":60},"files":{}}\n' > "$cases/elements-ok.json"
+printf '{"schemaVersion":"2","thresholds":{"high":80,"low":60},"files":{"a":{"language":"x","source":"x","mutants":[{"id":"1","mutatorName":"m","location":{"start":{"line":1,"column":1},"end":{"line":1,"column":2}},"status":"BogusStatus"}]}}}\n' > "$cases/elements-bad-status.json"
+printf '{"thresholds":{"high":80,"low":60},"files":{}}\n' > "$cases/elements-no-version.json"
+tool "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$elements_schema" "$cases/elements-ok.json" > /dev/null
+! tool "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$elements_schema" "$cases/elements-bad-status.json" > /dev/null 2>&1 || { echo "elements schema accepted an invalid status"; exit 1; }
+! tool "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$elements_schema" "$cases/elements-no-version.json" > /dev/null 2>&1 || { echo "elements schema accepted a report missing schemaVersion"; exit 1; }
+
 echo "==> Shell, Python, workflows"
 tool "shellcheck-py==$SHELLCHECK_PY_VERSION" shellcheck scripts/*.sh
 tool "ruff==$RUFF_VERSION" ruff check scripts/*.py

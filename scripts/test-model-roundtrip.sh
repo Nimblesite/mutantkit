@@ -6,6 +6,8 @@
 # tests/fixtures/list/<language>/expected.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck disable=SC1091
+. scripts/pins
 
 osprey_bin=$(scripts/osprey-compiler.sh)
 case "$(uname -s)" in
@@ -55,4 +57,22 @@ PY
   diff -u "$fixture/expected.txt" "$work/$lang-list.txt"
 done
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, and mutantkit list matched"
+echo "==> Step 6: \`mutantkit report\` emits elements-json validated against pinned schema [REPORT-ELEMENTS]"
+schema="tests/conformance/mutation-testing-report-schema.json"
+mkdir -p "$work/run" "$work/run-err"
+cp tests/fixtures/report/events.jsonl "$work/run/events.jsonl"
+"$work/mutantkit${exe}" report "$work/run" > "$work/run/terminal.txt"
+uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run/mutation-report.json"
+# Negative control: corrupting a status in the emitted report must fail schema validation.
+sed 's/"Killed"/"NotAValidStatus"/' "$work/run/mutation-report.json" > "$work/run/corrupt-report.json"
+! uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run/corrupt-report.json" > /dev/null 2>&1 || { echo "schema accepted corrupted mutation-report.json"; exit 1; }
+# RuntimeError run exits 2 ([SCORE-HONEST]) and still writes a schema-valid report.
+sed 's/"CompileError":"type error on line 1"/"RuntimeError":"disk full"/' tests/fixtures/report/events.jsonl > "$work/run-err/events.jsonl"
+set +e
+"$work/mutantkit${exe}" report "$work/run-err" > "$work/run-err/terminal.txt"
+err_rc=$?
+set -e
+[ "$err_rc" -eq 2 ] || { echo "expected exit 2 on RuntimeError run, got $err_rc"; exit 1; }
+uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-err/mutation-report.json"
+
+echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, and elements-json validated"

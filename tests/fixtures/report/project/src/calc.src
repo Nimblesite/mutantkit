@@ -1,0 +1,3 @@
+fn add(a, b) = a + b
+fn lt(a, b) = a < b
+fn flag() = true
