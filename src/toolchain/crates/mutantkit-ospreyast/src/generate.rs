@@ -105,7 +105,8 @@ impl OspreyAstEngine {
         let is_comment = |byte: usize| parsed.comment_ranges.iter().any(|&(s, e)| s <= byte && byte < e);
         let mut directives = parse_suppressions(&source, "//", is_comment)?;
         let unit = binary_column_unit(flavor);
-        let candidates = collect_candidates(&source, &line_starts, unit, &parsed.binaries, enabled);
+        let candidates =
+            collect_candidates(&file.path, &source, &line_starts, unit, &parsed.binaries, enabled)?;
         emit_candidates(
             &file.path,
             GENERATOR_NAME,
@@ -135,28 +136,36 @@ fn effective_flavor<'a>(cli_flavor: Option<&'a str>, file: &SourceFile) -> Resul
 }
 
 fn collect_candidates(
+    rel_path: &str,
     source: &str,
     line_starts: &[usize],
     unit: ColumnUnit,
     binaries: &[BinarySite],
     enabled: &BTreeSet<&str>,
-) -> Vec<CandidateEdit> {
-    let raw = source.as_bytes();
+) -> Result<Vec<CandidateEdit>, String> {
     let mut out = Vec::new();
     for site in binaries {
-        let Some(start) = position_to_byte(source, line_starts, site.line, site.column, unit)
-        else {
-            continue;
-        };
-        let Some(end) = start
+        let start =
+            position_to_byte(source, line_starts, site.line, site.column, unit).ok_or_else(
+                || {
+                    format!(
+                        "invalid operator position {}:{} in --ast-json for '{rel_path}'",
+                        site.line, site.column
+                    )
+                },
+            )?;
+        let end = start
             .checked_add(site.op.len())
-            .filter(|&e| raw.get(start..e) == Some(site.op.as_bytes()))
-        else {
-            continue;
-        };
+            .filter(|&e| source.get(start..e) == Some(site.op.as_str()))
+            .ok_or_else(|| {
+                format!(
+                    "operator '{}' mismatch at {}:{} in --ast-json for '{rel_path}'",
+                    site.op, site.line, site.column
+                )
+            })?;
         push_site_candidates(site, start, end, enabled, &mut out);
     }
-    out
+    Ok(out)
 }
 
 fn push_site_candidates(

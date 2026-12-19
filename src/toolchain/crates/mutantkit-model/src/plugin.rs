@@ -352,9 +352,9 @@ pub fn read_verified_source(root: &Path, file: &SourceFile) -> Result<(PathBuf, 
 #[must_use]
 pub fn byte_to_line_col(source: &str, byte_offset: usize) -> (i64, i64) {
     let prefix = source.get(..byte_offset).unwrap_or("");
-    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-    let line_start = prefix.rfind('\n').map_or(0, |i| i + 1);
-    let col = prefix[line_start..].chars().count() + 1;
+    let line = prefix.bytes().filter(|&b| b == b'\n').count().saturating_add(1);
+    let line_start = prefix.rfind('\n').map_or(0, |i| i.saturating_add(1));
+    let col = prefix.get(line_start..).unwrap_or("").chars().count().saturating_add(1);
     (
         i64::try_from(line).unwrap_or(i64::MAX),
         i64::try_from(col).unwrap_or(i64::MAX),

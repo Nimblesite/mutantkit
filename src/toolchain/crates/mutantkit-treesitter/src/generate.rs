@@ -258,13 +258,13 @@ fn is_word_char(ch: char) -> bool {
 }
 
 fn separate_token_boundaries(source: &str, start: usize, end: usize, mut raw: String) -> String {
-    if source[..start].chars().next_back().is_some_and(is_word_char)
+    if source.get(..start).unwrap_or("").chars().next_back().is_some_and(is_word_char)
         && raw.chars().next().is_some_and(is_word_char)
     {
         raw.insert(0, ' ');
     }
     if raw.chars().next_back().is_some_and(is_word_char)
-        && source[end..].chars().next().is_some_and(is_word_char)
+        && source.get(end..).unwrap_or("").chars().next().is_some_and(is_word_char)
     {
         raw.push(' ');
     }
@@ -300,7 +300,7 @@ fn collect_operator_candidates(
             if is_excluded(&excluded, (start, end), outer.unwrap_or((start, end))) {
                 continue;
             }
-            let original = &source[start..end];
+            let original = source.get(start..end).unwrap_or("");
             let cap_map: BTreeMap<&str, &str> = caps
                 .iter()
                 .filter_map(|cap| {
@@ -313,7 +313,11 @@ fn collect_operator_candidates(
                 if !seen_edits.insert((start, end, replacement.clone())) {
                     continue;
                 }
-                let mutated = format!("{}{replacement}{}", &source[..start], &source[end..]);
+                let mutated = format!(
+                    "{}{replacement}{}",
+                    source.get(..start).unwrap_or(""),
+                    source.get(end..).unwrap_or(""),
+                );
                 if parse_clean(&pack.grammar, &mutated).is_none() {
                     continue;
                 }

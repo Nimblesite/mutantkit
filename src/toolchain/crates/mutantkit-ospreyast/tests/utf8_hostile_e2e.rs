@@ -5,7 +5,7 @@ mod common;
 
 use common::{
     ScratchDir, WireProtocol, assert_all_default_ops, call_ospreyast, check_spans_and_parse,
-    file_entry, partition_by_file, pinned_osprey, splice_mutant, unwrap_generation,
+    file_entry, generate_one, partition_by_file, pinned_osprey, splice_mutant, unwrap_generation,
 };
 use mutantkit_model::{GenerateJob, GeneratorRequest, SkipReason};
 
@@ -95,4 +95,61 @@ fn non_ascii_before_every_operator_in_both_flavors() {
         (drop_muts[0].span.start_byte, drop_muts[0].span.end_byte, drop_muts[0].replacement.as_str()),
         (11, 13, "!=")
     );
+}
+
+#[cfg(unix)]
+const HOSTILE_AST_CASES: &[(&str, &str, &str, &str)] = &[
+    ("midchar_comment", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Fn","position":{"line":1,"column":0}}]},"comments":[{"line":1,"column":21,"text":"12345678"}]}"#),
+    ("midchar_binary", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":1,"column":21}}]},"comments":[]}"#),
+    ("comment_col_ov", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Fn","position":{"line":1,"column":0}}]},"comments":[{"line":1,"column":18446744073709551615,"text":"//x"}]}"#),
+    ("binary_col_ov", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":1,"column":18446744073709551615}}]},"comments":[]}"#),
+    ("binary_line_ov", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":18446744073709551615,"column":0}}]},"comments":[]}"#),
+    ("binary_line_zero", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":0,"column":0}}]},"comments":[]}"#),
+    ("binary_neg_line", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":-1,"column":0}}]},"comments":[]}"#),
+    ("binary_neg_col", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":1,"column":-5}}]},"comments":[]}"#),
+    ("comment_neg_col", "emoji.osp", "osprey", r#"{"program":{"statements":[]},"comments":[{"line":1,"column":-1,"text":"//x"}]}"#),
+    ("comment_mismatch", "emoji.osp", "osprey", r#"{"program":{"statements":[]},"comments":[{"line":1,"column":0,"text":"// forged"}]}"#),
+    ("binary_op_mismatch", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":1,"column":0}}]},"comments":[]}"#),
+    ("stmt_line_ov", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Fn","position":{"line":18446744073709551615,"column":0}}]},"comments":[]}"#),
+    ("stmt_neg_line", "emoji.osp", "osprey", r#"{"program":{"statements":[{"kind":"Fn","position":{"line":-2,"column":0}}]},"comments":[]}"#),
+    ("comments_not_array", "emoji.osp", "osprey", r#"{"program":{"statements":[]},"comments":"oops"}"#),
+    ("comment_bad_text", "emoji.osp", "osprey", r#"{"program":{"statements":[]},"comments":[{"line":1,"column":0,"text":42}]}"#),
+    ("ml_col_ov", "emoji.ospml", "osprey-ml", r#"{"program":{"statements":[{"kind":"Binary","op":"+","position":{"line":1,"column":18446744073709551615}}]},"comments":[]}"#),
+];
+
+#[cfg(unix)]
+#[test]
+fn hostile_ast_json_returns_generator_refused_without_panic() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use mutantkit_model::GeneratorReply;
+
+    let src = "fn f() -> string = \"🎉\"\n";
+    let ml_src = "f x = \"🎉\"\n";
+    let bad_utf8: &[u8] = &[0xf0, 0x9f, 0x8e, b'+'];
+    let proj = ScratchDir::create(
+        "hostile-ast",
+        &[("emoji.osp", src.as_bytes()), ("emoji.ospml", ml_src.as_bytes()), ("bad.ospml", bad_utf8)],
+    );
+    let write_mock = |name: &str, payload: &str| {
+        let mock = proj.path().join(format!("{name}.sh"));
+        assert!(fs::write(&mock, format!("#!/bin/sh\nprintf '%s' '{payload}'\n")).is_ok());
+        assert!(fs::set_permissions(&mock, fs::Permissions::from_mode(0o755)).is_ok());
+        mock
+    };
+    for &(name, rel, lang, payload) in HOSTILE_AST_CASES {
+        let bytes = if lang == "osprey-ml" { ml_src.as_bytes() } else { src.as_bytes() };
+        let mock = write_mock(name, payload);
+        let rep = generate_one(&mock, &proj.as_str(), file_entry(rel, bytes, lang));
+        assert!(
+            matches!(rep, GeneratorReply::GeneratorRefused(_)),
+            "{name}: expected GeneratorRefused, got {rep:?}"
+        );
+    }
+    let no_comments = write_mock("no_comments", r#"{"program":{"statements":[{"kind":"NoPos"}]}}"#);
+    let ok_rep = generate_one(&no_comments, &proj.as_str(), file_entry("emoji.osp", src.as_bytes(), "osprey"));
+    assert_eq!(unwrap_generation(&ok_rep).mutants.len(), 0);
+    let bad_rep = generate_one(&pinned_osprey(), &proj.as_str(), file_entry("bad.ospml", bad_utf8, "osprey-ml"));
+    assert!(matches!(bad_rep, GeneratorReply::GeneratorRefused(m) if m.contains("UTF-8")));
 }

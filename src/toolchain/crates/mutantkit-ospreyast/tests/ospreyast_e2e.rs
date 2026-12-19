@@ -12,7 +12,8 @@ use std::process::Command;
 
 use common::{
     ScratchDir, WireProtocol, assert_all_default_ops, call_ospreyast, check_spans_and_parse,
-    file_entry, group_by_operator, partition_by_file, pinned_osprey, sha256_hex, unwrap_generation,
+    file_entry, generate_one, group_by_operator, partition_by_file, pinned_osprey, sha256_hex,
+    unwrap_generation,
 };
 use mutantkit_model::{
     GenerateJob, GeneratorReply, GeneratorRequest, MODEL_VERSION, Mutant, SkipReason, SourceFile,
@@ -195,20 +196,12 @@ fn safety_refusals_bad_cli_and_compiler_faults() {
         (Path::new("/nonexistent-osprey-bin-xyz"), &root, "ok.osp", "osprey", sha256_hex(ok_osp), "failed to run compiler"),
     ];
     for (comp, r, rel, lang, hash, needle) in cases {
-        let rep = call_ospreyast(
+        let rep = generate_one(
             comp,
-            &[],
-            WireProtocol::Json,
-            &[
-                GeneratorRequest::Generate(GenerateJob {
-                    root: r.to_owned(),
-                    files: vec![SourceFile { path: rel.to_owned(), content_hash: hash, language: lang.to_owned() }],
-                    operator_ids: vec![],
-                }),
-                GeneratorRequest::StopGenerator,
-            ],
+            r,
+            SourceFile { path: rel.to_owned(), content_hash: hash, language: lang.to_owned() },
         );
-        assert!(matches!(rep.first(), Some(GeneratorReply::GeneratorRefused(m)) if m.contains(needle)), "{rel}: {rep:?}");
+        assert!(matches!(&rep, GeneratorReply::GeneratorRefused(m) if m.contains(needle)), "{rel}: {rep:?}");
     }
 
     #[cfg(unix)]
@@ -253,22 +246,8 @@ fn check_unix_refusals(compiler: &Path, proj_dir: &Path, root: &str, ok_osp: &[u
     use std::os::unix::fs::PermissionsExt;
     let outside = ScratchDir::create("outside", &[("secret.osp", ok_osp)]);
     assert!(std::os::unix::fs::symlink(outside.path().join("secret.osp"), proj_dir.join("link.osp")).is_ok());
-    let run_one = |comp: &Path, rel: &str| {
-        call_ospreyast(
-            comp,
-            &[],
-            WireProtocol::Json,
-            &[
-                GeneratorRequest::Generate(GenerateJob {
-                    root: root.to_owned(),
-                    files: vec![file_entry(rel, ok_osp, "osprey")],
-                    operator_ids: vec![],
-                }),
-                GeneratorRequest::StopGenerator,
-            ],
-        )
-    };
-    assert!(matches!(run_one(compiler, "link.osp").first(), Some(GeneratorReply::GeneratorRefused(m)) if m.contains("symlink")));
+    let run_one = |comp: &Path, rel: &str| generate_one(comp, root, file_entry(rel, ok_osp, "osprey"));
+    assert!(matches!(run_one(compiler, "link.osp"), GeneratorReply::GeneratorRefused(m) if m.contains("symlink")));
     let write_mock = |name: &str, body: &str| -> PathBuf {
         let p = proj_dir.join(name);
         assert!(fs::write(&p, format!("#!/bin/sh\n{body}\n")).is_ok());
@@ -280,11 +259,11 @@ fn check_unix_refusals(compiler: &Path, proj_dir: &Path, root: &str, ok_osp: &[u
         ("mock_no_prog.sh", "printf '{\"comments\":[]}'", "missing 'program'"),
     ] {
         let mock = write_mock(name, body);
-        assert!(matches!(run_one(&mock, "ok.osp").first(), Some(GeneratorReply::GeneratorRefused(m)) if m.contains(needle)));
+        assert!(matches!(run_one(&mock, "ok.osp"), GeneratorReply::GeneratorRefused(m) if m.contains(needle)));
     }
     let oob = write_mock(
         "mock_oob.sh",
         "printf '{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":999,\"column\":0}},{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":0}}]},\"comments\":[]}'",
     );
-    assert_eq!(unwrap_generation(&run_one(&oob, "ok.osp")[0]).mutants.len(), 0);
+    assert!(matches!(run_one(&oob, "ok.osp"), GeneratorReply::GeneratorRefused(m) if m.contains("out of range")));
 }

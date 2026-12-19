@@ -50,7 +50,7 @@ pub fn line_start_offsets(bytes: &[u8]) -> Vec<usize> {
     let mut starts = vec![0];
     for (idx, &byte) in bytes.iter().enumerate() {
         if byte == b'\n' {
-            starts.push(idx + 1);
+            starts.push(idx.saturating_add(1));
         }
     }
     starts
@@ -79,36 +79,42 @@ pub fn position_to_byte(
     line_start.checked_add(rel)
 }
 
-fn read_line_col(obj: &Value) -> Option<(usize, usize)> {
-    let line = usize::try_from(obj.get("line")?.as_u64()?).ok()?;
-    let column = usize::try_from(obj.get("column")?.as_u64()?).ok()?;
-    Some((line, column))
+fn read_line_col(obj: &Value, rel_path: &str) -> Result<(usize, usize), String> {
+    let line = obj
+        .get("line")
+        .and_then(Value::as_u64)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(|| format!("invalid position.line in --ast-json for '{rel_path}'"))?;
+    let column = obj
+        .get("column")
+        .and_then(Value::as_u64)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(|| format!("invalid position.column in --ast-json for '{rel_path}'"))?;
+    Ok((line, column))
 }
 
-fn read_position(node: &Value) -> Option<(usize, usize)> {
-    read_line_col(node.get("position")?)
-}
-
-fn walk_binaries(node: &Value, out: &mut Vec<BinarySite>) {
+fn walk_binaries(node: &Value, rel_path: &str, out: &mut Vec<BinarySite>) -> Result<(), String> {
     match node {
         Value::Object(map) => {
             if map.get("kind").and_then(Value::as_str) == Some("Binary")
-                && let Some((line, column)) = read_position(node)
+                && let Some(pos) = map.get("position")
                 && let Some(op) = map.get("op").and_then(Value::as_str)
             {
+                let (line, column) = read_line_col(pos, rel_path)?;
                 out.push(BinarySite { line, column, op: op.to_owned() });
             }
             for value in map.values() {
-                walk_binaries(value, out);
+                walk_binaries(value, rel_path, out)?;
             }
         }
         Value::Array(items) => {
             for item in items {
-                walk_binaries(item, out);
+                walk_binaries(item, rel_path, out)?;
             }
         }
         _ => {}
     }
+    Ok(())
 }
 
 fn trim_trailing_comments(
@@ -117,55 +123,80 @@ fn trim_trailing_comments(
     mut end: usize,
     comments: &[(usize, usize)],
 ) -> usize {
-    loop {
-        end = start + source[start..end].trim_end().len();
-        let Some(&(cs, _)) = comments.iter().find(|&&(cs, ce)| cs >= start && cs < end && end <= ce)
+    while let Some(slice) = source.get(start..end) {
+        end = start.saturating_add(slice.trim_end().len());
+        let Some(&(cs, _)) = comments
+            .iter()
+            .find(|&&(cs, ce)| cs >= start && cs < end && end <= ce)
         else {
-            return end;
+            break;
         };
         end = cs;
     }
+    end
 }
 
 fn collect_enclosing(
     program: &Value,
+    rel_path: &str,
     source: &str,
     line_starts: &[usize],
     comments: &[(usize, usize)],
-) -> Vec<(usize, usize)> {
-    let mut decl_starts: Vec<usize> = program
-        .get("statements")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|s| {
-            read_position(s).and_then(|(line, _)| line_starts.get(line.checked_sub(1)?).copied())
-        })
-        .collect();
+) -> Result<Vec<(usize, usize)>, String> {
+    let mut decl_starts = Vec::new();
+    for stmt in program.get("statements").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(pos) = stmt.get("position") {
+            let (line, _) = read_line_col(pos, rel_path)?;
+            let start = line
+                .checked_sub(1)
+                .and_then(|idx| line_starts.get(idx).copied())
+                .ok_or_else(|| {
+                    format!("statement line {line} out of range in --ast-json for '{rel_path}'")
+                })?;
+            decl_starts.push(start);
+        }
+    }
     decl_starts.sort_unstable();
     decl_starts.dedup();
-    decl_starts
+    Ok(decl_starts
         .iter()
         .enumerate()
         .map(|(idx, &start)| {
             let raw_end = decl_starts.get(idx + 1).copied().unwrap_or(source.len());
             (start, trim_trailing_comments(source, start, raw_end, comments))
         })
-        .collect()
+        .collect())
 }
 
-fn collect_comments(comments: &Value, source: &str, line_starts: &[usize]) -> Vec<(usize, usize)> {
-    comments
+fn collect_comments(
+    comments: &Value,
+    rel_path: &str,
+    source: &str,
+    line_starts: &[usize],
+) -> Result<Vec<(usize, usize)>, String> {
+    let items = comments
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            let (line, col) = read_line_col(item)?;
-            let text = item.get("text")?.as_str()?;
-            let start = position_to_byte(source, line_starts, line, col, ColumnUnit::Bytes)?;
-            Some((start, start + text.len()))
-        })
-        .collect()
+        .ok_or_else(|| format!("'comments' is not an array in --ast-json for '{rel_path}'"))?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let (line, col) = read_line_col(item, rel_path)?;
+        let text = item
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("invalid comment.text in --ast-json for '{rel_path}'"))?;
+        let start = position_to_byte(source, line_starts, line, col, ColumnUnit::Bytes)
+            .ok_or_else(|| {
+                format!("invalid comment position {line}:{col} in --ast-json for '{rel_path}'")
+            })?;
+        let end = start
+            .checked_add(text.len())
+            .filter(|&e| source.get(start..e) == Some(text))
+            .ok_or_else(|| {
+                format!("comment span mismatch at {line}:{col} in --ast-json for '{rel_path}'")
+            })?;
+        out.push((start, end));
+    }
+    Ok(out)
 }
 
 /// Invoke `<compiler> <abs_path> --ast-json --flavor <f>` and extract AST sites and metadata.
@@ -199,12 +230,13 @@ pub fn parse_file_ast(
         .get("program")
         .ok_or_else(|| format!("missing 'program' in --ast-json for '{rel_path}'"))?;
     let mut binaries = Vec::new();
-    walk_binaries(program, &mut binaries);
+    walk_binaries(program, rel_path, &mut binaries)?;
     binaries.sort();
     binaries.dedup();
-    let comment_ranges = root
-        .get("comments")
-        .map_or_else(Vec::new, |c| collect_comments(c, source, line_starts));
-    let enclosing = collect_enclosing(program, source, line_starts, &comment_ranges);
+    let comment_ranges = match root.get("comments") {
+        Some(c) => collect_comments(c, rel_path, source, line_starts)?,
+        None => Vec::new(),
+    };
+    let enclosing = collect_enclosing(program, rel_path, source, line_starts, &comment_ranges)?;
     Ok(ParsedAst { binaries, enclosing, comment_ranges })
 }

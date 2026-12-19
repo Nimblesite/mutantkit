@@ -126,12 +126,12 @@ fn read_procargs2(pid: u32) -> Option<Vec<u8>> {
 #[cfg(target_os = "macos")]
 fn env_block(data: &[u8]) -> Option<&[u8]> {
     let argc = usize::try_from(i32::from_ne_bytes(data.get(..4)?.try_into().ok()?)).ok()?;
-    let mut pos = 4 + data[4..].iter().position(|&b| b == 0)? + 1;
+    let mut pos = data.get(4..)?.iter().position(|&b| b == 0)?.checked_add(5)?;
     while data.get(pos) == Some(&0) {
-        pos += 1;
+        pos = pos.checked_add(1)?;
     }
     for _ in 0..argc {
-        pos += data.get(pos..)?.iter().position(|&b| b == 0)? + 1;
+        pos = pos.checked_add(data.get(pos..)?.iter().position(|&b| b == 0)?.checked_add(1)?)?;
     }
     data.get(pos..)
 }

@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use mutantkit_model::plugin::{WireProtocol, sha256_hex};
 use mutantkit_model::{
-    Generation, GeneratorReply, GeneratorRequest, Mutant, SourceFile, decode_json_line,
-    decode_tdbin, encode_json_line, encode_tdbin,
+    GenerateJob, Generation, GeneratorReply, GeneratorRequest, Mutant, SourceFile,
+    decode_json_line, decode_tdbin, encode_json_line, encode_tdbin,
 };
 
 static SCRATCH_SEQ: AtomicUsize = AtomicUsize::new(0);
@@ -116,6 +116,25 @@ pub fn call_ospreyast(
     }
     assert!(proc.wait().is_ok_and(|s| s.success()), "mutantkit-ospreyast failed");
     replies
+}
+
+pub fn generate_one(compiler: &Path, root: &str, file: SourceFile) -> GeneratorReply {
+    call_ospreyast(
+        compiler,
+        &[],
+        WireProtocol::Json,
+        &[
+            GeneratorRequest::Generate(GenerateJob {
+                root: root.to_owned(),
+                files: vec![file],
+                operator_ids: vec![],
+            }),
+            GeneratorRequest::StopGenerator,
+        ],
+    )
+    .into_iter()
+    .next()
+    .unwrap_or_else(|| GeneratorReply::GeneratorRefused("missing reply".to_owned()))
 }
 
 pub fn file_entry(rel: &str, content: &[u8], lang: &str) -> SourceFile {
