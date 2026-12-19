@@ -30,10 +30,7 @@ countKey(results, key) =
 percent(num, den) =
     match den == 0
         true => None
-        false =>
-            match try (toFloat num * 100.0 / toFloat den)
-                Success v => Some(value = v)
-                Error _ => None
+        false => Some(value = (try (toFloat num * 100.0 / toFloat den)) ?: 0.0)
 
 scoreOf results =
     killed = countKey(results, "killed")

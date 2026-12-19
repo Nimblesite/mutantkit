@@ -43,5 +43,3 @@ firstRefusalOf(items, check) =
     foldList items None (\(acc, x) => keepFirst(acc, \() => check x))
 
 mutantsRefusal mutants = firstRefusalOf(mutants, \m => pathRefusal (mutantFile m))
-
-filesRefusal files = firstRefusalOf(files, \f => pathRefusal f.path)

@@ -96,3 +96,22 @@ reportOf(name, events, extra) =
 
 // The helper every run test uses: the build's `mutantkit-exec`, named by MUTANTKIT_EXEC.
 helperForTests () = env "MUTANTKIT_EXEC" ?: "mutantkit-exec"
+
+cleanBase () = succeeds (removeTree (wsBase ()))
+
+// Every one of `needles` is somewhere in `text`.
+hasAll(text, needles) = forEachList needles (\n => expect (has(text, n)) true)
+
+// The line a report ends with when the run never finished.
+incomplete what = "RUN INCOMPLETE: no RunFinished event, so ${what} mutants to run have a verdict and the score is partial [SCORE-HONEST]"
+
+// The events of `stream` with RunFinished at the end, as the events file holds them.
+finishedText stream = eventsText (listAppend stream (runFinishedFor stream)) ?: ""
+
+// The command could not run, or ran and must not pass, and says `needle`.
+failsWith(out, needle) =
+    expect out.code 2
+    expect (has(out.text, needle)) true
+
+// A run's start and its listing, the head of every events file the tests write.
+startAndListing(project, total, toRun, files) = [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = total, toRun = toRun, files = files))]

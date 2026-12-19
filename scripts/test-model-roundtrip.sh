@@ -125,4 +125,15 @@ PY
 python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-reply.json" | tr -d '\r' > "$work/conform-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-survivors.txt"
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, and the conformance fixture's survivors proved"
+echo "==> Step 9: \`mutantkit run\` reports exactly the fixture's survivors and leaves the project untouched [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
+cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-exec
+before=$(git status --porcelain -- "$conform")
+"$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-reply.json" "$work/conform-run" python .py \
+  --exec "$PWD/src/toolchain/target/debug/mutantkit-exec${exe}" --threshold 70 --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
+sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | sort > "$work/conform-run-survivors.txt"
+diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
+grep -qx "MutantKit: 11 mutants: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
+[ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the project"; exit 1; }
+uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/conform-run/mutation-report.json"
+
+echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, and the conformance fixture's survivors proved by the oracle and by mutantkit run"

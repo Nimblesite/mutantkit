@@ -52,12 +52,12 @@ passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
 
 echo "==> The coverage gate fails below a floor [CI-PHASES]"
 printf 'SF:a.rs\nLF:4\nLH:1\nend_of_record\nSF:b.rs\nLF:4\nLH:3\nend_of_record\n' > "$cases/rust.lcov"
-printf '{"files":{"a.osp":{"lines":{"1":2,"2":0,"3":1,"4":0}}}}' > "$cases/osprey.json"
+printf '{"files":{"packages/p/src/a.osp":{"lines":{"1":2,"2":0,"3":1,"4":0}},"packages/p/tests/t.osp":{"lines":{"1":0,"2":0,"3":0,"4":0}}}}' > "$cases/osprey.json"
 gate() { printf '{"rust": %s, "osprey": %s}' "$1" "$2" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" > /dev/null; }
-gate 50 50 || { echo "coverage gate failed at its floors (rust 50%, osprey 50%)"; exit 1; }
+gate 50 50 || { echo "coverage gate failed at its floors (rust 50%, osprey 50%), or counted a test file as product code"; exit 1; }
 ! gate 50.01 50 || { echo "coverage gate passed rust 50% under a 50.01% floor"; exit 1; }
 ! gate 50 75 || { echo "coverage gate passed osprey 50% under a 75% floor"; exit 1; }
-printf '{"files":{"a.osp":{"lines":{"1":0,"2":1,"3":0,"4":5}},"b.osp":{"lines":{"1":0}}}}' > "$cases/osprey-2.json"
+printf '{"files":{"packages/p/src/a.osp":{"lines":{"1":0,"2":1,"3":0,"4":5}},"packages/p/src/b.osp":{"lines":{"1":0}}}}' > "$cases/osprey-2.json"
 gate2() { printf '{"rust": 50, "osprey": %s}' "$1" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" "$cases/osprey-2.json" > /dev/null; }
 gate2 80 || { echo "coverage gate did not merge two Osprey reports to 80%"; exit 1; }
 ! gate2 80.01 || { echo "coverage gate passed merged Osprey 80% under an 80.01% floor"; exit 1; }

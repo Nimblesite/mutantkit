@@ -80,13 +80,11 @@ firstSegmentInside(outer, inner) =
                 true => Some(value = listGet (split(substring(s, wrapAdd (byteLength p) 1, byteLength s) ?: "", "/") ?: [""]) 0 ?: "")
                 false => None
 
-// A copy of the project for one worker, in a folder that must not exist yet, so nothing old is ever removed.
+// A copy of the project for one worker, in the new run folder, so nothing old is ever removed.
 // A marker file in it makes a copy that reaches the workspace through the project stop [SAFETY-SOURCE-UNTOUCHED].
 makeWorkspace(project, scratch, worker, extraSkip) =
     root = "${scratch}/worker-${worker}"
-    match listDir root
-        Success _ => Error(message = "workspace `${root}` already exists; a run starts from a new folder")
-        Error _ => freshCopy(project, scratch, root, worker, CopyRule(skip = listConcat (neverCopied ()) extraSkip, marker = ".mutantkit-workspace-${nowUnixMillis ()}"))
+    freshCopy(project, scratch, root, worker, CopyRule(skip = listConcat (neverCopied ()) extraSkip, marker = ".mutantkit-workspace-${nowUnixMillis ()}"))
 
 freshCopy(project, scratch, root, worker, rule) =
     use _ <- andThen (listDir project)

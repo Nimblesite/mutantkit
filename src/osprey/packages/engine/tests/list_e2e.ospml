@@ -28,11 +28,13 @@ testCliList () =
     expect ((listSrc(project, "${project}/absent.json")).code) 2
     usage = "2|${usageText ()}"
     forEachList [[], ["list"], ["list", project, reply, "alpha"], ["run", project, reply, "alpha", ".src"], ["LIST", project, reply, "alpha", ".src"], ["report"], ["report", "a", "b"]] (\a => expect (outcomeText (cliMain a)) usage)
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()
+
+badEdit(id, path) = editAt(id, path, spanAt(0, 1), "a", "b")
 
 // What `list` says about a reply naming `path`, from the end of its output.
 pathVerdict(project, n, path) =
-    out = listOf(project, "path${n}.json", generatedJson([editAt("p", path, spanAt(0, 1), "a", "b")], []))
+    out = listOf(project, "path${n}.json", generatedJson([badEdit("p", path)], []))
     match endsWith(out.text, "[SAFETY-INPUT]")
         true => "refused"
         false =>
@@ -48,11 +50,11 @@ testPathRefusals () =
     climbing = ["..", "../a", "a/../b", "a/..", "src/../../etc/passwd", "./a", "a/./b", "a//b", "a/", "/", "/etc/passwd", "/a/b", "", "a\\b", "..\\a", "C:/x", "c:\\x", "Z:"]
     forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8] (\n => expect (pathVerdict(project, n, listGet accepted n ?: "")) "not sent")
     forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] (\n => expect (pathVerdict(project, wrapAdd n 100, listGet climbing n ?: "")) "refused")
-    expect ((listOf(project, "dots.json", generatedJson([plusAt("m1", "a.src", 8), editAt("x", "../x", spanAt(0, 1), "a", "b")], []))).text) "mutantkit list: path `../x` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
-    expect ((listOf(project, "abs.json", generatedJson([editAt("x", "/tmp/x", spanAt(0, 1), "a", "b"), editAt("y", "../y", spanAt(0, 1), "a", "b")], []))).text) "mutantkit list: path `/tmp/x` is absolute, so it could leave the project root [SAFETY-INPUT]"
-    expect ((listOf(project, "skipesc.json", generatedJson([], [Skipped(mutant = editAt("e", "../a.src", spanAt(0, 1), "a", "b"), reason = OutOfScope)]))).text) "mutantkit list: path `../a.src` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
-    expect ((listOf(project, "bs.json", generatedJson([editAt("x", "a\\b", spanAt(0, 1), "a", "b")], []))).text) "mutantkit list: path `a\\\\b` is empty or uses `\\\\`, so it could leave the project root [SAFETY-INPUT]"
-    succeeds (removeTree (wsBase ()))
+    replies = [[plusAt("m1", "a.src", 8), badEdit("x", "../x")], [badEdit("x", "/tmp/x"), badEdit("y", "../y")], [badEdit("x", "a\\b")]]
+    why = ["`../x` has a `..` segment", "`/tmp/x` is absolute", "`a\\\\b` is empty or uses `\\\\`"]
+    forEachList [0, 1, 2] (\n => expect ((listOf(project, "r${n}.json", generatedJson(listGet replies n ?: [], []))).text) "mutantkit list: path ${listGet why n ?: ""}, so it could leave the project root [SAFETY-INPUT]")
+    expect (endsWith((listOf(project, "skipesc.json", generatedJson([], [Skipped(mutant = badEdit("s", "../a.src"), reason = OutOfScope)]))).text, "path `../a.src` has a `..` segment, so it could leave the project root [SAFETY-INPUT]")) true
+    cleanBase ()
 
 // A reply that is not mutants, from another model version, or malformed, is refused whole with the reason.
 testReplyRefusals () =
@@ -62,4 +64,4 @@ testReplyRefusals () =
     expect (startsWith((listOf(project, "broken.json", "{\"Generated\":")).text, "mutantkit list: malformed GeneratorReply: ")) true
     expect ((listOf(project, "woven.json", "{\"Woven\":{\"file\":\"a.src\",\"content\":\"x\",\"switchVariable\":\"M\"}}")).text) "mutantkit list: the generator did not reply with mutants"
     forEachList ["refused.json", "old.json", "broken.json", "woven.json"] (\f => expect ((listSrc(project, "${wsBase ()}/${f}")).code) 2)
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()

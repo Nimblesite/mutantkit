@@ -1,0 +1,164 @@
+// End-to-end `mutantkit run` on real projects and real processes under the `mutantkit-exec` helper: the splice each
+// test command saw, every status, deadlines, a red baseline, the run folder's rules and the project left untouched
+// [EXEC-PIPELINE] [EXEC-WORKSPACE] [RUNNER-COMMAND] [RUNNER-COMMAND-EXEC] [RUNNER-OUTCOME] [RUNNER-TIMEOUT]
+// [SAFETY-SOURCE-UNTOUCHED] [SAFETY-CLEANUP] [SCORE-HONEST] [CLI-EXIT].
+
+calcText () = "total = a + b\nlimit = 10\n# keep\n"
+
+dataText () = "é + c\n"
+
+// The test command logs what it saw to its first argument, hangs on HANG, makes the file read-only on LOCK, and
+// passes while `a + b` and `é + c` are both there. The build fails on BROKEN and hangs on SLOW.
+testScript () = "cat calc.src \"data é.src\" >> \"$1\"\nprintf '@@\\n' >> \"$1\"\ngrep -q HANG calc.src && sleep 30\ngrep -q LOCK calc.src && chmod a-w calc.src\ngrep -q 'a + b' calc.src && grep -q 'é + c' \"data é.src\"\n"
+
+buildScript () = "grep -q BROKEN calc.src && exit 4\ngrep -q SLOW calc.src && sleep 30\nexit 0\n"
+
+// A project of two source files and the two scripts, in a fresh base folder.
+shellProject () =
+    base = wsBase ()
+    succeeds (removeTree base)
+    project = "${base}/project"
+    forEachList [base, project, "${project}/.git"] (\d => succeeds (makeDir d))
+    succeeds (writeFile("${project}/.git/HEAD", "ref"))
+    forEachList [["calc.src", calcText ()], ["data é.src", dataText ()], ["test.sh", testScript ()], ["build.sh", buildScript ()]] (\f => succeeds (writeFile("${project}/${listGet f 0 ?: ""}", listGet f 1 ?: "")))
+    project
+
+edit(id, file, a, b, orig, repl) = editAt(id, file, spanAt(a, b), orig, repl)
+
+calcEdit(id, a, b, orig, repl) = edit(id, "calc.src", a, b, orig, repl)
+
+// The mutant every test kills: `+` becomes `-` in `a + b`.
+killer () = calcEdit("k", 10, 11, "+", "-")
+
+logPath () = "${wsBase ()}/seen.log"
+
+// `mutantkit run` of `project` with the mutants and skips in a reply, options, then the commands.
+runWith(project, out, mutants, skipped, options) =
+    reply = replyFile("reply-${out}.json", generatedJson(mutants, skipped))
+    cliMain (listConcat ["run", project, reply, "${wsBase ()}/${out}", "alpha", ".src"] options)
+
+testOnly () = ["--test", "sh", "test.sh", logPath ()]
+
+fastTest () = listConcat (fast ()) (testOnly ())
+
+fast () = ["--exec", helperForTests (), "--deadline-factor", "100", "--deadline-slack", "1500"]
+
+seen(calc, data) = "${calc}${data}@@\n"
+
+// What each test run saw, in order: the baseline first, then each mutant whose build passed.
+expectedLog () =
+    c = calcText ()
+    d = dataText ()
+    joinWith([seen(c, d), seen("total = a - b\nlimit = 10\n# keep\n", d), seen("total = a + b\nlimit = 10\n# kept\n", d), seen("total = a + b\nlimit = HANG\n# keep\n", d), seen(c, "é * c\n"), seen(c, "xé + c\n"), seen("total = a + b\nlimit = 10\n# keep", d)], "")
+
+mainMutants () =
+    [killer (), calcEdit("s", 27, 31, "keep", "kept"), calcEdit("h", 22, 24, "10", "HANG"), calcEdit("b", 14, 19, "limit", "BROKEN"), calcEdit("w", 0, 5, "total", "SLOW"), edit("mb", "data é.src", 3, 4, "+", "*"), edit("ins", "data é.src", 0, 0, "", "x"), calcEdit("del", 31, 32, "\n", "")]
+
+// Each mutant is spliced byte for byte into the copy only, judged by how its build and tests ended, and the
+// project never changes; the run folder keeps the events and the elements report, never the copy.
+testRunJudgesEveryMutant () =
+    project = shellProject ()
+    skip = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
+    out = runWith(project, "main", mainMutants (), [skip], listConcat (listConcat (fast ()) ["--threshold", "50", "--build", "sh", "build.sh"]) (testOnly ()))
+    lines = split(out.text, "\n") ?: []
+    expect (firstOf(lines, 4)) ["Survivors (3):", "  SURVIVED calc.src:1:27 core/arithmetic.add-sub: `keep` -> `kept`", "  SURVIVED data é.src:1:0 core/arithmetic.add-sub: `` -> `x`", "  SURVIVED calc.src:1:31 core/arithmetic.add-sub: `\\x0a` -> ``"]
+    expect (listGet lines 4 ?: "") "MutantKit: 9 mutants: 2 killed, 1 timeout, 3 survived, 0 no coverage, 2 compile error, 0 runtime error, 1 ignored"
+    expect (listGet lines 5 ?: "") "Mutation score 50.0% (covered 50.0%)"
+    expect out.code 0
+    expect (textOf (logPath ())) (expectedLog ())
+    expect [textOf "${project}/calc.src", textOf "${project}/data é.src"] [calcText (), dataText ()]
+    expect (isError (listDir "${wsBase ()}/main/workspace")) true
+    events = textOf "${wsBase ()}/main/${eventsFileName ()}"
+    hasAll(events, ["\"contentHash\":\"0d0ce1eb20f9641b6d7543a2d357affd0a1c756697abe96298d7c1caa27eb186\"", "\"contentHash\":\"4eb27dba8a4acf09d8f23ff4b245db725d4cd9e67f5b859a622779078e798e6f\"", "\"total\":9,\"toRun\":8", "\"BaselineFinished\"", "\"RunFinished\"", "\"name\":\"command\",\"version\":\"0.3.0\"", "\"distinguishesBuild\":true"])
+    json = textOf "${wsBase ()}/main/${elementsFileName ()}"
+    hasAll(json, ["\"statusReason\":\"the build command exited 4\"", "\"statusReason\":\"the build command ran past its deadline of ", "\"statusReason\":\"arid: logging\"", "\"status\":\"Timeout\""])
+    expect (count(events, "\"MutantFinished\"")) 9
+    cleanBase ()
+
+// A mutant that cannot be applied never runs and is a RuntimeError, so too many fail the run [SCORE-HONEST]; a copy
+// that cannot be put back stops the run, and the unfinished run folder says so [EXEC-WORKSPACE].
+testRunRefusesBadEdits () =
+    project = shellProject ()
+    unapplied = [calcEdit("x", 0, 1, "z", "y"), calcEdit("o", 30, 99, "p", "q"), calcEdit("r", 5, 2, "", "q")]
+    honest = runWith(project, "bad", listConcat unapplied [killer ()], [], fastTest ())
+    failsWith(honest, "RUN FAILED: 3 of 4 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    json = textOf "${wsBase ()}/bad/${elementsFileName ()}"
+    hasAll(json, ["mutant x: bytes 0..1 of calc.src are not its original", "mutant o: span 30..99 is outside calc.src (32 bytes)", "mutant r: span 5..2 is outside calc.src (32 bytes)"])
+    locked = runWith(project, "locked", [calcEdit("l", 14, 19, "limit", "LOCK"), killer ()], [], fastTest ())
+    expect locked.code 2
+    expect (startsWith(locked.text, "mutantkit run: could not restore ${wsBase ()}/locked/workspace/worker-0/calc.src, so the workspace no longer matches the project")) true
+    expect (endsWith((cliMain ["report", "${wsBase ()}/locked"]).text, incomplete "0 of 2")) true
+    expect (isError (listDir "${wsBase ()}/locked/workspace")) true
+    expect (textOf "${project}/calc.src") (calcText ())
+    cleanBase ()
+
+// The reason a run with these options and commands stops at its baseline.
+baselineStop(project, n, options) =
+    out = runWith(project, "red${n}", [killer ()], [], options)
+    expect out.code 2
+    expect (has(textOf "${wsBase ()}/red${n}/${eventsFileName ()}", "\"BaselineFinished\"")) true
+    out.text
+
+// A red baseline stops the run before any mutant, with its reason, and keeps the run folder for `report`.
+testRedBaseline () =
+    project = shellProject ()
+    h = ["--exec", helperForTests ()]
+    stop = "so no mutant can be judged"
+    expect (baselineStop(project, 0, listConcat h ["--test", "sh", "-c", "exit 1"])) "mutantkit run: the tests fail on the unmutated project, ${stop}: make them pass first [EXEC-PIPELINE]"
+    expect (baselineStop(project, 1, listConcat h ["--build", "sh", "-c", "exit 4", "--test", "true"])) "mutantkit run: the unmutated project does not build (the build command exited 4), ${stop} [EXEC-PIPELINE]"
+    expect (baselineStop(project, 2, listConcat h ["--baseline-deadline", "300", "--build", "sleep", "30", "--test", "true"])) "mutantkit run: the unmutated project does not build (the build command ran past its deadline of 300 ms), ${stop} [EXEC-PIPELINE]"
+    expect (baselineStop(project, 3, listConcat h ["--baseline-deadline", "300", "--test", "sleep", "30"])) "mutantkit run: the unmutated project ran past the baseline deadline of 300 ms [EXEC-PIPELINE]"
+    expect (startsWith(baselineStop(project, 4, listConcat h ["--test", "/no/such/test"]), "mutantkit run: the test command could not run on the unmutated project (")) true
+    expect (startsWith(baselineStop(project, 5, listConcat h ["--build", "/no/such/build", "--test", "true"]), "mutantkit run: the test command could not run on the unmutated project (")) true
+    expect (startsWith(baselineStop(project, 6, ["--exec", "/no/such/helper", "--test", "true"]), "mutantkit run: the test command could not run on the unmutated project (could not start /no/such/helper")) true
+    expect (has(baselineStop(project, 7, ["--exec", "true", "--test", "true"]), "true wrote no status to ")) true
+    expect (endsWith((cliMain ["report", "${wsBase ()}/red0"]).text, incomplete "0 of 1")) true
+    expect (textOf "${project}/calc.src") (calcText ())
+    cleanBase ()
+
+oneMutant () = [killer ()]
+
+// `mutantkit run` into `out`, any path, with the helper and the logging test.
+runInto(project, out) =
+    cliMain (listConcat ["run", project, replyFile("one.json", generatedJson(oneMutant (), [])), out, "alpha", ".src", "--exec", helperForTests ()] (testOnly ()))
+
+// A run folder is new and outside the project; one that reaches the project by another path is caught by the copy.
+// A run that recorded nothing leaves no folder behind, and only what a run created is ever removed.
+testRunFolderRules () =
+    project = shellProject ()
+    base = wsBase ()
+    inside = "mutantkit run: run folder `${project}/runs` is inside the project `${project}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
+    expect (outcomeText (runInto(project, "${project}/runs"))) "2|${inside}"
+    expect ((runInto(project, project)).code) 2
+    expect ((runInto(project, "${project}/")).code) 2
+    succeeds (makeDir "${base}/old")
+    succeeds (makeDir "${base}/old/workspace")
+    succeeds (writeFile("${base}/old/workspace/keep", "mine"))
+    expect (outcomeText (runInto(project, "${base}/old"))) "2|mutantkit run: run folder `${base}/old` already exists; a run starts from a new folder"
+    expect (textOf "${base}/old/workspace/keep") "mine"
+    succeeds (runArgv("ln", ["-s", project, "${base}/alias"], base))
+    aliased = runInto(project, "${base}/alias/runs")
+    failsWith(aliased, "the workspace is inside the project at ")
+    expect (isError (listDir "${project}/runs")) true
+    foreign = cliMain (listConcat ["run", project, replyFile("foreign.json", generatedJson([calcEdit("f", 0, 1, "t", "x"), edit("g", "nope.src", 0, 1, "a", "b")], [])), "${base}/foreign", "alpha", ".src"] (testOnly ()))
+    expect (outcomeText foreign) "2|mutantkit run: the generator replied about `nope.src`, which it was not sent"
+    expect (isError (listDir "${base}/foreign")) true
+    expect ((runInto(project, "${base}/no/such/parent")).code) 2
+    expect (isError (listDir "${base}/no")) true
+    expect (listSort (mapList (listDir project ?: []) (\e => e))) (listSort ["${project}/.git/", "${project}/build.sh", "${project}/calc.src", "${project}/data é.src", "${project}/test.sh"])
+    succeeds (removeTree base)
+
+// Options come before the commands, each with a value of its kind; anything else is the usage. Without `--exec` the
+// helper is MUTANTKIT_EXEC's [RUNNER-COMMAND-EXEC].
+testRunArguments () =
+    project = shellProject ()
+    reply = replyFile("args.json", generatedJson(oneMutant (), []))
+    fixed = ["run", project, reply, "${wsBase ()}/args", "alpha", ".src"]
+    bad = [["--test"], [], ["--build", "--test", "x"], ["--build", "make"], ["--deadline-factor", "-5", "--test", "x"], ["--deadline-slack", "soon", "--test", "x"], ["--threshold", "most", "--test", "x"], ["--nope", "1", "--test", "x"], ["--exec"]]
+    forEachList bad (\b => expect (outcomeText (cliMain (listConcat fixed b))) "2|${usageText ()}")
+    expect (isError (listDir "${wsBase ()}/args")) true
+    out = cliMain (listConcat fixed ["--threshold", "100", "--threshold", "0", "--test", "sh", "test.sh", logPath ()])
+    expect out.code 0
+    expect (startsWith(out.text, "No survivors.\nMutantKit: 1 mutants: 1 killed")) true
+    expect (textOf (logPath ())) (joinWith([seen(calcText (), dataText ()), seen("total = a - b\nlimit = 10\n# keep\n", dataText ())], ""))
+    cleanBase ()

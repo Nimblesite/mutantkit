@@ -25,7 +25,7 @@ elementsProject () =
 elementsStream project =
     files = [SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha"), SourceFile(path = "src/ü b.a", contentHash = "h2", language = "alpha"), SourceFile(path = "src/a.a", contentHash = "h1", language = "alpha")]
     results = [finished("k1", "src/a.a", killedBy ["t one", "t\"two"]), finished("s1", "src/a.a", survivedBy ["t3"]), finished("n1", "src/ü b.a", NoCoverage), finished("o1", "src/ü b.a", Timeout(_0 = Deadline(millis = 1500))), finished("c1", "src/a.a", CompileError(_0 = "no\nbuild")), finished("r1", "src/a.a", RuntimeError(_0 = "disk full")), finished("i1", "src/a.a", Ignored(_0 = Suppressed(_0 = Suppression(reason = "slow", by = "comment")))), finished("x1", "gone/c.a", Ignored(_0 = Arid(_0 = "logging")))]
-    listConcat (listConcat [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = 9, toRun = 8, files = files))] results) [RunFinished(_0 = RunEnd(score = scoreOf [], wallMillis = 3))]
+    listConcat (listConcat (startAndListing(project, 9, 8, files)) results) [RunFinished(_0 = RunEnd(score = scoreOf [], wallMillis = 3))]
 
 elementsOf folder = textOf "${folder}/${elementsFileName ()}"
 
@@ -34,7 +34,7 @@ testElementsReport () =
     out = reportOf("elements", elementsStream project, [])
     json = elementsOf "${wsBase ()}/elements"
     expect out.code 2
-    forEachList ["\"schemaVersion\":\"2\"", "\"thresholds\":{\"high\":80,\"low\":60}", "\"projectRoot\":\"${project}\"", "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]", "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}"] (\n => expect (has(json, n)) true)
+    hasAll(json, ["\"schemaVersion\":\"2\"", "\"thresholds\":{\"high\":80,\"low\":60}", "\"projectRoot\":\"${project}\"", "\"generators\":[{\"name\":\"gen-a\",\"version\":\"1.2.3\",\"operators\":[\"core/arithmetic.add-sub\"]}]", "\"runner\":{\"name\":\"run-b\",\"version\":\"0.9\"}"])
     expect (count(json, "\"src/a.a\":{")) 1
     expect (has(json, "\"src/a.a\":{\"language\":\"alpha\",\"source\":\"x = a + b\\n\"")) true
     expect (has(json, "\"src/ü b.a\":{\"language\":\"alpha\",\"source\":\"y = \\\"q\\\" + é\\n\"")) true
@@ -51,7 +51,7 @@ testElementsReport () =
     expect (has(json, "\"replacement\":\"-\",\"description\":\"a + b becomes a - b\"")) true
     expect (startsWith(out.text, "Survivors (2):\n  SURVIVED src/a.a:2:5 core/arithmetic.add-sub: `+` -> `-` (passed: t3)\n  NO COVERAGE src/ü b.a:2:5")) true
     expect (endsWith(out.text, "RUN FAILED: 1 of 8 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")) true
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()
 
 // An empty events file is a valid empty report of a run that never finished; every skip reason is spelled out, and a
 // run that names no root shows no source, wherever its paths point [SAFETY-INPUT].
@@ -72,7 +72,7 @@ testEmptyAndSkipped () =
     expect (has(json, "a.src = a + b")) false
     expect (startsWith(skipped.text, "No survivors.\nMutantKit: 3 mutants: 0 killed")) true
     expect skipped.code 0
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()
 
 opResult(id, op, status) = MutantFinished(_0 = resultFor(mutantWith(id, "src/a.a", spanAt(4, 5), "+", "-", op), status))
 
@@ -96,7 +96,7 @@ testTerminalReport () =
     expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
     expect (startsWith(listGet lines 8 ?: "", "Mutation score 16.66666666666666")) true
     expect (endsWith(listGet lines 8 ?: "", "% (covered 25.0%)")) true
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()
 
 // A mutant at `line` of `file`, `+` becomes `repl`, with `status`.
 lineResult(file, line, repl, status) =
@@ -117,7 +117,7 @@ testNearbyKills () =
     tie = [lineResult(a, 5, "-", survivedBy ["t1"]), lineResult(a, 6, "*", killedBy ["t1"]), lineResult(a, 4, "/", killedBy ["t1"])]
     tieLines = split((reportOf("tie", listAppend tie (runFinishedFor tie), [])).text, "\n") ?: []
     expect (firstOf(tieLines, 4)) ["Survivors (1):", "  SURVIVED src/a.a:5:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1)", nearbyLine(4, "/"), nearbyLine(6, "*")]
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()
 
 statusResult status = finished("m", "f.a", status)
 
@@ -155,4 +155,4 @@ testScoreAndExit () =
     cases = [ScoreCase(statuses = [k, k, k, t, s, s, nc, nc, ce, ig, ig], extra = [], code = 0, score = "Mutation score 50.0% (covered 66.66666666666667%)"), ScoreCase(statuses = [], extra = [], code = 0, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [ce, ig], extra = t50, code = 1, score = "Mutation score n/a (covered n/a)"), ScoreCase(statuses = [nc, nc], extra = [], code = 0, score = "Mutation score 0.0% (covered n/a)"), ScoreCase(statuses = [k, t], extra = ["--threshold", "100"], code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [k, s], extra = t50, code = 0, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = [k, s], extra = ["--threshold", "50.1"], code = 1, score = "Mutation score 50.0% (covered 50.0%)"), ScoreCase(statuses = listConcat [re] (repeat(99, k)), extra = t50, code = 0, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = listConcat [re, re] (repeat(99, k)), extra = [], code = 2, score = "Mutation score 100.0% (covered 100.0%)"), ScoreCase(statuses = [re, k], extra = t50, code = 2, score = "Mutation score 100.0% (covered 100.0%)")]
     forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] (\n => checkScore(n, listGet cases n ?: ScoreCase(statuses = [], extra = [], code = -1, score = "")))
     expect (outcomeText (reportOf("badthreshold", [], ["--threshold", "lots"]))) "2|${usageText ()}"
-    succeeds (removeTree (wsBase ()))
+    cleanBase ()

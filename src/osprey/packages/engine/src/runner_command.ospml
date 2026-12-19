@@ -19,33 +19,36 @@ type Commands =
     build : Option<List<string>>
     test : List<string>
 
-// The helper to run commands under, and the file it writes each command's end to.
+// The helper to run commands under, the scratch folder its status files go in, and the name they start with. Each
+// command gets a new file, so a status the helper did not write can never be read.
 type Exec =
     helper : string
-    statusFile : string
+    scratch : string
+    statusName : string
 
 // It has no capabilities, so it is slow and exact. It tells a build failure from a test failure only when the
 // configuration gives a separate build command.
 commandRunnerInfo(version, hasBuild) =
     RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = hasBuild)
 
-// Run `argv` in `cwd` under the helper. A command the helper could not report on never ran properly: Died.
-runUnder(exec, argv, deadline, cwd) =
-    match writeFile(exec.statusFile, "")
-        Error why => Died(_0 = "could not reset ${exec.statusFile}: ${why}")
-        Success _ => helperEnd(exec, runArgv(exec.helper, listConcat ["--deadline-ms", "${deadline}", "--status", exec.statusFile, "--"] argv, cwd))
+// Run `argv` in the worker copy `cwd`, a folder of the scratch folder, under the helper; the helper is given the
+// status file relative to it, so a relative run folder works too. A command the helper could not report on never
+// ran properly: Died.
+runUnder(exec, tag, argv, deadline, cwd) =
+    name = "${exec.statusName}-${tag}.json"
+    helperEnd(exec.helper, "${exec.scratch}/${name}", runArgv(exec.helper, listConcat ["--deadline-ms", "${deadline}", "--status", "../${name}", "--"] argv, cwd))
 
-helperEnd(exec, started) =
+helperEnd(helper, status, started) =
     match started
-        Error why => Died(_0 = "could not start ${exec.helper}: ${why}")
+        Error why => Died(_0 = "could not start ${helper}: ${why}")
         Success run =>
             match runFree run
-                _ => statusEnd(exec, readFile exec.statusFile ?: "")
+                _ => statusEnd(helper, status, readFile status ?: "")
 
-statusEnd(exec, text) =
+statusEnd(helper, status, text) =
     match decodeCommandEnd text
         Success end => end
-        Error why => Died(_0 = "${exec.helper} wrote no status to ${exec.statusFile}: ${why}")
+        Error why => Died(_0 = "${helper} wrote no status to ${status}: ${why}")
 
 exitOutcome code =
     match code == 0
@@ -67,7 +70,7 @@ type Timed =
 
 timedTest(exec, commands, deadline, cwd, buildMillis) =
     start = monotonicMillis ()
-    status = judgeTest (runUnder(exec, commands.test, deadline, cwd))
+    status = judgeTest (runUnder(exec, "test", commands.test, deadline, cwd))
     Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start)
 
 buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0)
@@ -88,7 +91,7 @@ runCommands(exec, commands, deadlines, cwd) =
     match commands.build
         Some argv =>
             start = monotonicMillis ()
-            built = runUnder(exec, argv, listGet deadlines 0 ?: 0, cwd)
+            built = runUnder(exec, "build", argv, listGet deadlines 0 ?: 0, cwd)
             afterBuild(exec, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
         _ => timedTest(exec, commands, listGet deadlines 1 ?: 0, cwd, 0)
 

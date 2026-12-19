@@ -51,12 +51,13 @@ recordAll(ctx, events) =
             recordAll(next, tail)
 
 // Write the mutant into the copy, run the commands there, put the original back [EXEC-WORKSPACE].
-judgeMutant(ctx, m) =
+judgeMutant(ctx, m, n) =
     start = monotonicMillis ()
+    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-${n}")
     match editIn(ctx.workspace, m)
         Error why => Success(value = resultSince(m, unappliedStatus why, start))
         Success e =>
-            use status <- andThen (withEdit(ctx.workspace, e, \w => (runCommands(ctx.exec, ctx.commands, ctx.deadlines, w.root)).verdict))
+            use status <- andThen (withEdit(ctx.workspace, e, \w => (runCommands(exec, ctx.commands, ctx.deadlines, w.root)).verdict))
             Success(value = resultSince(m, status, start))
 
 resultSince(m, status, start) =
@@ -71,7 +72,7 @@ runEach(p, mutants) =
     match mutants
         [] => Success(value = p)
         [head, ...tail] =>
-            use r <- andThen (judgeMutant(p.ctx, head))
+            use r <- andThen (judgeMutant(p.ctx, head, listLength p.results))
             use next <- andThen (recordEvent(p.ctx, MutantFinished(_0 = r)))
             runEach(Progress(ctx = next, results = listAppend p.results r), tail)
 
@@ -98,7 +99,7 @@ runProject a =
     use g <- andThen (generationFromFile(a.reply, files))
     scratch = "${a.out}/workspace"
     use ws <- andThen (makeWorkspace(a.root, scratch, 0, []))
-    exec = Exec(helper = a.helper, statusFile = "${scratch}/status-0.json")
+    exec = Exec(helper = a.helper, scratch = scratch, statusName = "status-baseline")
     fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], events = "", out = a.out)
     use ctx <- andThen (recordAll(fresh, [runStartOf a, MutantsListed(_0 = listingOf(files, g))]))
     afterBaseline(a, ctx, g, started, runCommands(exec, a.commands, [a.baselineMillis, a.baselineMillis], ws.root))

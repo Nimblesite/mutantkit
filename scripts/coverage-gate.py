@@ -2,12 +2,14 @@
 """Phase 3 of [CI-PHASES]: line coverage per toolchain never falls below its floor in coverage-floors.json.
 
 Usage: coverage-gate.py <floors.json> <rust.lcov> <osprey.json>... One Osprey report per test project; a line counts as hit
-when any report hit it. A floor only goes up: raise it when a run beats it.
+when any report hit it. Only product code counts: an Osprey file under a package's `src/`, never a test. A floor only goes
+up: raise it when a run beats it. Every Osprey line still missed is listed.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -19,12 +21,18 @@ def rust_percent(lcov: Path) -> float:
     return 100.0 * hit / found if found else 100.0
 
 
+PRODUCT = re.compile(r"(^|/)packages/[^/]+/src/")
+
+
 def osprey_percent(reports: list[Path]) -> float:
     hits: dict[tuple[str, str], bool] = {}
     for report in reports:
         for name, f in json.loads(report.read_text(encoding="utf-8"))["files"].items():
             for line, n in f["lines"].items():
-                hits[name, line] = hits.get((name, line), False) or n > 0
+                if PRODUCT.search(name):
+                    hits[name, line] = hits.get((name, line), False) or n > 0
+    for name, line in sorted(k for k, hit in hits.items() if not hit):
+        print(f"osprey: missed {name}:{line}")
     return 100.0 * sum(hits.values()) / len(hits) if hits else 100.0
 
 

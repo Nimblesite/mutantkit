@@ -29,6 +29,10 @@ case "${1:-}" in
   test-osprey)
     mkdir -p "$coverage_dir"
     osprey=$(scripts/osprey-compiler.sh)
+    # `mutantkit run` tests start real processes under the helper that kills them [RUNNER-COMMAND-EXEC].
+    (cd "$rust_dir" && cargo build --locked --quiet -p mutantkit-exec)
+    MUTANTKIT_EXEC="$PWD/$rust_dir/target/debug/mutantkit-exec$( [ "${OS:-}" = Windows_NT ] && echo .exe || true )"
+    export MUTANTKIT_EXEC
     for p in "${osprey_packages[@]}"; do "$osprey" test "$p/tests" --coverage-json "$coverage_dir/osprey-$(basename "$p").json"; done
     ;;
   test-roundtrip)
