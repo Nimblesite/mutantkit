@@ -7,7 +7,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 Rust is banned. Nothing is added to `src/toolchain/`; each crate is ported to Osprey, proved by the same end-to-end tests and fixtures, and deleted in the same commit as its port lands.
 
 - [ ] `mutantkit-ospreyast` → an Osprey program over `osprey --ast-json`; its e2e tests and the Osprey conformance fixture pass unchanged against the port ([GENERATOR-OSPREY])
-- [ ] Prove Osprey can call tree-sitter's C library through its foreign function interface (a parse, a query, captures with byte spans); every gap is an issue on osprey with a repro, in [DEPEND-OSPREY]
+- [ ] Prove Osprey can call tree-sitter's C library through its foreign function interface (a parse, a query, captures with byte spans); every gap is an issue on osprey with a repro, in [DEPEND-OSPREY]. Probed on 0.47.0: pointer calls work; blocked by [osprey#795](https://github.com/Nimblesite/osprey/issues/795) (struct by value) and [osprey#796](https://github.com/Nimblesite/osprey/issues/796) (ML extern parameters)
 - [ ] `mutantkit-treesitter` → an Osprey program; the Python and Dart packs, corpora, the Dart compile test and every list and conformance fixture pass unchanged ([GENERATOR-TREESITTER])
 - [ ] `mutantkit-exec` → Osprey's process builtins when osprey#786, #787 and #788 ship; its e2e cases become engine tests ([RUNNER-COMMAND-EXEC])
 - [ ] `mutantkit-model` deleted with the last Rust program; the round trip becomes Osprey against the shared conformance corpus ([MODEL-SOURCE])
