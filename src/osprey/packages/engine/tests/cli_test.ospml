@@ -12,6 +12,10 @@ testCliList () =
     expect (outcomeText (cliMain ["list", project, reply, "alpha", ".none", ".src"])) (outcomeText (cliMain ["list", project, reply, "alpha", ".src"]))
     empty = replyFile("empty.json", generatedJson([], []))
     expect (outcomeText (cliMain ["list", project, empty, "alpha", ".src"])) "0|0 mutants in 4 files, 0 to run"
+    one = replyFile("one.json", generatedJson([m1], []))
+    expect (endsWith((cliMain ["list", "${project}/sub/deep", one, "alpha", ".src"]).text, "replied about `a.src`, which it was not sent")) true
+    expect (endsWith((cliMain ["list", project, one, "alpha", ".src"]).text, "\n1 mutant in 4 files, 1 to run")) true
+    expect (counted(1, "file")) "1 file"
     expect (outcomeText (cliMain ["list", project, reply, "alpha", ".bin"])) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
     expect ((cliMain ["list", "${project}/gone", reply, "alpha", ".src"]).code) 2
     expect ((cliMain ["list", project, "${project}/absent.json", "alpha", ".src"]).code) 2

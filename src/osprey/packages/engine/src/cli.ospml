@@ -11,10 +11,15 @@ mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
 skippedLine s = "${mutantLine s.mutant} (skipped: ${escapeTerminal (skipText s.reason)})"
 
+counted(n, noun) =
+    match n == 1
+        true => "1 ${noun}"
+        false => "${n} ${noun}s"
+
 listText(files, g) =
     listing = listingOf(files, g)
     lines = listConcat (mapList g.mutants mutantLine) (mapList g.skipped skippedLine)
-    summary = "${listing.total} mutants in ${listLength files} files, ${listing.toRun} to run"
+    summary = "${counted(listing.total, "mutant")} in ${counted(listLength files, "file")}, ${listing.toRun} to run"
     joinWith(listConcat lines [summary], "\n")
 
 runList(root, reply, language, suffixes) =
