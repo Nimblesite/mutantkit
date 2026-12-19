@@ -111,10 +111,8 @@ fn read_procargs2(pid: u32) -> Option<Vec<u8>> {
     let rc = unsafe {
         libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &raw mut size, std::ptr::null_mut(), 0)
     };
-    if rc != 0 || size < 4 {
-        return None;
-    }
-    let mut buf = vec![0u8; size];
+    // A process that is gone or not ours to inspect has no arguments to read.
+    let mut buf = vec![0u8; (rc == 0 && size >= 4).then_some(size)?];
     // SAFETY: `buf` has length `size`; kernel writes at most `size` bytes and updates `size`.
     let rc = unsafe {
         libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &raw mut size, std::ptr::null_mut(), 0)
