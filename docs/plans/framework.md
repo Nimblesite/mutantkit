@@ -32,7 +32,6 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET])
 - [ ] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT])
 - [ ] Generator conformance over a Dart corpus ([CONFORM-SUITE])
-- [x] Suppression directives come from comment nodes, not the first comment prefix on a line ([FILTER-SUPPRESS], #10): `0b0939c`
 - [ ] A second pack in an unrelated language (Python or Go), written only as data. If it needs a change to the generator's code, the pack format is wrong: fix the format ([GENERATOR-TREESITTER], [ARCH-AXES])
 
 ## Phase 4: fast [SCHED-SELECT]
