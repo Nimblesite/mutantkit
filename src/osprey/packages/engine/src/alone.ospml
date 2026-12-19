@@ -23,7 +23,10 @@ aloneContext(a, ctx) =
     timed = runCommands(exec, ctx.commands, [a.baselineMillis, a.baselineMillis], ctx.workspace.root)
     match baselineRefusal(timed.verdict, a.baselineMillis)
         Some why => Error(message = "judging alone [EXEC-LOAD]: the unmutated project passed before the mutants ran and not after, so the machine or the tests are not stable and no verdict is given: ${why}")
-        _ => Success(value = withDeadlines(ctx, longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, timed))))
+        _ =>
+            match workspaceDrift(ctx.workspace.root, ctx.files)
+                Some why => Error(message = why)
+                _ => Success(value = withDeadlines(ctx, longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, timed))))
 
 // The verdict `r`'s mutant has alone; one slowness cannot produce stands as it is.
 aloneResult(ctx, index, r) =
@@ -89,8 +92,12 @@ singleWorkerList(a, ctx, requested) =
         true => Success(value = [ctx.workspace])
         false => makeFreshWorkspaces(a.root, ctx.exec.scratch, 0, 1, [])
 
+poolDrift(workspaces, files) =
+    firstRefusalOf(workspaces, \ws => workspaceDrift(ws.root, files))
+
 // Prove that `trying` cold unmutated copies build and pass side by side (including worker 0, from the same cold
-// state); halve on any failure down to 1, where the sequential baseline is already green [EXEC-LOAD] [SCORE-HONEST].
+// state); any source drift stops the run immediately, otherwise halve on failure down to 1 [EXEC-LOAD]
+// [EXEC-WORKSPACE] [SCORE-HONEST].
 provePool(a, ctx, requested, trying) =
     match trying <= 1
         true =>
@@ -99,6 +106,9 @@ provePool(a, ctx, requested, trying) =
         false =>
             use active <- andThen (makeFreshWorkspaces(a.root, ctx.exec.scratch, 0, trying, []))
             results = runLoadedBaseline(ctx, a.baselineMillis, active, trying)
-            match allGreen results
-                true => Success(value = ProvedPool(workspaces = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested)))
-                false => provePool(a, ctx, requested, intDiv trying 2)
+            match poolDrift(active, ctx.files)
+                Some why => Error(message = why)
+                _ =>
+                    match allGreen results
+                        true => Success(value = ProvedPool(workspaces = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested)))
+                        false => provePool(a, ctx, requested, intDiv trying 2)

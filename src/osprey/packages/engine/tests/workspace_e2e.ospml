@@ -85,11 +85,13 @@ testWorkspaceFileTimes () =
 
 driftMutants () = [swapKeep("d1", "drft"), calcEdit("d2", 22, 24, "10", "20")]
 
-checkDriftStopsWith(project, base, name, buildCmd, testCmd, needle) =
-    out = runSingleJob(project, name, driftMutants (), ["sh", "-c", buildCmd], ["sh", "-c", testCmd])
+assertDrift(base, name, out, needle, total) =
     failsWith(out, "workspace copy drifted:")
     expect (has(out.text, needle)) true
-    expectIncomplete("${base}/${name}", "0 of 2")
+    expectIncomplete("${base}/${name}", "0 of ${total}")
+
+checkDriftStopsWith(project, base, name, buildCmd, testCmd, needle) =
+    assertDrift(base, name, runSingleJob(project, name, driftMutants (), ["sh", "-c", buildCmd], ["sh", "-c", testCmd]), needle, 2)
 
 checkDriftStops(project, base, name, buildCmd, needle) =
     checkDriftStopsWith(project, base, name, buildCmd, "grep -q 'a + b' calc.src", needle)
@@ -112,8 +114,25 @@ testWorkspaceDriftDetection () =
     failsWith(truncOut, "workspace copy drifted:")
     expect (has(truncOut.text, "data é.src")) true
     noWorkspace "${base}/drift-trunc-events"
+    checkPoolAndAloneDrift(project, base)
     expect (textOf "${project}/data é.src") (dataText ())
     finishCalcTest project
+
+checkJobsDrift(project, base, mutants, extra, row) =
+    name = listGet row 0 ?: ""
+    out = runJobs(project, name, mutants, [], listConcat ["--jobs", "2"] extra, thenTest ["sh", "-c", listGet row 1 ?: ""])
+    assertDrift(base, name, out, listGet row 2 ?: "", listLength mutants)
+
+aloneDriftScript(flag, action) =
+    "if grep -q drft calc.src; then if [ ! -f '${flag}' ]; then : > '${flag}'; sleep 30; fi; exit 0; fi; if grep -q 'a + b' calc.src; then [ -f '${flag}' ] && ${action}; exit 0; fi; exit 1"
+
+// N2: drift is checked after every unmutated baseline — side-by-side (`provePool`) and alone (`aloneContext`) —
+// and stops the run instead of downgrading or producing an honest-looking score [EXEC-WORKSPACE] [EXEC-LOAD] [SCORE-HONEST].
+checkPoolAndAloneDrift(project, base) =
+    poolCases = [["drift-pool-del", "[ \"$(basename \"$PWD\")\" = worker-1 ] && rm -f calc.src; exit 0", "is a link or missing"], ["drift-pool-mod", "[ \"$(basename \"$PWD\")\" = worker-1 ] && echo '# drift' >> 'data é.src'; exit 0", "data é.src"], ["drift-pool-red", "[ \"$(basename \"$PWD\")\" = worker-1 ] && { echo '# drift' >> 'data é.src'; exit 1; }; exit 0", "data é.src"]]
+    forEachList poolCases (\row => checkJobsDrift(project, base, driftMutants (), [], row))
+    aloneCases = [["drift-alone-del", aloneDriftScript("${base}/alone-flag-1", "rm -f calc.src"), "is a link or missing"], ["drift-alone-mod", aloneDriftScript("${base}/alone-flag-2", "echo '# drift' >> 'data é.src'"), "data é.src"]]
+    forEachList aloneCases (\row => checkJobsDrift(project, base, [swapKeep("d1", "drft"), killer ()], ["--deadline-factor", "100", "--deadline-slack", "300"], row))
 
 seedLeftoverWorkspace folder =
     succeeds (makeDir "${folder}/workspace")

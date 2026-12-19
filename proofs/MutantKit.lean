@@ -455,6 +455,40 @@ theorem drifted_source_never_clean (discovered : List (String × String)) (actua
     have heq : actual path = some hash := beq_iff_eq.mp hall
     exact absurd heq hdiff
 
+/-- `poolDrift` in `alone.ospml`: every active worker copy in a side-by-side baseline must stay clean
+[EXEC-WORKSPACE] [EXEC-LOAD]. -/
+def poolClean (discovered : List (String × String)) (copies : List (String → Option String)) : Bool :=
+  copies.all (fun actual => copyClean discovered actual)
+
+/-- Any unmutated baseline (first baseline, side-by-side pool probe, or alone re-baseline) may continue only when
+every active worker copy stayed clean; drift in any copy stops the run [EXEC-WORKSPACE] [SCORE-HONEST]. -/
+def unmutatedRunMayContinue (green : Bool) (discovered : List (String × String))
+    (copies : List (String → Option String)) : Bool :=
+  poolClean discovered copies && green
+
+/-- Drift in any single worker copy of a side-by-side baseline makes the pool dirty. -/
+theorem drifted_worker_in_pool_never_clean (discovered : List (String × String))
+    (copies : List (String → Option String)) (actual : String → Option String)
+    (path hash : String) (hw : actual ∈ copies) (hmem : (path, hash) ∈ discovered)
+    (hdiff : actual path ≠ some hash) :
+    poolClean discovered copies = false := by
+  have hdirty := drifted_source_never_clean discovered actual path hash hmem hdiff
+  unfold poolClean
+  cases h : copies.all (fun a => copyClean discovered a)
+  · rfl
+  · have hall := List.all_eq_true.mp h actual hw
+    rw [hdirty] at hall
+    cases hall
+
+/-- Drift during any unmutated baseline stops the run whether the command exited green or red [EXEC-WORKSPACE]. -/
+theorem drifted_unmutated_run_stops (green : Bool) (discovered : List (String × String))
+    (copies : List (String → Option String)) (actual : String → Option String)
+    (path hash : String) (hw : actual ∈ copies) (hmem : (path, hash) ∈ discovered)
+    (hdiff : actual path ≠ some hash) :
+    unmutatedRunMayContinue green discovered copies = false := by
+  have hp := drifted_worker_in_pool_never_clean discovered copies actual path hash hw hmem hdiff
+  simp [unmutatedRunMayContinue, hp]
+
 /-! ## File scope and non-empty selection [SCOPE-FILES] [SAFETY-INPUT] -/
 
 /-- `plainMatches` in `scope.ospml` over `/`-separated path segments: exact match or strict directory prefix. -/
