@@ -30,8 +30,8 @@ npx --yes typediagram@0.14.0 verify docs/models/mutation.td
 
 echo "==> Shell, Python, workflows"
 tool shellcheck-py==0.12.0.1 shellcheck scripts/*.sh
-tool ruff==0.17.7 ruff check scripts/*.py
-tool ruff==0.17.7 ruff format --check scripts/*.py
-tool actionlint-py==1.7.12.24 actionlint
+tool ruff==0.17.8 ruff check scripts/*.py
+tool ruff==0.17.8 ruff format --check scripts/*.py
+tool actionlint-py==1.7.12.25 actionlint
 unpinned=$(grep -rnE 'uses: [^./]' .github | grep -vE '@[0-9a-f]{40} # ' || true)
 [ -z "$unpinned" ] || { echo "pin each action to a commit SHA with its version in a comment:"; echo "$unpinned"; exit 1; }
