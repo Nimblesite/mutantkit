@@ -34,4 +34,4 @@ test "run: workspace drift in any discovered source file or mutated file stops t
 test "run: leftover workspace cleanup errors surface and Unicode NFC/NFD paths match discovery" testCleanupAndUnicodePaths
 test "generator: list and run invoke --generator under the helper with GeneratorRequest on stdin" testGeneratorProgram
 test "generator: non-zero exit, timeout, signal death, bad helper or bad reply stops list and run with exit 2" testGeneratorFailures
-test "run: synchronous fault signals in tests are Killed; external kills and build crashes stay RuntimeError" testSignalFaultVerdicts
+test "run: signal deaths in tests, build and baseline stay RuntimeError until CommandEnd carries a fault field" testSignalFaultVerdicts

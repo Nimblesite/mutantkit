@@ -325,28 +325,25 @@ testLinksKept () =
     cleanBase ()
 
 // Direct child kills itself with the requested signal so mutantkit-exec records `Died("killed by signal <n>")`.
-signalTestScript () = "for s in 4 5 6 8 11 9 15; do\n  grep -q \"SIG_$s\" calc.src && kill -\"$s\" $$\ndone\ngrep -q 'a + b' calc.src\n"
+signalTestScript () = "for s in 4 5 6 7 8 9 10 11 15; do\n  grep -q \"SIG_$s:\" calc.src && kill -\"$s\" $$\ndone\ngrep -q 'a + b' calc.src\n"
 
-sigEdit(id, sig) = calcEdit(id, 22, 24, "10", "SIG_${sig}")
+sigEdit(id, sig) = calcEdit(id, 22, 24, "10", "SIG_${sig}:")
 
-// A test process killed by a synchronous fault signal caused by the mutant (SIGILL/SIGTRAP/SIGABRT/SIGFPE/SIGSEGV)
-// counts as Killed without retiring parallel workers; external kills (SIGKILL/SIGTERM) and build-phase crashes stay
-// RuntimeError and are never kills [RUNNER-OUTCOME] [SCORE-HONEST] [Coles2016].
+// Without a platform-neutral fault field in CommandEnd, no signal number is hardcoded in the engine: every signal
+// death in tests, build or baseline is RuntimeError and never Killed [RUNNER-OUTCOME] [SCORE-HONEST].
 testSignalFaultVerdicts () =
     project = shellProject ()
     base = wsBase ()
     succeeds (writeFile("${project}/sig.sh", signalTestScript ()))
-    faults = [sigEdit("abrt", 6), sigEdit("segv", 11), sigEdit("fpe", 8), sigEdit("ill", 4), survivorEdit ()]
-    ok = runJobs(project, "sig-faults", faults, [], ["--jobs", "2", "--threshold", "80"], thenTest ["sh", "sig.sh"])
-    expect ok.code 0
-    expect (eventSignature "${base}/sig-faults") ["abrt:killed", "segv:killed", "fpe:killed", "ill:killed", "s:survived"]
-    noWorkspace "${base}/sig-faults"
-    ext = runJobs(project, "sig-ext", [sigEdit("k9", 9), sigEdit("k15", 15)], [], ["--jobs", "1"], thenTest ["sh", "sig.sh"])
-    failsWith(ext, "RUN FAILED: 2 of 2 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
-    expect (eventSignature "${base}/sig-ext") ["k9:runtimeError", "k15:runtimeError"]
+    okMut = \id => calcEdit(id, 22, 24, "10", "OK_${id}")
+    sigs = [sigEdit("s7", 7), okMut "o1", sigEdit("s10", 10), okMut "o2", sigEdit("s6", 6), okMut "o3", sigEdit("s11", 11), okMut "o4", sigEdit("s9", 9)]
+    out = runJobs(project, "sig-tests", sigs, [], ["--jobs", "1", "--threshold", "80"], thenTest ["sh", "sig.sh"])
+    failsWith(out, "RUN FAILED: 5 of 9 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    expect (eventSignature "${base}/sig-tests") ["s7:runtimeError", "o1:survived", "s10:runtimeError", "o2:survived", "s6:runtimeError", "o3:survived", "s11:runtimeError", "o4:survived", "s9:runtimeError"]
+    noWorkspace "${base}/sig-tests"
     bld = runJobs(project, "sig-bld", [sigEdit("b6", 6)], [], ["--jobs", "1"], ["--build", "sh", "sig.sh", "--test", "true"])
     failsWith(bld, "RUN FAILED: 1 of 1 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     expect (eventSignature "${base}/sig-bld") ["b6:runtimeError"]
     baseRed = runWith(project, "sig-base", oneMutant (), [], listConcat (fast ()) (thenTest ["sh", "-c", "kill -6 $$"]))
-    failsWith(baseRed, "the tests fail on the unmutated project, so no mutant can be judged")
+    failsWith(baseRed, "the test command could not run on the unmutated project (")
     finishCalcTest project

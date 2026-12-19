@@ -89,6 +89,7 @@ The interim generator lives here until the Osprey repository ships its own type-
 
 ## Later
 
+- [ ] Classify synchronous fault signals in tests as `Killed` via a platform-neutral typed fault/signal-name field in `CommandEnd` (`docs/models/mutation.td`, model v3, [PROTOCOL-VERSION], [RUNNER-OUTCOME], [SCORE-HONEST]); until then, every signal death stays `RuntimeError` with zero OS signal numbers in the engine
 - [ ] Schemata ([EXEC-SCHEMATA]), once a real project shows the build is the bottleneck
 - [ ] `--matrix` and the subsumption-corrected score ([SCORE-SUBSUMED])
 - [ ] An editor extension over the `events` stream ([REPORT-EVENTS])

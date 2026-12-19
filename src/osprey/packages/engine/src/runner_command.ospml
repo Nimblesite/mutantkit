@@ -72,31 +72,13 @@ exitOutcome code =
         true => Passed(_0 = TestIds(ids = []))
         false => Failed(_0 = TestIds(ids = []))
 
-// Synchronous program-fault signals a mutant in the test process can trigger: SIGILL (4), SIGTRAP (5), SIGABRT (6),
-// SIGBUS (7 Linux, 10 macOS), SIGFPE (8), SIGSEGV (11). External kills (SIGKILL 9, SIGTERM 15, SIGINT 2, SIGHUP 1)
-// and spawn/helper errors remain Crashed -> RuntimeError [RUNNER-OUTCOME] [SCORE-HONEST] [Coles2016].
-isFaultSignal sig =
-    sig == 4 || sig == 5 || sig == 6 || sig == 7 || sig == 8 || sig == 10 || sig == 11
-
-// Parse the signal number from `mutantkit-exec`'s `"killed by signal <n>"`, or 0 for any other death reason.
-killedSignal why =
-    prefix = "killed by signal "
-    match startsWith(why, prefix)
-        true => parseInt (substring(why, byteLength prefix, byteLength why) ?: "") ?: 0
-        false => 0
-
-// A synchronous fault signal after a green build is Failed -> Killed ([Coles2016]); any other death is Crashed.
-testDiedOutcome why =
-    match isFaultSignal (killedSignal why)
-        true => Failed(_0 = TestIds(ids = []))
-        false => Crashed(_0 = why)
-
-// Exit code 0 means passed; non-zero or a fault signal is Killed; past the deadline is Timeout [SCORE-DEFINITION].
+// Exit code 0 means passed; non-zero is Killed; past the deadline is Timeout; any signal or helper death is
+// RuntimeError until CommandEnd carries a platform-neutral fault field [RUNNER-OUTCOME] [SCORE-HONEST].
 judgeTest test =
     match test
         Exited e => outcomeStatus (exitOutcome e.code)
         TimedOut d => Timeout(_0 = d)
-        Died why => outcomeStatus (testDiedOutcome why)
+        Died why => outcomeStatus (Crashed(_0 = why))
 
 // How long a run of the commands took, and its verdict.
 type Timed =

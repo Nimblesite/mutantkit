@@ -46,61 +46,37 @@ theorem tooling_failure_is_never_detected (o : Outcome) (h : o = .buildFailed �
 inductive CommandEnd where
   | exited (code : Int)
   | timedOut (millis : Nat)
-  | killedBySignal (sig : Nat)
-  | otherDied
+  | died
   deriving DecidableEq, Repr
 
-/-- `isFaultSignal` in `runner_command.ospml`: synchronous program-fault signals a mutant can cause
-(SIGILL 4, SIGTRAP 5, SIGABRT 6, SIGBUS 7/10, SIGFPE 8, SIGSEGV 11), never external kills [Coles2016]. -/
-def isFaultSignal (sig : Nat) : Bool :=
-  sig == 4 || sig == 5 || sig == 6 || sig == 7 || sig == 8 || sig == 10 || sig == 11
-
-/-- `judgeTest` in `runner_command.ospml`: after a green build, non-zero exit or a fault signal is `killed`,
-a deadline is `timeout`, and external signal kills or spawn/helper errors are `runtimeError`. -/
+/-- `judgeTest` in `runner_command.ospml`: after a green build, non-zero exit is `killed`, a deadline is
+`timeout`, and any signal death or spawn/helper error (`died`) is `runtimeError` (no OS-specific signal numbers
+are hardcoded in the engine) [RUNNER-OUTCOME] [SCORE-HONEST]. -/
 def judgeTest : CommandEnd → Status
   | .exited code => outcomeStatus (if code == 0 then .passed else .failed)
   | .timedOut _ => .timeout
-  | .killedBySignal sig => outcomeStatus (if isFaultSignal sig then .failed else .crashed)
-  | .otherDied => outcomeStatus .crashed
+  | .died => outcomeStatus .crashed
 
-/-- `afterBuild` in `runner_command.ospml` when the build stops before tests run: no build failure or crash
+/-- `afterBuildStage` in `runner_command.ospml` when the build stops before tests run: no build failure or crash
 is ever a kill or timeout. -/
 def judgeBuildStopped : CommandEnd → Status
   | .exited _ => outcomeStatus .buildFailed
   | .timedOut _ => outcomeStatus .buildFailed
-  | .killedBySignal _ => outcomeStatus .crashed
-  | .otherDied => outcomeStatus .crashed
+  | .died => outcomeStatus .crashed
 
-/-- A test process killed by a synchronous fault signal is detected (`killed`) [RUNNER-OUTCOME] [Coles2016]. -/
-theorem fault_signal_test_is_killed (sig : Nat) (h : isFaultSignal sig = true) :
-    judgeTest (.killedBySignal sig) = .killed := by
-  simp [judgeTest, h, outcomeStatus]
-
-/-- A test process killed by an external/infrastructure signal is `runtimeError`, never detected [SCORE-HONEST]. -/
-theorem external_signal_test_is_runtime_error (sig : Nat) (h : isFaultSignal sig = false) :
-    judgeTest (.killedBySignal sig) = .runtimeError ∧
-      judgeTest (.killedBySignal sig) ≠ .killed ∧
-      judgeTest (.killedBySignal sig) ≠ .timeout := by
-  simp [judgeTest, h, outcomeStatus]
-
-/-- Spawn, helper or parent-death failures are always `runtimeError`, never detected [SCORE-HONEST]. -/
-theorem other_death_test_is_runtime_error :
-    judgeTest .otherDied = .runtimeError ∧ judgeTest .otherDied ≠ .killed ∧ judgeTest .otherDied ≠ .timeout := by
+/-- Any signal death, spawn, helper or parent-death failure (`died`) in tests is `runtimeError`, never detected
+[RUNNER-OUTCOME] [SCORE-HONEST]. -/
+theorem died_test_is_runtime_error :
+    judgeTest .died = .runtimeError ∧ judgeTest .died ≠ .killed ∧ judgeTest .died ≠ .timeout := by
   simp [judgeTest, outcomeStatus]
 
-/-- External termination signals (SIGHUP 1, SIGINT 2, SIGKILL 9, SIGPIPE 13, SIGTERM 15) are never fault signals. -/
-theorem external_signals_are_not_faults :
-    isFaultSignal 1 = false ∧ isFaultSignal 2 = false ∧ isFaultSignal 9 = false ∧
-      isFaultSignal 13 = false ∧ isFaultSignal 15 = false := by
-  decide
+/-- A test process that exits cleanly is `survived`; non-zero exit is `killed`. -/
+theorem exited_test_verdict (code : Int) :
+    (code = 0 → judgeTest (.exited code) = .survived) ∧
+      (code ≠ 0 → judgeTest (.exited code) = .killed) := by
+  constructor <;> intro h <;> simp [judgeTest, h, outcomeStatus]
 
-/-- Synchronous fault signals (SIGILL 4, SIGTRAP 5, SIGABRT 6, SIGBUS 7/10, SIGFPE 8, SIGSEGV 11) are fault signals. -/
-theorem synchronous_fault_signals_classified :
-    isFaultSignal 4 = true ∧ isFaultSignal 5 = true ∧ isFaultSignal 6 = true ∧
-      isFaultSignal 7 = true ∧ isFaultSignal 8 = true ∧ isFaultSignal 10 = true ∧ isFaultSignal 11 = true := by
-  decide
-
-/-- A build that fails, times out or dies by any signal (even a fault signal) is never a kill or timeout. -/
+/-- A build that fails, times out or dies by any signal is never a kill or timeout. -/
 theorem build_stopped_is_never_detected (c : CommandEnd) :
     judgeBuildStopped c ≠ .killed ∧ judgeBuildStopped c ≠ .timeout := by
   cases c <;> simp [judgeBuildStopped, outcomeStatus]
