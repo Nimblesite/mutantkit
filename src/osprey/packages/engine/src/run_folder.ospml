@@ -33,13 +33,19 @@ readEvents folder =
     use lines <- andThen (split(text, "\n"))
     decodeEach(lines, 1, [])
 
-// A report shows a file's source only from inside a project root the run named [SAFETY-INPUT].
-sourceUnder(root, path) =
+// Only a file that is its own canonical path is read: no link leads to it, so it is the project's own [SAFETY-INPUT].
+plainSource path =
+    match (canonical path ?: "") == path
+        true => readFile path ?: ""
+        false => ""
+
+// A report shows a file's source only from inside a project root the run named, by its canonical path [SAFETY-INPUT].
+sourceUnder(real, path) =
     match checkedPath path
         Success rel =>
-            match root == ""
+            match real == ""
                 true => ""
-                false => readFile "${root}/${rel}" ?: ""
+                false => plainSource "${real}/${rel}"
         Error _ => ""
 
 rootOf events =
@@ -50,7 +56,7 @@ rootOf events =
 // Write the elements report beside the events and return the terminal report.
 rebuildReports folder =
     use events <- andThen (readEvents folder)
-    root = rootOf events
+    root = canonical (rootOf events) ?: ""
     use json <- andThen (elementsJson(events, \p => sourceUnder(root, p)))
     use _ <- andThen (writeFile("${folder}/${elementsFileName ()}", json))
     Success(value = events)

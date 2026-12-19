@@ -115,3 +115,12 @@ failsWith(out, needle) =
 
 // A run's start and its listing, the head of every events file the tests write.
 startAndListing(project, total, toRun, files) = [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = total, toRun = toRun, files = files))]
+
+// In `project`, each [target, name] becomes a link `name` to `target`.
+linkEach(project, pairs) =
+    forEachList pairs (\l => succeeds (runArgv("ln", ["-s", listGet l 0 ?: "", "${project}/${listGet l 1 ?: ""}"], project)))
+
+// The run judged its one mutant killed and passed.
+expectOneKilled out =
+    expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
+    expect out.code 0

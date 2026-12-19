@@ -105,6 +105,11 @@ firstSegmentInside(outer, inner) =
 // system's `realpath` answers [DEPEND-OSPREY].
 canonical path = toolOutput("realpath", ["--", path])
 
+// Every link, never entering a version-control folder, which is never copied and may not be readable.
+linkQuery () =
+    pruned = foldList (neverCopied ()) ["(", "-false"] (\(acc, n) => listConcat acc ["-o", "-name", n])
+    listConcat pruned [")", "-prune", "-o", "-type", "l", "-print"]
+
 // A project's canonical root and the links in it, by canonical path.
 type Links =
     root : string
@@ -114,7 +119,7 @@ type Links =
 // links [DEPEND-OSPREY].
 projectLinks project =
     use real <- andThen (canonical project)
-    use found <- andThen (toolOutput("find", [real, "-type", "l"]))
+    use found <- andThen (toolOutput("find", listConcat [real] (linkQuery ())))
     Success(value = Links(root = real, paths = foldList (split(found, "\n") ?: []) (Map ()) (\(m, p) => mapSet(m, p, true))))
 
 // A copy of the project for one worker, in the new run folder, so nothing old is ever removed. The run folder is

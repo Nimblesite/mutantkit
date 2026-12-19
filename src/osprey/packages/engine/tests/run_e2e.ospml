@@ -178,7 +178,7 @@ testRunFolderAliases () =
     project = shellProject ()
     base = wsBase ()
     succeeds (makeDir "${base}/other")
-    succeeds (runArgv("ln", ["-s", project, "${base}/alias"], base))
+    linkEach(base, [[project, "alias"]])
     aliases = [[project, "${base}/other/../project/runs"], [project, "${base}/alias/runs"], ["${base}/alias", "${project}/runs"], [relativeTo project, "${project}/runs"], [project, "${relativeTo project}/runs"]]
     forEachList aliases (\a => expect (outcomeText (runInto(listGet a 0 ?: "", listGet a 1 ?: ""))) (insideText(listGet a 0 ?: "", listGet a 1 ?: "")))
     forEachList ["${base}/..", "${base}/.", "/", "${base}/other/.."] (\o => failsWith(runInto(project, o), "segment; name a new folder"))
@@ -200,8 +200,7 @@ testRelativeAndExecutable () =
     succeeds (runArgv("chmod", ["u+x", "${project}/tools/run.sh"], project))
     reply = replyFile("rel.json", generatedJson(oneMutant (), []))
     out = cliMain ["run", relativeTo project, reply, relativeTo "${wsBase ()}/rel", "alpha", ".src", "--exec", relativeTo (helperForTests ()), "--test", "tools/run.sh", logPath ()]
-    expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
-    expect out.code 0
+    expectOneKilled out
     expect (has(textOf "${wsBase ()}/rel/${eventsFileName ()}", "\"RunFinished\"")) true
     plain = cliMain ["run", project, reply, "${wsBase ()}/plain", "alpha", ".src", "--exec", helperForTests (), "--test", "./test.sh", logPath ()]
     failsWith(plain, "the test command could not run on the unmutated project (")
@@ -215,11 +214,10 @@ testLinksKept () =
     base = wsBase ()
     succeeds (writeFile("${base}/outside.txt", "theirs"))
     succeeds (makeDir "${project}/tools")
-    forEachList [["calc.src", "mirror"], ["tools", "folder"], ["${base}/outside.txt", "tools/out.txt"], ["${base}/nothing", "dangling"], [base, "back"]] (\l => succeeds (runArgv("ln", ["-s", listGet l 0 ?: "", "${project}/${listGet l 1 ?: ""}"], project)))
+    linkEach(project, [["calc.src", "mirror"], ["tools", "folder"], ["${base}/outside.txt", "tools/out.txt"], ["${base}/nothing", "dangling"], [base, "back"]])
     check = "test -L mirror && test -L folder && test -L tools/out.txt && test -L dangling && test -L back && sh test.sh \"$0\""
     out = runWith(project, "links", oneMutant (), [], ["--exec", helperForTests (), "--test", "sh", "-c", check, logPath ()])
-    expect (firstOf(split(out.text, "\n") ?: [], 2)) ["No survivors.", "MutantKit: 1 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
-    expect out.code 0
+    expectOneKilled out
     expect [textOf "${base}/outside.txt", textOf "${project}/mirror", textOf "${project}/calc.src"] ["theirs", calcText (), calcText ()]
     expect (isError (listDir "${base}/links/workspace")) true
     cleanBase ()
