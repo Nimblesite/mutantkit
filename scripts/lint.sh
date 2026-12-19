@@ -41,6 +41,14 @@ passes note.ospml 'let x = 1 // the dart pack'
 passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
 passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
 
+echo "==> The coverage gate fails below a floor [CI-PHASES]"
+printf 'SF:a.rs\nLF:4\nLH:1\nend_of_record\nSF:b.rs\nLF:4\nLH:3\nend_of_record\n' > "$cases/rust.lcov"
+printf '{"files":{"a.osp":{"lines":{"1":2,"2":0,"3":1,"4":0}}}}' > "$cases/osprey.json"
+gate() { printf '{"rust": %s, "osprey": %s}' "$1" "$2" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" > /dev/null; }
+gate 50 50 || { echo "coverage gate failed at its floors (rust 50%, osprey 50%)"; exit 1; }
+! gate 50.01 50 || { echo "coverage gate passed rust 50% under a 50.01% floor"; exit 1; }
+! gate 50 75 || { echo "coverage gate passed osprey 50% under a 75% floor"; exit 1; }
+
 echo "==> Editor colours come from the design system (docs/design/mutantkit.css)"
 stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)
 [ -z "$stray" ] || { echo ".vscode/settings.json colours not in docs/design/mutantkit.css: $stray"; exit 1; }

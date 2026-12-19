@@ -9,6 +9,7 @@
 
 # Everything the build, the tests and the compiler write
 target/
+.cache/
 __pycache__/
 .osprey/
 build/
