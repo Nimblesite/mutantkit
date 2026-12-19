@@ -1,0 +1,228 @@
+//! End-to-end generator conformance suite over the Dart corpus (`[CONFORM-SUITE]`,
+//! `[OPERATOR-DEFAULT-SET]`, `[MIGRATE-DART-MUTANT]`, `[MODEL-MUTANT-ID]`, `[FILTER-ARID]`,
+//! `[FILTER-SUPPRESS]`, `[FILTER-EQUIV-RULES]`, `[PROTOCOL-FRAMING]`).
+
+mod common;
+
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{pack_dir, run_plugin, sha256_hex};
+use mutantkit_model::{
+    GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, Mutant, SkipReason,
+    SourceFile, Twin, WeaveJob,
+};
+use mutantkit_treesitter::WireProtocol;
+
+const CORPUS_FILES: &[&str] = &[
+    "arithmetic_logic.dart",
+    "null_safety_async.dart",
+    "filters.dart",
+];
+
+fn corpus_root() -> PathBuf {
+    pack_dir("dart").join("conformance")
+}
+
+fn load_corpus(root: &Path, names: &[&str]) -> (BTreeMap<String, String>, Vec<SourceFile>) {
+    let mut texts = BTreeMap::new();
+    let mut files = Vec::with_capacity(names.len());
+    for &name in names {
+        let body = fs::read_to_string(root.join(name)).unwrap_or_default();
+        assert!(!body.is_empty(), "missing corpus file {name}");
+        files.push(SourceFile {
+            path: name.to_owned(),
+            content_hash: sha256_hex(body.as_bytes()),
+            language: "dart".to_owned(),
+        });
+        texts.insert(name.to_owned(), body);
+    }
+    (texts, files)
+}
+
+fn call_plugin(
+    packs: &[PathBuf],
+    protocol: WireProtocol,
+    reqs: &[GeneratorRequest],
+) -> Vec<GeneratorReply> {
+    match run_plugin(packs, protocol, reqs) {
+        Ok(replies) => replies,
+        Err(err) => {
+            assert_eq!(err, "", "plugin call failed");
+            Vec::new()
+        }
+    }
+}
+
+fn dart_parses_cleanly(source: &str) -> bool {
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&tree_sitter_dart::LANGUAGE.into()).is_ok()
+        && parser.parse(source, None).is_some_and(|t| !t.root_node().has_error())
+}
+
+fn assert_mutant_invariants(texts: &BTreeMap<String, String>, mutants: &[Mutant]) {
+    let mut edits = HashSet::new();
+    let mut ids = HashSet::new();
+    for m in mutants {
+        let src = texts.get(&m.file).map_or("", String::as_str);
+        let start = usize::try_from(m.span.start_byte).unwrap_or(usize::MAX);
+        let end = usize::try_from(m.span.end_byte).unwrap_or(usize::MAX);
+        assert_eq!(src.get(start..end), Some(m.original.as_str()), "span mismatch in {}", m.file);
+        let mutated = format!("{}{}{}", &src[..start], m.replacement, &src[end..]);
+        assert!(dart_parses_cleanly(&mutated), "invalid Dart mutant {} in {}", m.operator_id, m.file);
+        assert!(edits.insert((&m.file, m.span.start_byte, m.span.end_byte, &m.replacement)));
+        assert_eq!(m.id.len(), 16);
+        assert!(m.id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert!(ids.insert(&m.id), "duplicate mutant id {}", m.id);
+    }
+}
+
+fn assert_filter_skips(generated: &Generation) {
+    let has_arid = |rule: &str| {
+        generated.skipped.iter().any(|s| matches!(&s.reason, SkipReason::Arid(r) if r == rule))
+    };
+    for rule in ["logging-call", "assert-statement", "to-string-method", "directive-uri"] {
+        assert!(has_arid(rule), "missing arid rule {rule}");
+    }
+    let sup_reasons: HashSet<&str> = generated
+        .skipped
+        .iter()
+        .filter_map(|s| match &s.reason {
+            SkipReason::Suppressed(sup) => Some(sup.reason.as_str()),
+            _ => None,
+        })
+        .collect();
+    for expected in ["intentional offset", "stacked first", "stacked second", "inline reason", "multiline trailing"] {
+        assert!(sup_reasons.contains(expected), "missing suppression '{expected}'");
+    }
+    assert!(!sup_reasons.contains("text inside string is not a comment"));
+    assert!(generated.skipped.iter().any(|s| {
+        s.mutant.file == "filters.dart"
+            && s.mutant.original == "+"
+            && matches!(s.reason, SkipReason::Equivalent(Twin { mutant_id: None }))
+    }));
+}
+
+fn ops_pairs<'a>(mutants: &'a [Mutant], op_id: &str) -> HashSet<(&'a str, &'a str)> {
+    mutants
+        .iter()
+        .filter(|m| m.operator_id == op_id)
+        .map(|m| (m.original.as_str(), m.replacement.as_str()))
+        .collect()
+}
+
+fn assert_core_operator_semantics(mutants: &[Mutant]) {
+    let arith = ops_pairs(mutants, "core/arithmetic.swap");
+    assert_eq!(arith, HashSet::from([("+", "-"), ("-", "+"), ("*", "/"), ("/", "*"), ("%", "*")]));
+    let rel_b = ops_pairs(mutants, "core/relational.boundary");
+    assert_eq!(rel_b, HashSet::from([("<", "<="), ("<=", "<"), (">", ">="), (">=", ">")]));
+    let rel_n = ops_pairs(mutants, "core/relational.negate");
+    assert_eq!(rel_n, HashSet::from([("==", "!="), ("!=", "=="), ("<", ">="), (">", "<="), ("<=", ">"), (">=", "<")]));
+    assert_eq!(ops_pairs(mutants, "core/logical.swap"), HashSet::from([("&&", "||"), ("||", "&&")]));
+    assert_eq!(ops_pairs(mutants, "core/literal.boolean"), HashSet::from([("true", "false"), ("false", "true")]));
+    assert_eq!(ops_pairs(mutants, "core/unary.remove"), HashSet::from([("!active", "active"), ("-x", "x")]));
+    let cond = ops_pairs(mutants, "core/conditional.force");
+    assert!(cond.contains(&("flag", "true")) && cond.contains(&("flag", "false")));
+    assert!(!cond.iter().any(|(orig, _)| *orig == "raw"), "if-case pattern must not be forced");
+    let calls = ops_pairs(mutants, "core/call.remove");
+    assert!(calls.contains(&("notify(chosen);", "")) && calls.contains(&("await flush();", "")));
+    assert!(!calls.iter().any(|(orig, _)| orig.contains("chained") || orig.contains("compute")));
+}
+
+fn assert_dart_and_extended_operators(mutants: &[Mutant]) {
+    assert!(ops_pairs(mutants, "dart/null.coalesce-left").contains(&("label ?? 'fallback'", "label")));
+    assert!(ops_pairs(mutants, "dart/null.aware-access").contains(&("label?.length", "label.length")));
+    assert!(ops_pairs(mutants, "dart/null.aware-subscript").contains(&("items?[0]", "items[0]")));
+    assert!(ops_pairs(mutants, "dart/null.assertion-remove").contains(&("label!", "label")));
+    assert_eq!(ops_pairs(mutants, "dart/null.assign-coalesce"), HashSet::from([("??=", "=")]));
+    assert_eq!(ops_pairs(mutants, "dart/arithmetic.truncating-div"), HashSet::from([("~/", "/"), ("~/", "%"), ("/", "~/")]));
+    assert_eq!(ops_pairs(mutants, "dart/collection.empty-check"), HashSet::from([("isEmpty", "isNotEmpty"), ("isNotEmpty", "isEmpty")]));
+    assert_eq!(ops_pairs(mutants, "dart/collection.boundary-access"), HashSet::from([("first", "last"), ("last", "first")]));
+    assert!(ops_pairs(mutants, "dart/async.await-remove").contains(&("await pending", "pending")));
+    assert_eq!(ops_pairs(mutants, "core/unary.inc-dec"), HashSet::from([("++", "--"), ("--", "++")]));
+    let empty_strs = ops_pairs(mutants, "core/literal.string-empty");
+    assert!(empty_strs.contains(&("'ready'", "''")));
+    assert!(!empty_strs.iter().any(|(orig, _)| orig.contains('$')), "interpolated string must stay untouched");
+    assert_eq!(ops_pairs(mutants, "core/literal.string-nonempty"), HashSet::from([("''", "'mutated'"), ("\"\"", "\"mutated\"")]));
+}
+
+#[test]
+fn dart_corpus_json_tdbin_and_all_operators_conformance() {
+    let root = corpus_root();
+    let (texts, files) = load_corpus(&root, CORPUS_FILES);
+    let pack = vec![pack_dir("dart")];
+    let desc_rep = call_plugin(&pack, WireProtocol::Json, &[GeneratorRequest::DescribeGenerator, GeneratorRequest::StopGenerator]);
+    let Some(GeneratorReply::GeneratorDescribed(info)) = desc_rep.first() else {
+        assert_eq!(0, 1, "expected GeneratorDescribed");
+        return;
+    };
+    assert_eq!((info.model_version, info.schemata), (MODEL_VERSION, false));
+    assert_eq!((&info.languages, &info.suffixes), (&vec!["dart".to_owned()], &vec![".dart".to_owned()]));
+    assert_eq!(info.operators.len(), 24);
+    let all_ops: Vec<String> = info.operators.iter().map(|o| o.id.clone()).collect();
+    let job = GenerateJob { root: root.to_string_lossy().into_owned(), files: files.clone(), operator_ids: all_ops.clone() };
+    let reqs = vec![
+        GeneratorRequest::Generate(job.clone()),
+        GeneratorRequest::Generate(job),
+        GeneratorRequest::Weave(WeaveJob { root: root.to_string_lossy().into_owned(), file: files[0].clone(), mutant_ids: vec![] }),
+        GeneratorRequest::StopGenerator,
+    ];
+    let jr = call_plugin(&pack, WireProtocol::Json, &reqs);
+    let tr = call_plugin(&pack, WireProtocol::Tdbin, &reqs);
+    assert_eq!(jr, tr, "JSON and tdbin replies must be identical");
+    assert_eq!(jr[0], jr[1], "two runs must be deterministic");
+    assert!(matches!(jr[2], GeneratorReply::GeneratorRefused(_)));
+    let GeneratorReply::Generated(generated) = &jr[0] else {
+        assert_eq!(0, 1, "expected Generated");
+        return;
+    };
+    assert_mutant_invariants(&texts, &generated.mutants);
+    assert_filter_skips(generated);
+    let hit_ops: HashSet<&str> = generated.mutants.iter().map(|m| m.operator_id.as_str()).collect();
+    for op in &all_ops {
+        assert!(hit_ops.contains(op.as_str()), "operator {op} produced 0 active mutants on corpus");
+    }
+    assert_core_operator_semantics(&generated.mutants);
+    assert_dart_and_extended_operators(&generated.mutants);
+}
+
+#[test]
+fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
+    let root = corpus_root();
+    let (texts, files) = load_corpus(&root, CORPUS_FILES);
+    let dir = std::env::temp_dir().join(format!("mk-dart-shift-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    assert!(fs::create_dir_all(&dir).is_ok());
+    let mut shifted_files = Vec::new();
+    for (name, body) in &texts {
+        let shifted = format!("\n\n\n\n\n{body}");
+        assert!(fs::write(dir.join(name), &shifted).is_ok());
+        shifted_files.push(SourceFile { path: name.clone(), content_hash: sha256_hex(shifted.as_bytes()), language: "dart".to_owned() });
+    }
+    let py_src = "def inc(x):\n    return x + 1\n";
+    assert!(fs::write(dir.join("helper.py"), py_src).is_ok());
+    shifted_files.push(SourceFile { path: "helper.py".to_owned(), content_hash: sha256_hex(py_src.as_bytes()), language: "python".to_owned() });
+    let pack_dart = vec![pack_dir("dart")];
+    let r1 = call_plugin(&pack_dart, WireProtocol::Json, &[GeneratorRequest::Generate(GenerateJob { root: root.to_string_lossy().into_owned(), files, operator_ids: vec![] }), GeneratorRequest::StopGenerator]);
+    let packs_both = vec![pack_dir("dart"), pack_dir("python")];
+    let r2 = call_plugin(&packs_both, WireProtocol::Json, &[GeneratorRequest::Generate(GenerateJob { root: dir.to_string_lossy().into_owned(), files: shifted_files, operator_ids: vec![] }), GeneratorRequest::StopGenerator]);
+    if let (Some(GeneratorReply::Generated(g1)), Some(GeneratorReply::Generated(g2))) = (r1.first(), r2.first()) {
+        let ids1: Vec<&str> = g1.mutants.iter().map(|m| m.id.as_str()).collect();
+        let ids2: Vec<&str> = g2
+            .mutants
+            .iter()
+            .filter(|m| Path::new(&m.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("dart")))
+            .map(|m| m.id.as_str())
+            .collect();
+        assert_eq!(ids1, ids2, "Dart mutant IDs must survive line shifts");
+        assert!(g2.mutants.iter().any(|m| m.file == "helper.py" && m.original == "+"));
+    } else {
+        assert_eq!(0, 1, "expected Generated for both runs");
+    }
+    let broken = "int broken( { return 1 + 2; }\n";
+    assert!(fs::write(dir.join("broken.dart"), broken).is_ok());
+    let bad = call_plugin(&pack_dart, WireProtocol::Json, &[GeneratorRequest::Generate(GenerateJob { root: dir.to_string_lossy().into_owned(), files: vec![SourceFile { path: "broken.dart".to_owned(), content_hash: sha256_hex(broken.as_bytes()), language: "dart".to_owned() }], operator_ids: vec![] }), GeneratorRequest::StopGenerator]);
+    assert!(matches!(bad.first(), Some(GeneratorReply::GeneratorRefused(msg)) if msg.contains("broken.dart")));
+    let _ = fs::remove_dir_all(&dir);
+}

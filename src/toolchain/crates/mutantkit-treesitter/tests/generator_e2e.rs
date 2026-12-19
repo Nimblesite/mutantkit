@@ -2,108 +2,26 @@
 //! (`[GENERATOR-CONTRACT]`, `[GENERATOR-CAPS]`, `[GENERATOR-TREESITTER]`, `[FILTER-ARID]`,
 //! `[FILTER-SUPPRESS]`, `[FILTER-EQUIV-RULES]`, `[SAFETY-INPUT]`, `[PROTOCOL-FRAMING]`).
 
-use std::collections::HashSet;
-use std::fmt::Write as _;
-use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+mod common;
 
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use common::{make_temp_project, pack_dir, run_plugin, sha256_hex as sha256_bytes};
 use mutantkit_model::{
     GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, SkipReason, SourceFile, Twin,
-    WeaveJob, decode_json_line, decode_tdbin, encode_json_line, encode_tdbin,
+    WeaveJob,
 };
 use mutantkit_treesitter::{GeneratorEngine, WireProtocol, load_pack, serve_stream};
-use sha2::{Digest, Sha256};
 
 fn python_pack_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/python")
+    pack_dir("python")
 }
 
 fn sha256_hex(text: &str) -> String {
-    let mut hex = String::with_capacity(64);
-    for b in Sha256::digest(text.as_bytes()) {
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
-}
-
-fn make_temp_project(label: &str, files: &[(&str, &str)]) -> Option<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("mk-ts-{label}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).ok()?;
-    for (rel, body) in files {
-        let full = dir.join(rel);
-        if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).ok()?;
-        }
-        fs::write(&full, body).ok()?;
-    }
-    Some(dir)
-}
-
-fn send_and_read(
-    protocol: WireProtocol,
-    mut stdin: impl Write,
-    mut stdout: impl Read,
-    requests: &[GeneratorRequest],
-) -> Result<Vec<GeneratorReply>, String> {
-    let mut replies = Vec::new();
-    match protocol {
-        WireProtocol::Json => {
-            for req in requests {
-                let line = encode_json_line("GeneratorRequest", req).map_err(|e| e.to_string())?;
-                writeln!(stdin, "{line}").map_err(|e| e.to_string())?;
-            }
-            drop(stdin);
-            for line in BufReader::new(stdout).lines() {
-                let text = line.map_err(|e| e.to_string())?;
-                replies.push(decode_json_line("GeneratorReply", &text).map_err(|e| e.to_string())?);
-            }
-        }
-        WireProtocol::Tdbin => {
-            for req in requests {
-                let bytes = encode_tdbin("GeneratorRequest", req).map_err(|e| e.to_string())?;
-                let len = u32::try_from(bytes.len()).map_err(|_| "frame overflow")?;
-                stdin.write_all(&len.to_be_bytes()).map_err(|e| e.to_string())?;
-                stdin.write_all(&bytes).map_err(|e| e.to_string())?;
-            }
-            drop(stdin);
-            let mut hdr = [0u8; 4];
-            while stdout.read_exact(&mut hdr).is_ok() {
-                let mut buf = vec![0u8; u32::from_be_bytes(hdr) as usize];
-                stdout.read_exact(&mut buf).map_err(|e| e.to_string())?;
-                replies.push(decode_tdbin("GeneratorReply", &buf).map_err(|e| e.to_string())?);
-            }
-        }
-    }
-    Ok(replies)
-}
-
-fn run_plugin(
-    pack: &Path,
-    protocol: WireProtocol,
-    requests: &[GeneratorRequest],
-) -> Result<Vec<GeneratorReply>, String> {
-    let proto_arg = match protocol {
-        WireProtocol::Json => "json",
-        WireProtocol::Tdbin => "tdbin",
-    };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_mutantkit-treesitter"))
-        .args(["--pack", &pack.to_string_lossy(), "--protocol", proto_arg])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("spawn plugin: {e}"))?;
-    let stdin = child.stdin.take().ok_or("missing stdin")?;
-    let stdout = child.stdout.take().ok_or("missing stdout")?;
-    let replies = send_and_read(protocol, stdin, stdout, requests)?;
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(format!("plugin exited {status}"));
-    }
-    Ok(replies)
+    sha256_bytes(text.as_bytes())
 }
 
 fn assert_refused(engine: &GeneratorEngine, root: &str, path: &str, hash: String, needle: &str) {
@@ -172,8 +90,8 @@ fn plugin_json_and_tdbin_conformance_and_filters() {
     ];
 
     let (Ok(jr), Ok(tr)) = (
-        run_plugin(&python_pack_dir(), WireProtocol::Json, &reqs),
-        run_plugin(&python_pack_dir(), WireProtocol::Tdbin, &reqs),
+        run_plugin(&[python_pack_dir()], WireProtocol::Json, &reqs),
+        run_plugin(&[python_pack_dir()], WireProtocol::Tdbin, &reqs),
     ) else {
         assert_eq!(0, 1, "plugin invocation failed");
         return;
@@ -237,7 +155,7 @@ fn plugin_json_and_tdbin_conformance_and_filters() {
         GeneratorRequest::StopGenerator,
     ];
     if let (Ok(sr), GeneratorReply::Generated(g1)) = (
-        run_plugin(&python_pack_dir(), WireProtocol::Json, &shifted_req),
+        run_plugin(&[python_pack_dir()], WireProtocol::Json, &shifted_req),
         &jr[1],
     ) && let Some(GeneratorReply::Generated(g2)) = sr.first()
     {

@@ -1,0 +1,115 @@
+//! Shared test harness for driving the compiled `mutantkit-treesitter` program plugin.
+
+#![allow(dead_code)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use mutantkit_model::{
+    GeneratorReply, GeneratorRequest, decode_json_line, decode_tdbin, encode_json_line,
+    encode_tdbin,
+};
+use mutantkit_treesitter::WireProtocol;
+use sha2::{Digest, Sha256};
+
+pub fn pack_dir(lang: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../../../packs/{lang}"))
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(64);
+    for b in Sha256::digest(bytes) {
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex
+}
+
+pub fn make_temp_project(label: &str, files: &[(&str, &str)]) -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("mk-ts-{label}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).ok()?;
+    for (rel, body) in files {
+        let full = dir.join(rel);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent).ok()?;
+        }
+        fs::write(&full, body).ok()?;
+    }
+    Some(dir)
+}
+
+fn send_requests(
+    protocol: WireProtocol,
+    mut stdin: impl Write,
+    requests: &[GeneratorRequest],
+) -> Result<(), String> {
+    for req in requests {
+        match protocol {
+            WireProtocol::Json => {
+                let line = encode_json_line("GeneratorRequest", req).map_err(|e| e.to_string())?;
+                writeln!(stdin, "{line}").map_err(|e| e.to_string())?;
+            }
+            WireProtocol::Tdbin => {
+                let bytes = encode_tdbin("GeneratorRequest", req).map_err(|e| e.to_string())?;
+                let len = u32::try_from(bytes.len()).map_err(|_| "frame overflow".to_owned())?;
+                stdin.write_all(&len.to_be_bytes()).map_err(|e| e.to_string())?;
+                stdin.write_all(&bytes).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_replies(protocol: WireProtocol, mut stdout: impl Read) -> Result<Vec<GeneratorReply>, String> {
+    let mut replies = Vec::new();
+    match protocol {
+        WireProtocol::Json => {
+            for line in BufReader::new(stdout).lines() {
+                let text = line.map_err(|e| e.to_string())?;
+                replies.push(decode_json_line("GeneratorReply", &text).map_err(|e| e.to_string())?);
+            }
+        }
+        WireProtocol::Tdbin => {
+            let mut hdr = [0u8; 4];
+            while stdout.read_exact(&mut hdr).is_ok() {
+                let mut buf = vec![0u8; u32::from_be_bytes(hdr) as usize];
+                stdout.read_exact(&mut buf).map_err(|e| e.to_string())?;
+                replies.push(decode_tdbin("GeneratorReply", &buf).map_err(|e| e.to_string())?);
+            }
+        }
+    }
+    Ok(replies)
+}
+
+pub fn run_plugin(
+    packs: &[PathBuf],
+    protocol: WireProtocol,
+    requests: &[GeneratorRequest],
+) -> Result<Vec<GeneratorReply>, String> {
+    let mut args = Vec::with_capacity(packs.len() * 2 + 2);
+    for pack in packs {
+        args.push("--pack".to_owned());
+        args.push(pack.to_string_lossy().into_owned());
+    }
+    args.push("--protocol".to_owned());
+    args.push(if protocol == WireProtocol::Json { "json" } else { "tdbin" }.to_owned());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mutantkit-treesitter"))
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn plugin: {e}"))?;
+    let stdin = child.stdin.take().ok_or("missing stdin")?;
+    let stdout = child.stdout.take().ok_or("missing stdout")?;
+    send_requests(protocol, stdin, requests)?;
+    let replies = read_replies(protocol, stdout)?;
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("plugin exited {status}"));
+    }
+    Ok(replies)
+}
