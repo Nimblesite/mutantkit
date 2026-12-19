@@ -13,7 +13,7 @@ partialExitScript () = "cat \"$1\"\nexit 7\n"
 testGeneratorProgram () =
     project = shellProject ()
     base = wsBase ()
-    reply = replyFile("gen-reply.json", generatedJson([killer (), calcEdit("s", 27, 31, "keep", "kept")], []))
+    reply = replyFile("gen-reply.json", generatedJson([killer (), survivorEdit ()], []))
     gen = "${base}/gen.sh"
     succeeds (writeFile(gen, echoGenScript ()))
     reqList = "${base}/req-list.json"

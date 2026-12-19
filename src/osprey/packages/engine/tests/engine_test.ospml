@@ -28,3 +28,4 @@ test "run: workspace copies keep file times and every mutant write advances mtim
 test "run: workspace drift in any discovered source file or mutated file stops the run with no verdict" testWorkspaceDriftDetection
 test "generator: list and run invoke --generator under the helper with GeneratorRequest on stdin" testGeneratorProgram
 test "generator: non-zero exit, timeout, signal death, bad helper or bad reply stops list and run with exit 2" testGeneratorFailures
+test "run: synchronous fault signals in tests are Killed; external kills and build crashes stay RuntimeError" testSignalFaultVerdicts

@@ -207,7 +207,7 @@ The runner can run a named subset of tests. Without it every mutant runs the who
 
 ### Outcome [RUNNER-OUTCOME]
 
-`Passed`, `Failed`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `CompileError` and `RuntimeError`. A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed.
+`Passed`, `Failed`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `CompileError` and `RuntimeError`. A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed. After a green build, a test process killed by a synchronous program-fault signal that the mutant can trigger (`SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGSEGV`) is `Failed` → `Killed` ([Coles2016], matching `dart_mutant` and avoiding a verdict difference between a direct test binary and a shell wrapper); external kills (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`), spawn or helper failures, and any crash during the build phase remain `Crashed` → `RuntimeError` ([SCORE-HONEST]).
 
 ### Deadline [RUNNER-TIMEOUT]
 

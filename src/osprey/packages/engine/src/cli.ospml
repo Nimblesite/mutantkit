@@ -84,19 +84,11 @@ runOutcome a =
             match removeTree "${a.out}/workspace"
                 _ => afterRun(a, result)
 
-reportOptionFits(flag, value) =
-    match flag
-        "--threshold" => isPercent value
-        "--max-compile-error" => wholeWithin(value, 0, 100)
-        _ => false
-
-finishReport(folder, options, tail) =
-    match tail
-        [] => reportOutcome(folder, thresholdOf options, maxCompileErrorOf options)
-        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
-
 reportArgsOutcome(folder, rest) =
-    parseWith(rest, \(f, v) => reportOptionFits(f, v), \(o, t) => finishReport(folder, o, t))
+    s = splitOptions(rest, "report", [])
+    match s.rest
+        [] => reportOutcome(folder, thresholdOf s.options, maxCompileErrorOf s.options)
+        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 // Exit 0 with the output, or 2 with the reason it could not run.
 cliMain argv =

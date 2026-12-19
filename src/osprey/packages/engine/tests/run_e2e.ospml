@@ -32,8 +32,10 @@ finishCalcTest project =
     expect (textOf "${project}/calc.src") (calcText ())
     cleanBase ()
 
-// The mutant every test kills: `+` becomes `-` in `a + b`.
+// The mutant every test kills: `+` becomes `-` in `a + b`, and a harmless comment survivor.
 killer () = calcEdit("k", 10, 11, "+", "-")
+
+survivorEdit () = calcEdit("s", 27, 31, "keep", "kept")
 
 logPath () = "${wsBase ()}/seen.log"
 
@@ -64,14 +66,14 @@ expectedLog () =
     joinWith([seen(c, d), seen("total = a - b\nlimit = 10\n# keep\n", d), seen("total = a + b\nlimit = 10\n# kept\n", d), seen("total = a + b\nlimit = HANG\n# keep\n", d), seen(c, "é * c\n"), seen(c, "xé + c\n"), seen("total = a + b\nlimit = 10\n# keep", d)], "")
 
 mainMutants () =
-    [killer (), calcEdit("s", 27, 31, "keep", "kept"), calcEdit("h", 22, 24, "10", "HANG"), calcEdit("b", 14, 19, "limit", "BROKEN"), calcEdit("w", 0, 5, "total", "SLOW"), edit("mb", "data é.src", 3, 4, "+", "*"), edit("ins", "data é.src", 0, 0, "", "x"), calcEdit("del", 31, 32, "\n", "")]
+    [killer (), survivorEdit (), calcEdit("h", 22, 24, "10", "HANG"), calcEdit("b", 14, 19, "limit", "BROKEN"), calcEdit("w", 0, 5, "total", "SLOW"), edit("mb", "data é.src", 3, 4, "+", "*"), edit("ins", "data é.src", 0, 0, "", "x"), calcEdit("del", 31, 32, "\n", "")]
 
 // Each mutant is spliced byte for byte into the copy only, judged by how its build and tests ended, and the
 // project never changes; the run folder keeps the events and the elements report, never the copy.
 testRunJudgesEveryMutant () =
     project = shellProject ()
     skip = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
-    out = runWith(project, "main", mainMutants (), [skip], listConcat (listConcat (fast ()) ["--jobs", "1", "--threshold", "50"]) (testOnly ()))
+    out = runJobs(project, "main", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], testOnly ())
     lines = split(out.text, "\n") ?: []
     expect (firstOf(lines, 4)) ["Survivors (3):", "  SURVIVED calc.src:1:27 core/arithmetic.add-sub: `keep` -> `kept`", "  SURVIVED data é.src:1:0 core/arithmetic.add-sub: `` -> `x`", "  SURVIVED calc.src:1:31 core/arithmetic.add-sub: `\\x0a` -> ``"]
     expect (listGet lines 4 ?: "") "MutantKit: 9 mutants: 2 killed, 1 timeout, 3 survived, 0 no coverage, 2 compile error, 0 runtime error, 1 ignored"
@@ -160,10 +162,10 @@ badValues () =
 // `mutantkit run --max-compile-error` and `mutantkit report --max-compile-error` agree on honesty and exit code [SCORE-HONEST].
 checkRunMaxCompileError project =
     broken = calcEdit("b", 14, 19, "limit", "BROKEN")
-    half = runWith(project, "mce50", [broken, killer ()], [], listConcat (listConcat (fast ()) ["--jobs", "1", "--max-compile-error", "50"]) (testOnly ()))
+    half = runJobs(project, "mce50", [broken, killer ()], [], ["--jobs", "1", "--max-compile-error", "50"], testOnly ())
     expect half.code 0
     expect (outcomeText half) (outcomeText (cliMain ["report", "${wsBase ()}/mce50", "--max-compile-error", "50"]))
-    strict = runWith(project, "mce24", [broken, killer (), calcEdit("k2", 10, 11, "+", "*"), calcEdit("k3", 10, 11, "+", "/")], [], listConcat (listConcat (fast ()) ["--jobs", "1", "--max-compile-error", "24"]) (testOnly ()))
+    strict = runJobs(project, "mce24", [broken, killer (), calcEdit("k2", 10, 11, "+", "*"), calcEdit("k3", 10, 11, "+", "/")], [], ["--jobs", "1", "--max-compile-error", "24"], testOnly ())
     failsWith(strict, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%), so the score would be biased [SCORE-HONEST]")
     expect (outcomeText strict) (outcomeText (cliMain ["report", "${wsBase ()}/mce24", "--max-compile-error", "24"]))
 
@@ -247,7 +249,7 @@ checkPlantedLinks(project, base) =
     checkPlantedRuntime(project, "plant-file", oneMutant (), ["ln -sf \"$1\" calc.src", "_", "${project}/calc.src"], listAppend watchCmd seen1)
     expect [has(textOf "${base}/plant-file/${elementsFileName ()}", "is a link or missing"), has(textOf seen1, "a - b")] [true, false]
     seen2 = "${base}/plant-mid.log"
-    out2 = runPlanted(project, "plant-mid", [calcEdit("s", 27, 31, "keep", "kept"), killer ()], ["grep -q kept calc.src && ln -sf \"$1\" calc.src; exit 0", "_", "${project}/calc.src"], listAppend watchCmd seen2)
+    out2 = runPlanted(project, "plant-mid", [survivorEdit (), killer ()], ["grep -q kept calc.src && ln -sf \"$1\" calc.src; exit 0", "_", "${project}/calc.src"], listAppend watchCmd seen2)
     failsWith(out2, "could not restore ${base}/plant-mid/workspace/worker-0/calc.src")
     expect [has(out2.text, "is a link or missing"), has(textOf seen2, "a - b")] [true, false]
     expectIncomplete("${base}/plant-mid", "0 of 2")
@@ -279,3 +281,30 @@ testLinksKept () =
     checkPlantedLinks(project, base)
     expect (textOf "${project}/calc.src") (calcText ())
     cleanBase ()
+
+// Direct child kills itself with the requested signal so mutantkit-exec records `Died("killed by signal <n>")`.
+signalTestScript () = "for s in 4 5 6 8 11 9 15; do\n  grep -q \"SIG_$s\" calc.src && kill -\"$s\" $$\ndone\ngrep -q 'a + b' calc.src\n"
+
+sigEdit(id, sig) = calcEdit(id, 22, 24, "10", "SIG_${sig}")
+
+// A test process killed by a synchronous fault signal caused by the mutant (SIGILL/SIGTRAP/SIGABRT/SIGFPE/SIGSEGV)
+// counts as Killed without retiring parallel workers; external kills (SIGKILL/SIGTERM) and build-phase crashes stay
+// RuntimeError and are never kills [RUNNER-OUTCOME] [SCORE-HONEST] [Coles2016].
+testSignalFaultVerdicts () =
+    project = shellProject ()
+    base = wsBase ()
+    succeeds (writeFile("${project}/sig.sh", signalTestScript ()))
+    faults = [sigEdit("abrt", 6), sigEdit("segv", 11), sigEdit("fpe", 8), sigEdit("ill", 4), survivorEdit ()]
+    ok = runJobs(project, "sig-faults", faults, [], ["--jobs", "2", "--threshold", "80"], thenTest ["sh", "sig.sh"])
+    expect ok.code 0
+    expect (eventSignature "${base}/sig-faults") ["abrt:killed", "segv:killed", "fpe:killed", "ill:killed", "s:survived"]
+    noWorkspace "${base}/sig-faults"
+    ext = runJobs(project, "sig-ext", [sigEdit("k9", 9), sigEdit("k15", 15)], [], ["--jobs", "1"], thenTest ["sh", "sig.sh"])
+    failsWith(ext, "RUN FAILED: 2 of 2 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    expect (eventSignature "${base}/sig-ext") ["k9:runtimeError", "k15:runtimeError"]
+    bld = runJobs(project, "sig-bld", [sigEdit("b6", 6)], [], ["--jobs", "1"], ["--build", "sh", "sig.sh", "--test", "true"])
+    failsWith(bld, "RUN FAILED: 1 of 1 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    expect (eventSignature "${base}/sig-bld") ["b6:runtimeError"]
+    baseRed = runWith(project, "sig-base", oneMutant (), [], listConcat (fast ()) (thenTest ["sh", "-c", "kill -6 $$"]))
+    failsWith(baseRed, "the tests fail on the unmutated project, so no mutant can be judged")
+    finishCalcTest project

@@ -61,26 +61,18 @@ isPercent text =
         Success v => v >= 0.0 && v <= 100.0
         Error _ => false
 
-// A flag `mutantkit list` knows, with a value of its kind and in its range.
-listOptionFits(flag, value) =
+// A flag known to `mode` (`"list"`, `"run"` or `"report"`), with a value of its kind and in its range.
+flagFits(mode, flag, value) =
     match flag
-        "--exec" => true
-        "--generator-deadline" => wholeWithin(value, 1, maxMillis ())
+        "--exec" => mode != "report"
+        "--generator-deadline" => mode != "report" && wholeWithin(value, 1, maxMillis ())
+        "--threshold" => mode != "list" && isPercent value
+        "--max-compile-error" => mode != "list" && wholeWithin(value, 0, 100)
+        "--jobs" => mode == "run" && wholeWithin(value, 1, maxJobs ())
+        "--baseline-deadline" => mode == "run" && wholeWithin(value, 1, maxMillis ())
+        "--deadline-slack" => mode == "run" && wholeWithin(value, 0, maxMillis ())
+        "--deadline-factor" => mode == "run" && wholeWithin(value, 0, maxFactorPercent ())
         _ => false
-
-// A flag `mutantkit run` knows, with a value of its kind and in its range.
-optionFits(flag, value) =
-    match listOptionFits(flag, value)
-        true => true
-        false =>
-            match flag
-                "--jobs" => wholeWithin(value, 1, maxJobs ())
-                "--threshold" => isPercent value
-                "--max-compile-error" => wholeWithin(value, 0, 100)
-                "--baseline-deadline" => wholeWithin(value, 1, maxMillis ())
-                "--deadline-slack" => wholeWithin(value, 0, maxMillis ())
-                "--deadline-factor" => wholeWithin(value, 0, maxFactorPercent ())
-                _ => false
 
 // The value of the last `flag` given, if any.
 optionValue(options, flag) =
@@ -119,12 +111,12 @@ type SplitOptions =
     options : List<List<string>>
     rest : List<string>
 
-// Consume leading `--flag value` pairs accepted by `fits`, returning the options and the remaining argv.
-splitOptions(rest, fits, options) =
+// Consume leading `--flag value` pairs accepted for `mode`, returning the options and the remaining argv.
+splitOptions(rest, mode, options) =
     match rest
         [flag, value, ...tail] =>
-            match fits(flag, value)
-                true => splitOptions(tail, fits, listAppend options [flag, value])
+            match flagFits(mode, flag, value)
+                true => splitOptions(tail, mode, listAppend options [flag, value])
                 false => SplitOptions(options = options, rest = rest)
         _ => SplitOptions(options = options, rest = rest)
 
@@ -137,16 +129,10 @@ suffixList(fixed, i) = split(listGet fixed i ?: "", ",") ?: []
 
 generatorMillisOf options = intOption(options, "--generator-deadline", defaultBaselineMillis ())
 
-parseWith(rest, fits, finish) =
-    s = splitOptions(rest, fits, [])
-    finish(s.options, s.rest)
-
-finishList(fixed, o, tail) =
-    use gen <- andThen (listGenerator tail)
-    Success(value = ListArgs(root = listGet fixed 0 ?: "", language = listGet fixed 1 ?: "", suffixes = suffixList(fixed, 2), generator = gen, helper = helperOf o, generatorMillis = generatorMillisOf o))
-
 parseList(fixed, rest) =
-    parseWith(rest, \(f, v) => listOptionFits(f, v), \(o, t) => finishList(fixed, o, t))
+    s = splitOptions(rest, "list", [])
+    use gen <- andThen (listGenerator s.rest)
+    Success(value = ListArgs(root = listGet fixed 0 ?: "", language = listGet fixed 1 ?: "", suffixes = suffixList(fixed, 2), generator = gen, helper = helperOf s.options, generatorMillis = generatorMillisOf s.options))
 
 // The build command runs up to `--test`; the test command is everything after it. Neither may be empty.
 buildThenTest(items, build) =
@@ -187,10 +173,8 @@ runArgsOf(fixed, o, c) =
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", (defaultDeadlineRule ()).factorPercent), slackMillis = intOption(o, "--deadline-slack", (defaultDeadlineRule ()).slackMillis))
     RunArgs(root = listGet fixed 0 ?: "", out = listGet fixed 1 ?: "", language = listGet fixed 2 ?: "", suffixes = suffixList(fixed, 3), generator = c.generator, commands = c.commands, helper = helperOf o, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), generatorMillis = generatorMillisOf o)
 
-finishRun(fixed, o, tail) =
-    use c <- andThen (commandsOf tail)
-    Success(value = runArgsOf(fixed, o, c))
-
 // `run`'s four fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =
-    parseWith(rest, \(f, v) => optionFits(f, v), \(o, t) => finishRun(fixed, o, t))
+    s = splitOptions(rest, "run", [])
+    use c <- andThen (commandsOf s.rest)
+    Success(value = runArgsOf(fixed, s.options, c))
