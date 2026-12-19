@@ -56,4 +56,11 @@ testWithMutant () =
     refusedEdits = [editAt("s", "sub/b.src", spanAt(14, 15), "-", "+"), editAt("o", "sub/b.src", spanAt(14, 99), "+", "-"), plusAt("e", "../project/a.src", 6), editAt("a", "/etc/hosts", spanAt(0, 1), "#", "x"), editAt("n", "nope.src", spanAt(0, 1), "a", "b")]
     forEachList refusedEdits (\m => expect (isError (withMutant(ws, m, seenBy "sub/b.src"))) true)
     forEachList ["sub/b.src", "a.src"] (\f => expect (textOf "${ws.root}/${f}") "${f} = a + b\n")
+    raw = [120, 32, 43, 32, 98, 255, 254, 195, 13, 10]
+    succeeds (writeFileBytes("${ws.root}/raw.src", raw))
+    expect (withMutant(ws, plusAt("r", "raw.src", 2), \w => readFileBytes("${w.root}/raw.src", 0, 64) ?: [])) (Success(value = [120, 32, 45, 32, 98, 255, 254, 195, 13, 10]))
+    expect (readFileBytes("${ws.root}/raw.src", 0, 64)) (Success(value = raw))
+    succeeds (writeFileBytes("${ws.root}/nul.src", [120, 43, 0, 10]))
+    expect (isError (withMutant(ws, plusAt("z", "nul.src", 1), seenBy "nul.src"))) true
+    expect (readFileBytes("${ws.root}/nul.src", 0, 64)) (Success(value = [120, 43, 0, 10]))
     succeeds (removeTree (wsBase ()))

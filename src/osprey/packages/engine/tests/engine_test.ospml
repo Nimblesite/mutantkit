@@ -75,7 +75,7 @@ test "an empty stream is a valid empty report and every skip reason is spelled o
 test "a path that is empty, absolute, non-canonical or climbs out of the root is refused; others pass" testPathRefusal
 test "exit is 0 at or above the threshold, 1 below it, 2 when RuntimeError makes the score dishonest" testExitCodes
 test "a workspace copies the project byte for byte, skips version control and run folders, and replaces a stale copy" testWorkspaceCopy
-test "a mutant is written only into the workspace, seen by the run, then restored; a bad one never runs" testWithMutant
+test "a mutant is written only into the workspace, seen by the run, then restored byte for byte; a bad one never runs" testWithMutant
 test "the terminal report lists survivors covered and default first, escapes control bytes, then counts and score" testTerminalReport
 test "the terminal report of an empty or dishonest run says so" testTerminalEdges
 test "discovery lists and hashes the files in scope in path order, never entering skipped folders" testDiscoverFiles
