@@ -257,6 +257,8 @@ fn refuses_bad_hash_escape_path_suppressions_and_bad_cli() {
             ("dup_op/operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='q.scm'\n[[operator]]\nid='core/a'\ncategory='Arithmetic'\nreport_name='A'\nsummary='s'\nquery='q.scm'\ncapture='id'\n[[operator]]\nid='core/a'\ncategory='Arithmetic'\nreport_name='A'\nsummary='s'\nquery='q.scm'\ncapture='id'\n"),
             ("dup_op/q.scm", "(identifier) @id"),
             ("bad_toml/operators.toml", "[[[ invalid"),
+            ("escape_query/operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='../dup_op/q.scm'\n"),
+            ("abs_query/operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='/etc/hosts'\n"),
         ],
     ) else {
         assert_eq!(0, 1, "temp project failed");
@@ -306,11 +308,14 @@ fn refuses_bad_hash_escape_path_suppressions_and_bad_cli() {
     assert!(serve_stream(&engine, WireProtocol::Tdbin, &[0u8, 0, 0, 10, 1][..], &mut bin_out).is_err());
 
     // Invalid pack directories + PackError Display + invalid CLI flags fail cleanly
-    for bad_dir in ["", "bad_toml", "bad_suffix", "bad_grammar", "bad_query", "bad_capture", "dup_op"] {
+    for bad_dir in ["", "bad_toml", "bad_suffix", "bad_grammar", "bad_query", "bad_capture", "dup_op", "escape_query", "abs_query"] {
         let err = load_pack(&proj.join(bad_dir));
         assert!(err.is_err(), "expected pack error for {bad_dir}");
         if let Err(e) = err {
             assert_ne!(e.to_string(), "");
+            if bad_dir.ends_with("_query") && bad_dir != "bad_query" {
+                assert!(e.to_string().contains("escapes"), "expected escape error for {bad_dir}: {e}");
+            }
         }
     }
     for bad_args in [&[][..], &["--unknown"][..], &["--pack"][..], &["--protocol"][..], &["--protocol", "xml"][..]] {

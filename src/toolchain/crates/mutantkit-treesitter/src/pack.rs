@@ -4,11 +4,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mutantkit_model::{Operator, OperatorClass};
 use serde::Deserialize;
 use tree_sitter::{Language, Query};
+
+use crate::generate::safe_join;
 
 /// Error returned when a pack directory or its queries are invalid.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,8 +119,8 @@ fn grammar_by_name(name: &str) -> Result<Language, PackError> {
     }
 }
 
-fn read_query(dir: &Path, rel: &str, grammar: &Language) -> Result<Query, PackError> {
-    let full: PathBuf = dir.join(rel);
+fn read_query(pack_root: &Path, rel: &str, grammar: &Language) -> Result<Query, PackError> {
+    let full = safe_join(pack_root, rel).map_err(PackError)?;
     let source = fs::read_to_string(&full)
         .map_err(|err| PackError(format!("cannot read query {}: {err}", full.display())))?;
     Query::new(grammar, &source)
@@ -173,7 +175,9 @@ fn compile_operator(
 /// # Errors
 /// Returns [`PackError`] if the manifest, grammar, or any query is missing or invalid.
 pub fn load_pack(dir: &Path) -> Result<LoadedPack, PackError> {
-    let manifest_path = dir.join("operators.toml");
+    let pack_root = fs::canonicalize(dir)
+        .map_err(|err| PackError(format!("cannot open pack dir {}: {err}", dir.display())))?;
+    let manifest_path = pack_root.join("operators.toml");
     let raw_text = fs::read_to_string(&manifest_path)
         .map_err(|err| PackError(format!("cannot read {}: {err}", manifest_path.display())))?;
     let raw: RawPackFile = toml::from_str(&raw_text)
@@ -182,9 +186,9 @@ pub fn load_pack(dir: &Path) -> Result<LoadedPack, PackError> {
         return Err(PackError("pack.suffixes must be non-empty dot-prefixed extensions".to_owned()));
     }
     let grammar = grammar_by_name(&raw.pack.grammar)?;
-    let enclosing_query = read_query(dir, &raw.pack.enclosing_query, &grammar)?;
-    let arid_rules = compile_rules(dir, raw.arid, &grammar)?;
-    let equiv_rules = compile_rules(dir, raw.equivalent, &grammar)?;
+    let enclosing_query = read_query(&pack_root, &raw.pack.enclosing_query, &grammar)?;
+    let arid_rules = compile_rules(&pack_root, raw.arid, &grammar)?;
+    let equiv_rules = compile_rules(&pack_root, raw.equivalent, &grammar)?;
 
     let mut seen_ids = HashSet::new();
     let mut operators = Vec::with_capacity(raw.operator.len());
@@ -192,7 +196,7 @@ pub fn load_pack(dir: &Path) -> Result<LoadedPack, PackError> {
         if !seen_ids.insert(entry.id.clone()) {
             return Err(PackError(format!("duplicate operator id '{}'", entry.id)));
         }
-        operators.push(compile_operator(dir, entry, &grammar)?);
+        operators.push(compile_operator(&pack_root, entry, &grammar)?);
     }
 
     Ok(LoadedPack {

@@ -148,7 +148,7 @@ fn mutant_sort_key(a: &Mutant, b: &Mutant) -> std::cmp::Ordering {
         ))
 }
 
-fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
+pub(crate) fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     if rel_path.is_absolute()
         || rel_path
