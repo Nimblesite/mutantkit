@@ -77,6 +77,10 @@ timedTest(exec, commands, deadline, cwd, buildMillis) =
 
 buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0)
 
+// What a build stopped at its deadline says; slowness can produce it, so it is told apart from a build that failed
+// [EXEC-LOAD].
+pastDeadline () = " ran past its deadline of "
+
 // A failed build is never a failed test, and a build past its deadline ran no test, so neither is a kill; the tests
 // run only after a green build [RUNNER-OUTCOME] [SCORE-HONEST].
 afterBuild(exec, commands, deadlines, cwd, built, buildMillis) =
@@ -85,7 +89,7 @@ afterBuild(exec, commands, deadlines, cwd, built, buildMillis) =
             match e.code == 0
                 true => timedTest(exec, commands, listGet deadlines 1 ?: 0, cwd, buildMillis)
                 false => buildStopped(BuildFailed(_0 = "the build command exited ${e.code}"), buildMillis)
-        TimedOut d => buildStopped(BuildFailed(_0 = "the build command ran past its deadline of ${d.millis} ms"), buildMillis)
+        TimedOut d => buildStopped(BuildFailed(_0 = "the build command${pastDeadline ()}${d.millis} ms"), buildMillis)
         Died why => buildStopped(Crashed(_0 = why), buildMillis)
 
 // Build, then test. `deadlines` is [build, test] in milliseconds.

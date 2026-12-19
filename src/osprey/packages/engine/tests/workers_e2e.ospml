@@ -21,13 +21,19 @@ interleavedCrashScript () = "grep -q CRASH calc.src && kill -9 $$\ngrep -q 'a + 
 // On M0 make the events file unwritable so recordEvent fails mid-run; sibling mutants sleep briefly while logging PIDs.
 lockEventsScript () = "if ! grep -q 'limit = 10' calc.src; then\n  printf '%s\\n' \"$$\" >> \"$2\"\n  if grep -q M0 calc.src; then chmod a-w \"$1\"; else sleep 0.25; fi\nfi\ngrep -q 'a + b' calc.src\n"
 
+// Slow only beside another mutant: the first to take the lock holds it 0.4 s, one that finds it taken hangs, as a
+// starved command does. $2=unstable: the unmutated project fails from its second run on.
+loadScript () = "if grep -q 'limit = 10' calc.src; then\n  echo run >> \"$1/base\"\n  [ \"$2\" = unstable ] && [ \"$(wc -l < \"$1/base\")\" -gt 1 ] && exit 1\nelif mkdir \"$1/busy\" 2>/dev/null; then\n  sleep 0.4\n  rmdir \"$1/busy\"\nelse\n  sleep 30\nfi\ngrep -q 'a + b' calc.src\n"
+
 workerProject () =
     project = shellProject ()
-    writeFiles(project, [["par.sh", parallelScript ()], ["crash.sh", crashScript ()], ["interleaved.sh", interleavedCrashScript ()], ["lockevents.sh", lockEventsScript ()]])
+    writeFiles(project, [["par.sh", parallelScript ()], ["crash.sh", crashScript ()], ["interleaved.sh", interleavedCrashScript ()], ["lockevents.sh", lockEventsScript ()], ["load.sh", loadScript ()]])
     project
 
 taggedMutants () =
     mapList ["0", "1", "2", "3"] (\i => calcEdit("m${i}", 22, 24, "10", "M${i}"))
+
+allSurvived () = ["m0:survived", "m1:survived", "m2:survived", "m3:survived"]
 
 sixMutants () =
     mapList ["0", "1", "2", "3", "4", "5"] (\i => calcEdit("c${i}", 22, 24, "10", "2${i}"))
@@ -60,7 +66,7 @@ checkOutOfOrderAndSpeedup(project, base) =
     marks = freshDir "${base}/marks"
     ooo = runJobs(project, "ooo", taggedMutants (), [], ["--jobs", "4"], thenTest ["sh", "par.sh", marks, "ooo"])
     expect ooo.code 0
-    expect (eventSignature "${base}/ooo") ["m0:survived", "m1:survived", "m2:survived", "m3:survived"]
+    expect (eventSignature "${base}/ooo") (allSurvived ())
     noWorkspace "${base}/ooo"
     marks2 = freshDir "${base}/marks2"
     t0 = monotonicMillis ()
@@ -89,12 +95,14 @@ testRunWorkerRetirement () =
     base = wsBase ()
     oneLog = runCrash(project, base, "retire1", "one", "RUN FAILED: 2 of 6 mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     finished = finishedOf (readEvents "${base}/retire1" ?: [])
-    expect [count(oneLog, "worker-0"), countKey(finished, "runtimeError"), countKey(finished, "survived")] [2, 2, 4]
+    // Worker 0 crashes twice beside worker 1 and retires; both mutants crash again when judged alone [EXEC-LOAD].
+    expect [count(oneLog, "worker-0"), countKey(finished, "runtimeError"), countKey(finished, "survived")] [4, 2, 4]
     expect (mapList finished (\r => r.mutant.id)) ["c0", "c1", "c2", "c3", "c4", "c5"]
     noWorkspace "${base}/retire1"
     checkStreakReset(project, base)
     allLog = runCrash(project, base, "retire-all", "all", "all workers retired after repeated runner crashes [EXEC-WORKERS]")
-    expect [count(allLog, "worker-0"), count(allLog, "worker-1")] [2, 2]
+    // Two crashes retire each worker; the four mutants are then judged alone in worker 0's copy and crash again.
+    expect [count(allLog, "worker-0"), count(allLog, "worker-1")] [6, 2]
     expectIncomplete("${base}/retire-all", "4 of 6")
     cleanBase ()
 
@@ -141,4 +149,25 @@ testRunEventsUnwritableStopsPromptly () =
     failsWith(out, "mutantkit run:")
     expectIncomplete("${base}/unwritable", "0 of 4")
     assertNoPidsAlive pidFile
+    finishCalcTest project
+
+loadRun(project, name, jobs, args) =
+    runJobs(project, name, taggedMutants (), [], ["--jobs", jobs], thenTest (listConcat ["sh", "load.sh"] args))
+
+// A command slowed past its deadline by the mutants beside it is no verdict: every mutant gets the verdict it has
+// alone, so --jobs 2 reports what --jobs 1 does; an unmutated project that fails when run again ends the run
+// unfinished, never with a score [EXEC-LOAD] [SCORE-HONEST].
+testRunLoadIsNeverAKill () =
+    project = workerProject ()
+    base = wsBase ()
+    alone = loadRun(project, "load1", "1", [freshDir "${base}/locks1"])
+    beside = loadRun(project, "load2", "2", [freshDir "${base}/locks2"])
+    expect (outcomeText beside) (outcomeText alone)
+    expect [eventSignature "${base}/load1", eventSignature "${base}/load2"] [allSurvived (), allSurvived ()]
+    forEachList ["load1", "load2"] (\n => noWorkspace "${base}/${n}")
+    red = loadRun(project, "load3", "2", [freshDir "${base}/locks3", "unstable"])
+    expect red.code 2
+    failsWith(red, "[EXEC-LOAD]")
+    expect (has((cliMain ["report", "${base}/load3"]).text, "RUN INCOMPLETE")) true
+    noWorkspace "${base}/load3"
     finishCalcTest project

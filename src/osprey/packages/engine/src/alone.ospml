@@ -1,0 +1,50 @@
+// Load is never a kill [EXEC-LOAD] [SCORE-HONEST]. Mutants run side by side slow each other, and a slow command is
+// stopped at its deadline or starved until it dies; neither says anything about the mutant. Such a verdict is held
+// back (`flushReady`) and, when every worker has stopped, the mutant is run again alone, in worker 0's copy, under
+// deadlines taken from a new run of the unmutated project. Only that verdict is recorded.
+
+// A verdict slowness can produce: a deadline passed, in the tests or in the build, or a runner that died.
+slowShaped status =
+    match status
+        Timeout _ => true
+        RuntimeError _ => true
+        CompileError why => contains(why, pastDeadline ())
+        _ => false
+
+// Never shorter than the first: the longer of each pair of deadlines.
+longerDeadlines(first, again) =
+    mapList [0, 1] (\i => max (listGet first i ?: 1) (listGet again i ?: 1))
+
+// The unmutated project, alone. It passed before the mutants ran, so red now means the machine or the suite is not
+// stable: the run ends unfinished, never with a score.
+aloneContext(a, ctx) =
+    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-alone")
+    timed = runCommands(exec, ctx.commands, [a.baselineMillis, a.baselineMillis], ctx.workspace.root)
+    match baselineRefusal(timed.verdict, a.baselineMillis)
+        Some why => Error(message = "judging alone [EXEC-LOAD]: the unmutated project passed before the mutants ran and not after, so the machine or the tests are not stable and no verdict is given: ${why}")
+        _ => Success(value = withDeadlines(ctx, longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, timed))))
+
+// The verdict `r`'s mutant has alone; one slowness cannot produce stands as it is.
+aloneResult(ctx, index, r) =
+    match slowShaped r.status
+        false => Success(value = r)
+        true =>
+            use out <- andThen (judgeInWorkspace(ctx, ctx.workspace, "alone", IndexedMutant(index = index, mutant = r.mutant)))
+            Success(value = out.result)
+
+// Record every held result in mutant order, each judged alone first [REPORT-EVENTS].
+judgeHeld f =
+    match mapGet(f.pending, "${f.nextIndex}")
+        Error _ => Success(value = f)
+        Success r =>
+            use final <- andThen (aloneResult(f.ctx, f.nextIndex, r))
+            use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = final)))
+            judgeHeld (FlushState(ctx = nextCtx, pending = mapRemove(f.pending, "${f.nextIndex}"), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results final, beside = false))
+
+// After every worker has stopped: nothing held means nothing to do.
+judgeAlone(a, f) =
+    match mapContains(f.pending, "${f.nextIndex}")
+        false => Success(value = f)
+        true =>
+            use ctx <- andThen (aloneContext(a, f.ctx))
+            judgeHeld (FlushState(ctx = ctx, pending = f.pending, nextIndex = f.nextIndex, results = f.results, beside = false))

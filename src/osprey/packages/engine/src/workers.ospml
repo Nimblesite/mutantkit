@@ -38,6 +38,7 @@ type FlushState =
     pending : Map<string, MutantResult>
     nextIndex : int
     results : List<MutantResult>
+    beside : bool
 
 type CoordState =
     remaining : List<IndexedMutant>
@@ -75,9 +76,9 @@ nextCrashCount(crashes, out) =
 
 // Write the mutant into this worker's copy, run the commands with unique per-worker status files, put the original
 // back [EXEC-WORKSPACE] [RUNNER-COMMAND-EXEC].
-judgeInWorkspace(ctx, ws, job) =
+judgeInWorkspace(ctx, ws, who, job) =
     start = monotonicMillis ()
-    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-w${ws.worker}-${job.index}")
+    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-${who}-${job.index}")
     match editIn(ws, job.mutant)
         Error why => Success(value = JobOutcome(result = resultSince(job.mutant, unappliedStatus why, start), ran = false, crashed = false))
         Success e =>
@@ -88,7 +89,7 @@ workerLoop(ctx, ws, inCh, doneCh, crashes) =
     match recv inCh
         Shutdown => 0
         RunJob job =>
-            match judgeInWorkspace(ctx, ws, job)
+            match judgeInWorkspace(ctx, ws, "w${ws.worker}", job)
                 Error why =>
                     send doneCh (WorkerFailed(_0 = why))
                     0
@@ -100,14 +101,20 @@ workerLoop(ctx, ws, inCh, doneCh, crashes) =
                         true => 0
                         false => workerLoop(ctx, ws, inCh, doneCh, next)
 
-// Flush every contiguous ready mutant result starting at `f.nextIndex` into `events.jsonl` [REPORT-EVENTS].
+// Flush every contiguous ready mutant result starting at `f.nextIndex` into `events.jsonl` [REPORT-EVENTS]. A verdict
+// slowness can produce, reached beside other mutants, is held back with those after it until it is judged alone
+// [EXEC-LOAD].
 flushReady f =
-    key = "${f.nextIndex}"
-    match mapGet(f.pending, key)
+    match mapGet(f.pending, "${f.nextIndex}")
         Error _ => Success(value = f)
         Success r =>
-            use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = r)))
-            flushReady (FlushState(ctx = nextCtx, pending = mapRemove(f.pending, key), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results r))
+            match f.beside && slowShaped r.status
+                true => Success(value = f)
+                false => flushNext(f, r)
+
+flushNext(f, r) =
+    use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = r)))
+    flushReady (FlushState(ctx = nextCtx, pending = mapRemove(f.pending, "${f.nextIndex}"), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results r, beside = f.beside))
 
 firstError(current, incoming) =
     match current == ""
@@ -135,7 +142,7 @@ advanceFlush(st, d) =
     match st.fatal == ""
         false => FlushStep(flush = st.flush, fatal = st.fatal)
         true =>
-            added = FlushState(ctx = st.flush.ctx, pending = mapSet(st.flush.pending, "${d.index}", d.result), nextIndex = st.flush.nextIndex, results = st.flush.results)
+            added = FlushState(ctx = st.flush.ctx, pending = mapSet(st.flush.pending, "${d.index}", d.result), nextIndex = st.flush.nextIndex, results = st.flush.results, beside = st.flush.beside)
             match flushReady added
                 Success flushed => FlushStep(flush = flushed, fatal = "")
                 Error why => FlushStep(flush = st.flush, fatal = why)
@@ -184,22 +191,24 @@ seedSlots(slots, jobs, inFlight, flush) =
 indexMutants mutants =
     foldList mutants [] (\(acc, m) => listAppend acc (IndexedMutant(index = listLength acc, mutant = m)))
 
-finishPool st =
+// Held verdicts are judged alone first, so what is known is recorded even when the run then fails [EXEC-LOAD].
+finishPool(a, st) =
     match st.fatal == ""
         false => Error(message = st.fatal)
         true =>
+            use f <- andThen (judgeAlone(a, st.flush))
             match listLength st.remaining > 0
                 true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
-                false => Success(value = Progress(ctx = st.flush.ctx, results = st.flush.results))
+                false => Success(value = Progress(ctx = f.ctx, results = f.results))
 
 // Run every mutant across `min(jobs, len(mutants))` worker fibers and return their results in exact index order.
-runWorkerPool(root, jobs, ctx, skipped, mutants) =
-    count = min jobs (listLength mutants)
-    use slots <- andThen (makeWorkerSlots(root, ctx.exec.scratch, ctx.workspace, count))
+runWorkerPool(a, ctx, skipped, mutants) =
+    count = min a.jobs (listLength mutants)
+    use slots <- andThen (makeWorkerSlots(a.root, ctx.exec.scratch, ctx.workspace, count))
     use doneCh <- andThen (Channel count)
     budget = workerBudget(ctx.deadlines, listLength mutants)
     fibers = mapList slots (\s => spawn(deadline: budget) workerLoop(ctx, s.workspace, s.inCh, doneCh, 0))
-    initial = seedSlots(slots, indexMutants mutants, 0, FlushState(ctx = ctx, pending = Map (), nextIndex = 0, results = skipped))
+    initial = seedSlots(slots, indexMutants mutants, 0, FlushState(ctx = ctx, pending = Map (), nextIndex = 0, results = skipped, beside = count > 1))
     done = coordLoop(doneCh, initial)
     _ = mapList fibers (\f => await f ?: 0)
-    finishPool done
+    finishPool(a, done)
