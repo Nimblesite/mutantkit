@@ -45,11 +45,56 @@ walk(links, root, rel, suffixes, skip, scope) =
     use entries <- andThen (listDir (childPath(root, rel)))
     walkEach(links, root, rel, suffixes, skip, scope, entries)
 
+byteOr(bytes, i) = listGet bytes i ?: 0
+
+isCont b = b >= 128 && b <= 191
+
+validUtf82(bytes, i, n, b0) =
+    b0 >= 194 && b0 <= 223 && wrapAdd i 1 < n && isCont (byteOr(bytes, wrapAdd i 1))
+
+validUtf83(bytes, i, n, b0) =
+    b1 = byteOr(bytes, wrapAdd i 1)
+    b0 >= 224 && b0 <= 239 && wrapAdd i 2 < n && isCont b1 && isCont (byteOr(bytes, wrapAdd i 2)) && (b0 != 224 || b1 >= 160) && (b0 != 237 || b1 <= 159)
+
+validUtf84(bytes, i, n, b0) =
+    b1 = byteOr(bytes, wrapAdd i 1)
+    b0 >= 240 && b0 <= 244 && wrapAdd i 3 < n && isCont b1 && isCont (byteOr(bytes, wrapAdd i 2)) && isCont (byteOr(bytes, wrapAdd i 3)) && (b0 != 240 || b1 >= 144) && (b0 != 244 || b1 <= 143)
+
+utf8Next(bytes, i, n) =
+    b0 = listGet bytes i ?: 256
+    match b0 < 128
+        true => wrapAdd i 1
+        false =>
+            match validUtf82(bytes, i, n, b0)
+                true => wrapAdd i 2
+                false =>
+                    match validUtf83(bytes, i, n, b0)
+                        true => wrapAdd i 3
+                        false =>
+                            match validUtf84(bytes, i, n, b0)
+                                true => wrapAdd i 4
+                                false => -1
+
+isValidUtf8From(bytes, i, n) =
+    match i >= n
+        true => true
+        false =>
+            next = utf8Next(bytes, i, n)
+            match next < 0
+                true => false
+                false => isValidUtf8From(bytes, next, n)
+
+// Every selected source file must be valid UTF-8 so spans, splicing and elements-json never fail [SAFETY-INPUT]
+// [REPORT-ELEMENTS].
+isValidUtf8 bytes = isValidUtf8From(bytes, 0, listLength bytes)
+
 hashedFile(root, language, rel) =
     path = "${root}/${rel}"
     use size <- andThen (fileSize path)
     use bytes <- andThen (readFileBytes(path, 0, size))
-    Success(value = SourceFile(path = rel, contentHash = sha256Bytes bytes, language = language))
+    match isValidUtf8 bytes
+        false => Error(message = "source file `${rel}` is not valid UTF-8 [SAFETY-INPUT]")
+        true => Success(value = SourceFile(path = rel, contentHash = sha256Bytes bytes, language = language))
 
 hashEach(root, language, paths) =
     match paths

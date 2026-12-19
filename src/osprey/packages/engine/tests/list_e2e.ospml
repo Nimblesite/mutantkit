@@ -25,11 +25,18 @@ testCliList () =
     expect (endsWith((listSrc("${project}/sub/deep", one)).text, "replied about `a.src`, which it was not sent")) true
     expectOneList(project, one)
     expect ((listSrc("${project}/sub", replyFile("deep.json", generatedJson([plusAt("d", "deep/c.src", 18)], [])))).text) "d deep/c.src:1:18 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 2 files, 1 to run"
-    expect (outcomeText (listWith(project, "alpha", ".bin", reply))) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
     succeeds (writeFile("${project}/.git/hidden.src", "x"))
     succeeds (writeFile("${project}/sub/notes.txt", "x"))
+    succeeds (writeFile("${project}/sub/readme.doc", "ü 日 🧬\n"))
+    expect (outcomeText (listWith(project, "alpha", ".txt", reply))) "2|mutantkit list: the generator replied about `a.src`, which it was not sent"
     expectOneList(project, one)
-    expect ((listWith(project, "beta", ".bin,.txt", replyFile("e.json", generatedJson([], [])))).text) "0 mutants in 2 files, 0 to run"
+    expect ((listWith(project, "beta", ".doc,.txt", replyFile("e.json", generatedJson([], [])))).text) "0 mutants in 2 files, 0 to run"
+    // M5: non-UTF-8 source files (binary or Latin-1) are refused at discovery naming the file [SAFETY-INPUT].
+    failsWith(listWith(project, "alpha", ".bin", reply), "source file `sub/blob.bin` is not valid UTF-8 [SAFETY-INPUT]")
+    expect (writeFileBytes("${project}/latin1.bad", [35, 32, 99, 97, 102, 233, 10])) (Success(value = 7))
+    failsWith(listWith(project, "alpha", ".bad", reply), "source file `latin1.bad` is not valid UTF-8 [SAFETY-INPUT]")
+    failsWith(cliMain (listConcat ["run", project, "${wsBase ()}/nonutf8", "alpha", ".bad", "--exec", helperForTests (), "--generator", "cat", reply] (thenTest ["true"])), "source file `latin1.bad` is not valid UTF-8 [SAFETY-INPUT]")
+    noDir "${wsBase ()}/nonutf8"
     expect ((listSrc("${project}/gone", reply)).code) 2
     expect ((listSrc(project, "${project}/absent.json")).code) 2
     usage = "2|${usageText ()}"
