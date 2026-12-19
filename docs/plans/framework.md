@@ -10,13 +10,13 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
   - [x] Copy a 10,000-file tree with `listDir` and the byte file functions, and time it against `cp -R` ([EXEC-WORKSPACE]): passes on 0.46.2, byte-identical, 1.83 s against 1.96 s
   - [x] SHA-256 of a file from the standard library ([MODEL-SOURCE-FILE]): missing, [osprey#771](https://github.com/Nimblesite/osprey/issues/771)
   - [x] A child process dies when its Osprey parent is killed with `SIGKILL` ([SAFETY-CLEANUP]): it does not, [osprey#770](https://github.com/Nimblesite/osprey/issues/770)
-- [x] Ask typeDiagram for an Osprey tdbin codec, or confirm one exists; until then program plugins use `--protocol json` ([PROTOCOL-FRAMING]): no Osprey target at all, [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
+- [x] Ask typeDiagram for an Osprey tdbin codec, or confirm one exists; until then program plugins use `--protocol json` ([PROTOCOL-FRAMING]): types exist in typediagram-core but not the CLI, no codec, [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
 - [x] Ask Osprey for per-test coverage from `osprey test` ([RUNNER-CAP-PERTEST]); `osprey-test` works without it, slower: [osprey#772](https://github.com/Nimblesite/osprey/issues/772)
 - [x] Pick the registry scope and package names, and pin the compiler in `scripts/osprey-version` with its SHA-256 ([DEPEND-OSPREY-PIN]): `@mutantkit`, 0.46.3
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
-- [ ] `make _models` generates Osprey types (`src/osprey/packages/model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale. Every type is covered: spans, operators and their classes, mutants, skips, tests, baselines, statuses and results ([MODEL-SPAN], [MODEL-OPERATOR-CLASS], [MODEL-OPERATOR], [MODEL-MUTANT], [MODEL-SKIP], [MODEL-TEST], [MODEL-BASELINE], [MODEL-STATUS], [MODEL-RESULT]). The Osprey half needs [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
+- [ ] `make _models` generates Osprey types (`src/osprey/packages/model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale. Every type is covered: spans, operators and their classes, mutants, skips, tests, baselines, statuses and results ([MODEL-SPAN], [MODEL-OPERATOR-CLASS], [MODEL-OPERATOR], [MODEL-MUTANT], [MODEL-SKIP], [MODEL-TEST], [MODEL-BASELINE], [MODEL-STATUS], [MODEL-RESULT]). The Osprey half calls typediagram-core's `generateOspreyModule` until the CLI offers it ([typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96))
 - [ ] Mutant ids ([MODEL-MUTANT-ID]) in Osprey and Rust, with one shared table of inputs and expected ids that both must reproduce
 - [ ] JSON and tdbin round-trip tests for every message, each language reading what the other wrote ([PROTOCOL-MESSAGES]); a peer on another protocol version and a malformed or failed reply are refused with a named error, never a verdict ([PROTOCOL-VERSION], [PROTOCOL-FAILURE])
 
