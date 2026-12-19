@@ -1,7 +1,7 @@
 // File scope and glob matching for discovery [SCOPE-FILES] [SAFETY-INPUT]. Plain entries match a file or
 // everything under a directory (`path == p` or `p/...`); glob entries match `/`-separated segments with `**`
-// (zero or more segments), `*` (zero or more bytes in one segment) and `?` (one UTF-8 character in one segment).
-// Two-pointer matching runs in polynomial worst-case time so untrusted patterns can never stall discovery.
+// (zero or more segments), `*` (zero or more UTF-8 characters in one segment) and `?` (one UTF-8 character in one
+// segment). Two-pointer matching runs in polynomial worst-case time so untrusted patterns can never stall discovery.
 
 type FileScope =
     sources : List<string>
@@ -21,7 +21,17 @@ utf8Width b =
                         true => 3
                         false => 4
 
-// Generic two-pointer wildcard matcher shared by segment-level (`**`) and byte-level (`*`, `?`) globs.
+// Split a string into UTF-8 characters so `*` and `?` never split a multi-byte sequence [SCOPE-FILES].
+utf8CharsFrom(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            end = min (wrapAdd i (utf8Width (byteAt text i ?: 0))) n
+            utf8CharsFrom(text, end, n, listAppend acc (substring(text, i, end) ?: ""))
+
+utf8Chars text = utf8CharsFrom(text, 0, byteLength text, [])
+
+// Generic two-pointer wildcard matcher shared by segment-level (`**`) and character-level (`*`, `?`) globs.
 starStep(pLen, sLen, isStar, matchOne, pi, si, starP, starS) =
     nextSi = match pi < pLen && si < sLen
         true => matchOne(pi, si)
@@ -41,20 +51,18 @@ starMatch(pLen, sLen, isStar, matchOne, pi, si, starP, starS) =
         true => starMatch(pLen, sLen, isStar, matchOne, wrapAdd pi 1, si, wrapAdd pi 1, si)
         false => starStep(pLen, sLen, isStar, matchOne, pi, si, starP, starS)
 
-segMatchByte(pat, seg, sLen, pi, si) =
-    pb = byteAt pat pi ?: -1
-    sb = byteAt seg si ?: -1
-    match pb == 63
-        true => min (wrapAdd si (utf8Width sb)) sLen
-        false =>
-            match pb == sb
-                true => wrapAdd si 1
-                false => -1
+segMatchChar(patChars, segChars, pi, si) =
+    pc = listGet patChars pi ?: ""
+    sc = listGet segChars si ?: ""
+    match pc == "?" || pc == sc
+        true => wrapAdd si 1
+        false => -1
 
-// Match one path segment against a segment pattern (`*` and `?`).
+// Match one path segment against a segment pattern (`*` and `?`) over UTF-8 characters.
 segMatch(pat, seg) =
-    sLen = byteLength seg
-    starMatch(byteLength pat, sLen, \pi => (byteAt pat pi ?: -1) == 42, \(pi, si) => segMatchByte(pat, seg, sLen, pi, si), 0, 0, -1, 0)
+    pChars = utf8Chars pat
+    sChars = utf8Chars seg
+    starMatch(listLength pChars, listLength sChars, \pi => (listGet pChars pi ?: "") == "*", \(pi, si) => segMatchChar(pChars, sChars, pi, si), 0, 0, -1, 0)
 
 segsMatchAt(patSegs, pathSegs, pi, si) =
     match segMatch(listGet patSegs pi ?: "", listGet pathSegs si ?: "")
