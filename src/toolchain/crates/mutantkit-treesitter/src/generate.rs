@@ -116,10 +116,8 @@ impl GeneratorEngine {
     ) -> Result<(), String> {
         let pack = self.pack_for_file(file)?;
         let source = read_verified_source(root, file)?;
-        let tree = parse_source(&pack.grammar, &source)?;
-        if tree.root_node().has_error() {
-            return Err(format!("syntax error in '{}'", file.path));
-        }
+        let tree = parse_clean(&pack.grammar, &source)
+            .ok_or_else(|| format!("syntax error in '{}'", file.path))?;
         let is_comment = |byte: usize| is_extra_at(&tree, byte);
         let mut directives = parse_suppressions(&source, &pack.comment_prefix, is_comment)?;
         let ranges = FileRanges {
@@ -190,14 +188,10 @@ fn read_verified_source(root: &Path, file: &SourceFile) -> Result<String, String
     String::from_utf8(bytes).map_err(|err| format!("'{}' is not valid UTF-8: {err}", file.path))
 }
 
-fn parse_source(grammar: &tree_sitter::Language, source: &str) -> Result<Tree, String> {
+fn parse_clean(grammar: &tree_sitter::Language, source: &str) -> Option<Tree> {
     let mut parser = Parser::new();
-    parser
-        .set_language(grammar)
-        .map_err(|err| format!("failed to configure parser: {err}"))?;
-    parser
-        .parse(source, None)
-        .ok_or_else(|| "tree-sitter failed to parse source".to_owned())
+    parser.set_language(grammar).ok()?;
+    parser.parse(source, None).filter(|t| !t.root_node().has_error())
 }
 
 fn is_extra_at(tree: &Tree, byte: usize) -> bool {
@@ -209,10 +203,6 @@ fn is_extra_at(tree: &Tree, byte: usize) -> bool {
         cur = node.parent();
     }
     false
-}
-
-fn parses_cleanly(grammar: &tree_sitter::Language, source: &str) -> bool {
-    parse_source(grammar, source).is_ok_and(|tree| !tree.root_node().has_error())
 }
 
 fn for_each_match(
@@ -240,16 +230,15 @@ fn collect_rule_ranges(rules: &[CompiledRule], tree: &Tree, source: &str) -> Vec
     let mut out = Vec::new();
     for rule in rules {
         for_each_match(&rule.query, tree, source, |caps| {
-            if let Some(outer) = caps
-                .iter()
-                .max_by_key(|c| c.node.end_byte().saturating_sub(c.node.start_byte()))
-            {
-                out.push(RangeRule {
-                    start: outer.node.start_byte(),
-                    end: outer.node.end_byte(),
-                    name: rule.name.clone(),
-                });
-            }
+            out.extend(
+                caps.iter()
+                    .max_by_key(|c| c.node.end_byte().saturating_sub(c.node.start_byte()))
+                    .map(|outer| RangeRule {
+                        start: outer.node.start_byte(),
+                        end: outer.node.end_byte(),
+                        name: rule.name.clone(),
+                    }),
+            );
         });
     }
     out
@@ -324,17 +313,18 @@ fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_' || ch == '$'
 }
 
-fn separate_token_boundaries(source: &str, start: usize, end: usize, raw: String) -> String {
-    let need_left = source[..start].chars().next_back().is_some_and(is_word_char)
-        && raw.chars().next().is_some_and(is_word_char);
-    let need_right = raw.chars().next_back().is_some_and(is_word_char)
-        && source[end..].chars().next().is_some_and(is_word_char);
-    match (need_left, need_right) {
-        (true, true) => format!(" {raw} "),
-        (true, false) => format!(" {raw}"),
-        (false, true) => format!("{raw} "),
-        (false, false) => raw,
+fn separate_token_boundaries(source: &str, start: usize, end: usize, mut raw: String) -> String {
+    if source[..start].chars().next_back().is_some_and(is_word_char)
+        && raw.chars().next().is_some_and(is_word_char)
+    {
+        raw.insert(0, ' ');
     }
+    if raw.chars().next_back().is_some_and(is_word_char)
+        && source[end..].chars().next().is_some_and(is_word_char)
+    {
+        raw.push(' ');
+    }
+    raw
 }
 
 fn collect_operator_candidates(
@@ -347,40 +337,35 @@ fn collect_operator_candidates(
 ) {
     let capture_names = op.query.capture_names();
     for_each_match(&op.query, tree, source, |caps| {
-        let Some(target) = caps.iter().find(|c| c.index == op.capture_index) else {
-            return;
-        };
-        let start = target.node.start_byte();
-        let end = target.node.end_byte();
-        let Some(original) = source.get(start..end) else {
-            return;
-        };
-        let mut cap_map = BTreeMap::new();
-        for cap in caps {
-            if let Some(name) = capture_names.get(cap.index as usize)
-                && let Some(text) = source.get(cap.node.start_byte()..cap.node.end_byte())
-            {
-                cap_map.insert(*name, text);
+        for target in caps.iter().filter(|c| c.index == op.capture_index) {
+            let (start, end) = (target.node.start_byte(), target.node.end_byte());
+            let original = &source[start..end];
+            let cap_map: BTreeMap<&str, &str> = caps
+                .iter()
+                .filter_map(|cap| {
+                    let name = *capture_names.get(cap.index as usize)?;
+                    Some((name, source.get(cap.node.start_byte()..cap.node.end_byte())?))
+                })
+                .collect();
+            for raw_replacement in expand_replacements(op, original, &cap_map) {
+                let replacement = separate_token_boundaries(source, start, end, raw_replacement);
+                if !seen_edits.insert((start, end, replacement.clone())) {
+                    continue;
+                }
+                let mutated = format!("{}{replacement}{}", &source[..start], &source[end..]);
+                if parse_clean(&pack.grammar, &mutated).is_none() {
+                    continue;
+                }
+                out.push(RawCandidate {
+                    start,
+                    end,
+                    original: original.to_owned(),
+                    replacement: replacement.clone(),
+                    operator_id: op.meta.id.clone(),
+                    category: op.meta.category.clone(),
+                    description: format!("`{original}` becomes `{replacement}`"),
+                });
             }
-        }
-        for raw_replacement in expand_replacements(op, original, &cap_map) {
-            let replacement = separate_token_boundaries(source, start, end, raw_replacement);
-            if !seen_edits.insert((start, end, replacement.clone())) {
-                continue;
-            }
-            let mutated = format!("{}{replacement}{}", &source[..start], &source[end..]);
-            if !parses_cleanly(&pack.grammar, &mutated) {
-                continue;
-            }
-            out.push(RawCandidate {
-                start,
-                end,
-                original: original.to_owned(),
-                replacement: replacement.clone(),
-                operator_id: op.meta.id.clone(),
-                category: op.meta.category.clone(),
-                description: format!("`{original}` becomes `{replacement}`"),
-            });
         }
     });
 }

@@ -246,6 +246,23 @@ impl std::io::Write for FailingIo {
     }
 }
 
+struct InterruptOnce(bool);
+impl std::io::Read for InterruptOnce {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.0 {
+            self.0 = false;
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+        }
+        Ok(0)
+    }
+}
+impl std::io::BufRead for InterruptOnce {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        Ok(&[])
+    }
+    fn consume(&mut self, _amt: usize) {}
+}
+
 /// `[PROTOCOL-FRAMING]`: clean JSON EOF, read errors, and write errors return explicit `Result`.
 #[test]
 fn protocol_io_handles_clean_eof_and_io_errors_explicitly() {
@@ -257,6 +274,7 @@ fn protocol_io_handles_clean_eof_and_io_errors_explicitly() {
     let mut out = Vec::new();
     assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Json, &b"\"DescribeGenerator\"\n"[..], &mut out).is_ok());
     assert!(String::from_utf8_lossy(&out).contains("GeneratorDescribed"));
+    assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Tdbin, InterruptOnce(true), &mut out).is_ok());
     assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Json, FailingIo, &mut out).is_err());
     assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Tdbin, FailingIo, &mut out).is_err());
     assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Json, &b"\"DescribeGenerator\"\n"[..], FailingIo).is_err());
@@ -264,6 +282,94 @@ fn protocol_io_handles_clean_eof_and_io_errors_explicitly() {
     let mut frame = u32::try_from(tdbin_desc.len()).unwrap_or(0).to_be_bytes().to_vec();
     frame.extend_from_slice(&tdbin_desc);
     assert!(mutantkit_treesitter::serve_stream(&engine, WireProtocol::Tdbin, frame.as_slice(), FailingIo).is_err());
+}
+
+/// `[GENERATOR-CONTRACT]` `[GENERATOR-TREESITTER]`: unparseable candidates are dropped, literal
+/// braces and no-op templates render safely, right-boundary tokens stay separated, and unreadable
+/// pack paths fail cleanly.
+#[test]
+fn custom_pack_templates_invalid_mutants_and_unreadable_pack_errors() {
+    let manifest = r##"
+[pack]
+language = "python"
+grammar = "python"
+suffixes = [".py"]
+comment_prefix = "#"
+enclosing_query = "enc.scm"
+
+[[operator]]
+id = "test/lit-brace"
+category = "Literal"
+report_name = "Lit"
+summary = "Wrap in set"
+in_default_set = true
+query = "q.scm"
+capture = "whole"
+template = "{{{inner}}}"
+
+[[operator]]
+id = "test/noop"
+category = "Literal"
+report_name = "Noop"
+summary = "Identity"
+in_default_set = true
+query = "q.scm"
+capture = "whole"
+template = "{whole}"
+
+[[operator]]
+id = "test/right-sep"
+category = "Literal"
+report_name = "Sep"
+summary = "Drop parens"
+in_default_set = true
+query = "q.scm"
+capture = "whole"
+replace_with = ["x", "=== broken ==="]
+"##;
+    let Some(pack) = make_temp_project(
+        "custom-pack",
+        &[
+            ("operators.toml", manifest),
+            ("enc.scm", "(module (_) @e)\n"),
+            ("q.scm", "(parenthesized_expression (_) @inner) @whole\n"),
+            ("src/m.py", "r = (1)and True\n"),
+        ],
+    ) else {
+        assert_eq!(0, 1, "temp custom pack failed");
+        return;
+    };
+    let src = "r = (1)and True\n";
+    let req = GeneratorRequest::Generate(GenerateJob {
+        root: pack.to_string_lossy().into_owned(),
+        files: vec![SourceFile { path: "src/m.py".to_owned(), content_hash: sha256_hex(src.as_bytes()), language: "python".to_owned() }],
+        operator_ids: vec![],
+    });
+    let reps = run_plugin(std::slice::from_ref(&pack), WireProtocol::Json, &[req, GeneratorRequest::StopGenerator]);
+    let Some(GeneratorReply::Generated(g)) = reps.ok().and_then(|r| r.into_iter().next()) else {
+        assert_eq!(0, 1, "expected Generated from custom pack");
+        return;
+    };
+    // Invalid syntax `=== broken ===` was dropped; literal `{` + right-boundary `x ` both succeeded.
+    assert!(g.mutants.iter().any(|m| m.operator_id == "test/right-sep" && m.replacement == "x "));
+    assert!(g.mutants.iter().all(|m| !m.replacement.contains("broken")));
+    assert!(g.mutants.iter().all(|m| m.operator_id != "test/noop"));
+
+    // Missing pack directory and query path pointing at a directory fail cleanly.
+    assert!(mutantkit_treesitter::load_pack(&pack.join("no-such-dir")).is_err());
+    let Some(dir_q) = make_temp_project(
+        "dir-query",
+        &[
+            ("operators.toml", "[pack]\nlanguage='python'\ngrammar='python'\nsuffixes=['.py']\ncomment_prefix='#'\nenclosing_query='qdir'\n"),
+            ("qdir/keep", ""),
+        ],
+    ) else {
+        assert_eq!(0, 1, "temp dir_q failed");
+        return;
+    };
+    assert!(mutantkit_treesitter::load_pack(&dir_q).is_err());
+    let _ = fs::remove_dir_all(&dir_q);
+    let _ = fs::remove_dir_all(&pack);
 }
 
 fn assert_refused_file(root: &std::path::Path, rel: &str, bytes: &[u8], needle: &str) {
@@ -294,6 +400,9 @@ fn safety_refuses_symlink_escapes_and_invalid_utf8() {
     let bad_bytes = [0xffu8, 0xfe, 0x00, 0x2b];
     assert!(fs::write(root.join("bad.py"), bad_bytes).is_ok());
     assert_refused_file(&root, "bad.py", &bad_bytes, "UTF-8");
+    assert!(fs::create_dir_all(root.join("dir.py")).is_ok());
+    assert_refused_file(&root, "dir.py", b"", "cannot read");
+    assert_refused_file(&root, "missing.py", b"", "cannot open");
 
     #[cfg(unix)]
     {

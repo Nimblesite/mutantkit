@@ -1,5 +1,6 @@
 //! Stdin/stdout request-reply framing for JSON lines and length-prefixed tdbin (`[PROTOCOL-FRAMING]`).
 
+use std::error::Error;
 use std::io::{BufRead, Read, Write};
 
 use mutantkit_model::{
@@ -33,7 +34,7 @@ fn dispatch(engine: &GeneratorEngine, req: GeneratorRequest) -> Option<Generator
 
 const MAX_TDBIN_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
-fn read_tdbin_header<R: Read>(reader: &mut R) -> Result<Option<usize>, String> {
+fn read_tdbin_header(reader: &mut dyn Read) -> Result<Option<usize>, String> {
     let mut header = [0u8; 4];
     let mut read_total = 0;
     while read_total < 4 {
@@ -52,7 +53,7 @@ fn read_tdbin_header<R: Read>(reader: &mut R) -> Result<Option<usize>, String> {
     Ok(Some(len))
 }
 
-fn read_tdbin_frame<R: Read>(reader: &mut R) -> Result<Option<Vec<u8>>, String> {
+fn read_tdbin_frame(reader: &mut dyn Read) -> Result<Option<Vec<u8>>, String> {
     let Some(len) = read_tdbin_header(reader)? else {
         return Ok(None);
     };
@@ -63,23 +64,21 @@ fn read_tdbin_frame<R: Read>(reader: &mut R) -> Result<Option<Vec<u8>>, String> 
     Ok(Some(payload))
 }
 
-fn write_tdbin_frame<W: Write>(writer: &mut W, reply: &GeneratorReply) -> Result<(), String> {
-    let bytes = encode_tdbin("GeneratorReply", reply).map_err(|err| err.to_string())?;
-    let len = u32::try_from(bytes.len()).map_err(|_| "reply frame exceeds u32".to_owned())?;
-    writer
-        .write_all(&len.to_be_bytes())
-        .and_then(|()| writer.write_all(&bytes))
-        .and_then(|()| writer.flush())
-        .map_err(|err| format!("write frame: {err}"))
+fn write_tdbin_frame(writer: &mut dyn Write, reply: &GeneratorReply) -> Result<(), Box<dyn Error>> {
+    let bytes = encode_tdbin("GeneratorReply", reply)?;
+    let len = u32::try_from(bytes.len())?;
+    writer.write_all(&len.to_be_bytes())?;
+    writer.write_all(&bytes)?;
+    writer.flush()?;
+    Ok(())
 }
 
-fn write_json_frame<W: Write>(writer: &mut W, reply: &GeneratorReply) -> Result<(), String> {
-    let line = encode_json_line("GeneratorReply", reply).map_err(|err| err.to_string())?;
-    writer
-        .write_all(line.as_bytes())
-        .and_then(|()| writer.write_all(b"\n"))
-        .and_then(|()| writer.flush())
-        .map_err(|err| format!("write line: {err}"))
+fn write_json_frame(writer: &mut dyn Write, reply: &GeneratorReply) -> Result<(), Box<dyn Error>> {
+    let line = encode_json_line("GeneratorReply", reply)?;
+    writer.write_all(line.as_bytes())?;
+    writer.write_all(b"\n")?;
+    writer.flush()?;
+    Ok(())
 }
 
 /// Serve `GeneratorRequest` messages from `input` and write `GeneratorReply` frames to `output`.
@@ -92,9 +91,18 @@ pub fn serve_stream<R: BufRead, W: Write>(
     mut input: R,
     mut output: W,
 ) -> Result<(), String> {
+    serve_dyn(engine, protocol, &mut input, &mut output)
+}
+
+fn serve_dyn(
+    engine: &GeneratorEngine,
+    protocol: WireProtocol,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<(), String> {
     match protocol {
-        WireProtocol::Json => serve_json(engine, &mut input, &mut output),
-        WireProtocol::Tdbin => serve_tdbin(engine, &mut input, &mut output),
+        WireProtocol::Json => serve_json(engine, input, output),
+        WireProtocol::Tdbin => serve_tdbin(engine, input, output),
     }
 }
 
@@ -108,10 +116,10 @@ fn handle_decoded(
     }
 }
 
-fn serve_json<R: BufRead, W: Write>(
+fn serve_json(
     engine: &GeneratorEngine,
-    input: &mut R,
-    output: &mut W,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
 ) -> Result<(), String> {
     let mut line = String::new();
     loop {
@@ -130,20 +138,20 @@ fn serve_json<R: BufRead, W: Write>(
         else {
             return Ok(());
         };
-        write_json_frame(output, &reply)?;
+        write_json_frame(output, &reply).map_err(|err| format!("write line: {err}"))?;
     }
 }
 
-fn serve_tdbin<R: Read, W: Write>(
+fn serve_tdbin(
     engine: &GeneratorEngine,
-    input: &mut R,
-    output: &mut W,
+    input: &mut dyn Read,
+    output: &mut dyn Write,
 ) -> Result<(), String> {
     while let Some(frame) = read_tdbin_frame(input)? {
         let Some(reply) = handle_decoded(engine, decode_tdbin("GeneratorRequest", &frame)) else {
             return Ok(());
         };
-        write_tdbin_frame(output, &reply)?;
+        write_tdbin_frame(output, &reply).map_err(|err| format!("write frame: {err}"))?;
     }
     Ok(())
 }

@@ -254,7 +254,7 @@ fn refuses_bad_hash_escape_path_suppressions_and_bad_cli() {
             }
         }
     }
-    for bad_args in [&[][..], &["--unknown"][..], &["--pack"][..], &["--protocol"][..], &["--protocol", "xml"][..]] {
+    for bad_args in [&[][..], &["--unknown"][..], &["--pack"][..], &["--pack", "/nonexistent-mk-pack-xyz"][..], &["--protocol"][..], &["--protocol", "xml"][..]] {
         let status = Command::new(env!("CARGO_BIN_EXE_mutantkit-treesitter"))
             .args(bad_args)
             .status();
