@@ -165,13 +165,22 @@ makeWorkspace(project, scratch, worker, extraSkip) =
 
 // A workspace file must be its own canonical path under the workspace root, so a link planted in the copy by a
 // build or test command can never make the engine read or write outside the copy [SAFETY-SOURCE-UNTOUCHED]
-// [SAFETY-INPUT].
+// [SAFETY-INPUT]. GNU `realpath` answers for a file that is not there and BSD's does not, so the file is also asked
+// for: missing is refused on every system.
 plainWorkspacePath(root, rel) =
     use realRoot <- andThen (canonical root)
     expected = "${realRoot}/${rel}"
+    match fileSize expected
+        Success _ => plainOrRefused(rel, expected)
+        Error _ => notPlain rel
+
+plainOrRefused(rel, expected) =
     match (canonical expected ?: "") == expected
         true => Success(value = expected)
-        false => Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
+        false => notPlain rel
+
+notPlain rel =
+    Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
 
 // One mutant's edit of a workspace file: where, its relative path, its original bytes, the mutated text, and any
 // workspace drift found before applying it.
