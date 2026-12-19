@@ -226,3 +226,58 @@ fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
     assert!(matches!(bad.first(), Some(GeneratorReply::GeneratorRefused(msg)) if msg.contains("broken.dart")));
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn strip_grammar_table(src: &str) -> String {
+    let mut out = String::new();
+    let mut in_table = false;
+    let mut depth = 0usize;
+    for line in src.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        if code.contains("fn grammar_by_name(") {
+            in_table = true;
+        }
+        if in_table {
+            depth += code.matches('{').count();
+            depth = depth.saturating_sub(code.matches('}').count());
+            if depth == 0 && code.contains('}') {
+                in_table = false;
+            }
+            continue;
+        }
+        out.push_str(code);
+        out.push('\n');
+    }
+    out
+}
+
+/// [GOALS-SCOPE] [GENERATOR-TREESITTER] [ARCH-AXES]: the generator is generic; no language name
+/// appears anywhere in `src/` outside the single `grammar_by_name` lookup table in `pack.rs`.
+#[test]
+fn generator_source_names_no_language_outside_grammar_table() {
+    let langs: HashSet<&str> = HashSet::from([
+        "dart", "python", "golang", "rust", "java", "kotlin", "swift", "javascript",
+        "typescript", "ruby", "php", "osprey", "flutter", "csharp", "cpp",
+    ]);
+    let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let entries = fs::read_dir(&src_dir).ok().into_iter().flatten().flatten();
+    let mut checked = 0usize;
+    for entry in entries {
+        let path = entry.path();
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rs")) {
+            continue;
+        }
+        checked += 1;
+        let body = fs::read_to_string(&path).unwrap_or_default();
+        let filtered = if path.file_name().and_then(|n| n.to_str()) == Some("pack.rs") {
+            strip_grammar_table(&body)
+        } else {
+            body.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n")
+        };
+        let bad: Vec<&str> = filtered
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| langs.contains(w.to_ascii_lowercase().as_str()))
+            .collect();
+        assert_eq!(bad, Vec::<&str>::new(), "language names leaked into {}: {bad:?}", path.display());
+    }
+    assert!(checked >= 5, "expected to scan all generator source files");
+}
