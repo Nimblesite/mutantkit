@@ -18,7 +18,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (9205dfc)
 - [x] A source file that is a link, to a file outside the root or a second name for one inside, is refused before it is read, by an end-to-end test per kind of link ([SAFETY-INPUT]): discover.ospml (6f3f3c1)
-- [x] The workspace copy keeps every link a link and never reads through one ([SAFETY-INPUT]): workspace.ospml (SHA_HERE); `find` and `cp -P` go when an entry kind that does not follow links ships ([osprey#493](https://github.com/Nimblesite/osprey/issues/493))
+- [x] The workspace copy keeps every link a link and never reads through one ([SAFETY-INPUT]): workspace.ospml (090127c); `find` and `cp -P` go when an entry kind that does not follow links ships ([osprey#493](https://github.com/Nimblesite/osprey/issues/493))
 - [ ] The same path check on every configuration path, with [CONFIG-FILE]
 - [x] Workspace copy, splice, restore ([EXEC-WORKSPACE]): byte-exact copy that skips version control and the run folder, the mutant written only into the copy and the original put back: workspace.ospml (211ef7b)
 - [x] A test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP]): round trip Step 10 (4071ea3)
