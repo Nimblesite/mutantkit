@@ -31,7 +31,8 @@ esac
 cache=${1:-${MUTANTKIT_OSPREY_CACHE:-$HOME/.cache/mutantkit/osprey}}
 archive="osprey-${OSPREY_VERSION}-${platform}.tar.gz"
 "$here/scripts/fetch-pinned.sh" "https://github.com/Nimblesite/osprey/releases/download/v${OSPREY_VERSION}/${archive}" "$want" "$cache/$OSPREY_VERSION"
-bin="${cache}/${OSPREY_VERSION}/osprey-${OSPREY_VERSION}-${platform}/${exe}"
+# Absolute, so a caller that changes folder (cargo test) still finds it.
+bin="$(cd "$cache" && pwd)/${OSPREY_VERSION}/osprey-${OSPREY_VERSION}-${platform}/${exe}"
 
 actual=$("$bin" --version | sed -n 1p | tr -d '\r')
 [ "$actual" = "osprey ${OSPREY_VERSION}" ] || { echo "$bin reported '$actual', expected 'osprey ${OSPREY_VERSION}'" >&2; exit 1; }
