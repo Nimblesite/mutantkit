@@ -33,6 +33,8 @@
   --mk-radius: 4px;
   --mk-target: 44px;
   --mk-speed: 140ms;
+  --mk-reveal: 240ms;
+  --mk-ease: cubic-bezier(.22, .75, .25, 1);
   color-scheme: light;
   color: var(--mk-text);
   background: var(--mk-canvas);
@@ -76,7 +78,7 @@
   min-height: var(--mk-target);
   padding: var(--mk-2) var(--mk-4);
   font: 600 .9375rem/1.25 var(--mk-sans);
-  transition: background-color var(--mk-speed), border-color var(--mk-speed);
+  transition: color var(--mk-speed), background-color var(--mk-speed), border-color var(--mk-speed), transform var(--mk-speed) var(--mk-ease);
 }
 .mk-button {
   display: inline-flex;
@@ -132,7 +134,7 @@
 .mk-meter::-webkit-progress-value { background: var(--mk-action) }
 .mk-meter::-moz-progress-bar { background: var(--mk-action) }
 @media (prefers-reduced-motion: reduce) {
-  .mk { --mk-speed: 0ms }
+  .mk { --mk-speed: 0ms; --mk-reveal: 0ms }
   .mk-button:active:not(:disabled) { transform: none }
 }
 @media (forced-colors: active) {

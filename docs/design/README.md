@@ -32,6 +32,10 @@ Copy [mutantkit.css](mutantkit.css) and its [Fang banner](flight.svg) beside the
 
 Use `--mk-action` with `--mk-on-action` for interactive elements. Reserve `--mk-cobalt` for the fixed brand colour. The spacing scale counts 4 px units, so `--mk-3` gives 12 px. Use the sans stack for prose and headings, and mono for locations, operators and measurements.
 
+## Motion
+
+Use `--mk-speed` (140 ms) for feedback and `--mk-reveal` (240 ms) for the logo and headings. Movement settles after each interaction. With reduced motion enabled, state changes are immediate and section links jump directly to their destinations.
+
 ## Report semantics
 
 Use the exact [model](../models/mutation.td) status in `data-status` and a readable label inside each badge. Keep the label visible even when colour and symbols are present. Follow [SCORE-DEFINITION] and [SCORE-HONEST] in the [framework spec](../specs/framework.md). A filter changes the rows while the score describes the whole run. When the denominator is zero, omit the meter and display “No scored mutants”.

@@ -21,13 +21,21 @@ nav a {
   height: 100%;
   display: grid;
   align-items: center;
-  padding-top: 3px;
-  border-bottom: 3px solid transparent;
+  position: relative;
   color: var(--mk-secondary);
   font-size: .9375rem;
   font-weight: 500;
 }
-nav a:is([aria-current], :hover) { color: var(--mk-action); border-color: currentColor }
+nav a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: currentColor;
+  transform: scaleX(0);
+}
+nav a:is([aria-current], :hover, :focus-visible) { color: var(--mk-action) }
+nav a:is([aria-current], :hover, :focus-visible)::after { transform: scaleX(1) }
 #theme { min-width: 94px; border-color: var(--mk-line) }
 section { padding-block: clamp(44px, 4vw, 64px); scroll-margin-top: 76px }
 section + section, footer { border-top: 1px solid var(--mk-line) }
@@ -66,9 +74,11 @@ section + section, footer { border-top: 1px solid var(--mk-line) }
   text-shadow: calc(100cqw - 54px) 0;
 }
 .plate::after { top: auto; bottom: 18px }
-.lockup { width: 100%; display: flex; gap: 2.5cqw; align-items: center; justify-content: center; font-size: 7.4cqw }
+.lockup { position: relative; width: 100%; display: flex; align-items: center; justify-content: center; font-size: 7.4cqw }
 #symbol { width: min(46cqw, 330px) }
-.lockup:has(span:not([hidden])) #symbol { width: 16cqw }
+.lockup:has([aria-hidden="false"]) #symbol { width: 16cqw }
+.lockup .mk-wordmark { max-width: 67cqw; margin-left: 2.5cqw; overflow: clip; padding-right: .08em }
+.lockup [aria-hidden="true"] { max-width: 0; padding: 0; margin-left: 0; opacity: 0; visibility: hidden }
 .assets {
   position: relative;
   isolation: isolate;
@@ -171,10 +181,27 @@ footer a:hover { color: var(--mk-action) }
   background: radial-gradient(#92a5d5 .9px, transparent 1px) center / 14px 14px;
   mask-image: radial-gradient(ellipse, transparent 45%, #0008 98%);
 }
-.plate .lockup { position: relative }
 @media (prefers-reduced-motion: no-preference) {
-  .lockup img { animation: dive 240ms ease-out }
-  @keyframes dive { from { opacity: 0; transform: translate(-18px,-14px) } }
+  html { scroll-behavior: smooth }
+  html, header, .mk-panel, .mk-prose, .mk-badge, .modes, .modes button,
+  .eyebrow, .swatches button, .chip, nav a, footer a, tbody tr {
+    transition: background-color var(--mk-speed), color var(--mk-speed), border-color var(--mk-speed), transform var(--mk-speed) var(--mk-ease);
+  }
+  nav a::after, #theme svg { transition: transform var(--mk-reveal) var(--mk-ease) }
+  [data-theme="dark"] #theme svg { transform: rotate(45deg) }
+  .mk-banner .mk-display { animation: arrive var(--mk-reveal) var(--mk-ease) }
+  .lockup img { animation: dive var(--mk-reveal) var(--mk-ease); transition: width var(--mk-reveal) var(--mk-ease) }
+  .lockup .mk-wordmark {
+    transition: max-width var(--mk-reveal) var(--mk-ease), margin-left var(--mk-reveal),
+      opacity var(--mk-speed), visibility var(--mk-reveal);
+  }
+  #notice:not(:empty) { animation: arrive var(--mk-speed) ease-out }
+  @keyframes arrive { from { opacity: .3; translate: 0 5px } }
+  @keyframes dive { from { opacity: .3; translate: -10px -6px } }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .swatches button:hover, .downloads a:hover { transform: translateY(-2px) }
+  tbody tr:hover { background: var(--mk-canvas) }
 }
 @media (max-width: 500px) {
   footer .mk-row > a:last-child { margin-left: 0 }

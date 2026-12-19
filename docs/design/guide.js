@@ -11,7 +11,7 @@ const description = symbol.alt;
 modes.forEach((button, index) => {
   button.onclick = () => {
     modes.forEach(option => option.setAttribute("aria-pressed", option === button));
-    one(".lockup span").hidden = index === 0;
+    one(".lockup span").setAttribute("aria-hidden", index === 0);
     symbol.alt = index === 0 ? description : "";
   };
 });
@@ -32,13 +32,15 @@ one("#copy").onclick = () => copy('<link rel="stylesheet" href="mutantkit.css">'
 
 function swatch(token) {
   const button = document.createElement("button");
-  const colour = getComputedStyle(root).getPropertyValue("--mk-" + token).trim().toUpperCase();
-  button.innerHTML = '<span class="chip"></span><span class="split"><b></b><code class="mk-mono"></code></span>';
-  button.querySelector(".chip").style.background = colour;
+  const code = document.createElement("code");
+  button.innerHTML = '<span class="chip"></span><span class="split"><b></b></span>';
+  button.querySelector(".chip").style.background = "var(--mk-" + token + ")";
   button.querySelector("b").textContent = token.charAt(0).toUpperCase() + token.slice(1);
-  button.querySelector("code").textContent = colour;
+  code.className = "mk-mono";
+  code.dataset.token = token;
+  button.querySelector(".split").append(code);
   button.title = "Copy --mk-" + token;
-  button.onclick = () => copy(colour, colour + " copied");
+  button.onclick = () => copy(code.textContent, code.textContent + " copied");
   return button;
 }
 
@@ -49,12 +51,15 @@ function setTheme(dark) {
   theme.querySelector("path").setAttribute("d", dark ?
     "M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0" :
     "M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z");
-  const tokens = ["canvas", "surface", "text", "action", "positive", "negative", "warning", "error"];
-  one("#tokens").replaceChildren(...tokens.map(swatch));
+  const style = getComputedStyle(root);
+  for (const code of all("code[data-token]")) {
+    code.textContent = style.getPropertyValue("--mk-" + code.dataset.token).trim().toUpperCase();
+  }
 }
 theme.onclick = () => setTheme(root.dataset.theme !== "dark");
-setTheme(matchMedia("(prefers-color-scheme: dark)").matches);
 one("#palette").append(...["ink", "cobalt", "paper"].map(swatch));
+one("#tokens").append(...["canvas", "surface", "text", "action", "positive", "negative", "warning", "error"].map(swatch));
+setTheme(matchMedia("(prefers-color-scheme: dark)").matches);
 
 for (const step of [1, 2, 3, 4, 6, 8, 12, 16]) {
   const item = document.createElement("span");
@@ -83,9 +88,12 @@ for (const badge of all("tbody .mk-badge")) {
 for (const cell of all("tbody td[data-repeat]")) {
   cell.append(one(`#verdicts [data-status="${cell.dataset.repeat}"]`).cloneNode(true));
 }
-filter.onchange = () => {
+filter.onchange = event => {
   for (const row of rows) {
     row.hidden = filter.value !== "" && row.querySelector(".mk-badge").dataset.status !== filter.value;
+  }
+  if (event && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    one("tbody").animate([{ opacity: .65, translate: "0 3px" }, { opacity: 1, translate: "0" }], 140);
   }
   one("#count").textContent = rows.filter(row => !row.hidden).length + " of " + rows.length + " mutants";
 };
