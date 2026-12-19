@@ -29,8 +29,8 @@ maxFactorPercent () = 100000
 
 maxJobs () = 1024
 
-// Half the host's cores, at least 1 [EXEC-WORKERS]. Osprey has no CPU-count builtin yet, so NUMBER_OF_PROCESSORS
-// (Windows) or POSIX `getconf _NPROCESSORS_ONLN` answers, falling back to 1.
+// Half the host's cores, at least 1 [EXEC-WORKERS]. Osprey has no CPU-count builtin yet (osprey#780), so
+// NUMBER_OF_PROCESSORS (Windows) or POSIX `getconf _NPROCESSORS_ONLN` answers, falling back to 1 [DEPEND-OSPREY].
 halfCores n = atLeastOne (intDiv n 2)
 
 hostCores () =

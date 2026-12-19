@@ -141,7 +141,9 @@ The generator is Rust, under `src/toolchain/`, because tree-sitter is a C and Ru
 
 ### The Osprey generator [GENERATOR-OSPREY]
 
-Osprey's compiler already parses every flavor to one canonical tree and prints it (`osprey <file> --ast-json`). The Osprey generator lives in the Osprey repository, walks that tree, and maps each node back to its source span. One set of operators then covers the default, ML, Python, TypeScript and Dart flavors, and mutants are type-aware: an operator applies only where the replacement still type-checks.
+Osprey's compiler already parses every flavor to one canonical tree and prints it (`osprey <file> --ast-json`). The long-term, type-aware Osprey generator will live in the Osprey repository, walk that tree, map each node back to its source span, and apply an operator only where the replacement still type-checks across the default, ML, Python, TypeScript and Dart flavors.
+
+Until the Osprey repository ships that type-aware generator, an interim program plugin (`mutantkit-ospreyast`, under `src/toolchain/crates/mutantkit-ospreyast`) lives in this repository ([ARCH-PLUGIN-FORMS]). It runs the pinned compiler with `--ast-json`, verifies that the exact source bytes at each `Binary` node's span match the operator before emitting a mutant (skipping nodes whose span is absent or does not match, never guessing), and obeys the same identity, suppression and input-safety rules as the tree-sitter generator ([MODEL-MUTANT-ID], [FILTER-SUPPRESS], [SAFETY-INPUT]).
 
 A Dart file can therefore be mutated by either generator. The tree-sitter pack works on any Dart; the Osprey generator works on Dart that Osprey compiles and knows its types. [CONFORM-SUITE] compares them on the same corpus.
 
@@ -259,6 +261,14 @@ The engine opens the project read-only. It writes only under the scratch folder 
 ### Workers [EXEC-WORKERS]
 
 `--jobs N` workers, each an Osprey fiber driving one runner process at a time. The default is half the cores, because each runner is usually parallel itself. A worker whose runner crashes twice running is retired and its mutant becomes `RuntimeError`.
+
+### Load is never a kill [EXEC-LOAD]
+
+A mutant's verdict is the same at `--jobs 1` and at `--jobs N`, on a busy machine and a quiet one. Running mutants side by side, or anything else the machine is doing, slows a command and can push it past its deadline or starve it; neither says anything about the mutant ([SCORE-HONEST]).
+
+- **Judged alone.** A verdict that slowness can produce (`Timeout`, a build past its deadline, a runner crash) reached while another mutant ran is not final and is never recorded. When every worker has stopped, the unmutated project is run again alone: red means the machine or the suite is unstable and the run ends unfinished, never with a score. Green gives new deadlines, never shorter than the first, and each such mutant is run again alone under them. Only that verdict is recorded.
+- **The suite must pass side by side.** Before any mutant, every worker runs the unmutated build and tests at the same moment. One that fails halves the workers and tries again, down to one; the deadlines come from the slowest of them. The terminal says how many workers ran and why.
+- **Order.** Events are still written in mutant order: a mutant waiting to be judged alone holds back those after it.
 
 ### Schemata [EXEC-SCHEMATA]
 
@@ -427,11 +437,13 @@ MutantKit ships the run that checks a plugin from outside. A plugin is conforman
 
 ## Proofs [PROOF-ENGINE]
 
-What can be proved in Osprey's proof kernel is proved, and the proved share only goes up.
+Formal verification comes first. A rule about a verdict, a score, a deadline or a splice is stated as a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or as a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound` on a parameter, `@requires` and `@ensures` on an effect) wherever either can state it; a test is the fallback, not the choice. The proved share only goes up. Where the released compiler cannot check a statement yet, the gap is an Osprey issue in [DEPEND-OSPREY] and an end-to-end test pins the same property until it ships.
 
 - **Splice.** Applying a mutant changes exactly the bytes of its span, and writing the original back restores the file byte for byte.
 - **Score.** The arithmetic of [SCORE-DEFINITION]: the four counted statuses partition the valid mutants, both scores are within 0 and 100, and neither moves when an uncounted status is added.
 - **Mutant lifecycle.** A mutant reaches exactly one final status, and a tooling failure can never reach `Killed`.
+- **Deadline.** A mutant's deadline is at least 1 ms, at least its baseline when the factor is 100% or more, and never falls when the baseline rises ([RUNNER-TIMEOUT]).
+- **Load.** A verdict slowness can produce is never final unless it was reached alone ([EXEC-LOAD]).
 - **Selection.** The tests chosen for a mutant are exactly those whose coverage includes its line.
 
 ## Migration [MIGRATE-DART-MUTANT]
@@ -447,7 +459,7 @@ dart_mutant today is 5,100 lines of Rust that parse Dart, generate mutants, run 
 | `ai/` | A learned generator ([GENERATOR-LEARNED]) |
 | `cli/`, the name, the website, Homebrew and Scoop | Stay: dart_mutant is the `dart` preset under its own name |
 
-Every dart_mutant flag keeps working or is rejected with the flag that replaces it. Its end-to-end fixtures become conformance fixtures, and must give the same survivors before and after.
+The engine is a port: each piece of it starts from how dart_mutant does that thing, and a difference is written here with its reason (dart_mutant edits files in place, MutantKit never does; dart_mutant counts a mutant that does not compile as it falls, MutantKit builds first; dart_mutant keeps a timeout reached under parallel load, MutantKit judges it again alone, [EXEC-LOAD]). Every dart_mutant flag keeps working or is rejected with the flag that replaces it. Its end-to-end fixtures become conformance fixtures, and must give the same survivors before and after.
 
 ### Dart on Osprey [MIGRATE-DART-OSPREY]
 
@@ -474,6 +486,7 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Prove a package's own functions | Missing: `osprey prove check` is not built, so no theorem can name MutantKit code ([osprey#775](https://github.com/Nimblesite/osprey/issues/775)). Blocks [PROOF-ENGINE]; the end-to-end tests pin the same properties until it ships |
 | A canonical path, and a file's mode set | Missing: no `realPath` and no `setFileMode` ([osprey#777](https://github.com/Nimblesite/osprey/issues/777)). Worked around by running the system's `realpath` for the run folder check ([SAFETY-SOURCE-UNTOUCHED]) and `chmod u+x` on the copy of a file its owner can execute ([EXEC-WORKSPACE]) |
 | Append to a file | Missing: no `appendFile` ([osprey#778](https://github.com/Nimblesite/osprey/issues/778)). Until it ships the events file is rewritten whole for every event ([REPORT-EVENTS]): slow on a long run, and a kill during a rewrite can cut the file short, which `mutantkit report` then refuses or calls unfinished, never a pass ([SCORE-HONEST]) |
+| Logical CPU core count | Missing: no `cpuCount` builtin ([osprey#780](https://github.com/Nimblesite/osprey/issues/780)). Worked around by reading `NUMBER_OF_PROCESSORS` on Windows or running `getconf _NPROCESSORS_ONLN` on POSIX to default `--jobs` to half the cores ([EXEC-WORKERS]) |
 | A named function passed where a generic closure is expected | `osprey test` refuses what the type-check accepts ([osprey#773](https://github.com/Nimblesite/osprey/issues/773)); the engine wraps such a function in a lambda |
 | Per-test coverage from `osprey test` | Missing: per suite only ([osprey#772](https://github.com/Nimblesite/osprey/issues/772)). `osprey-test` runs one filtered pass per case until it exists |
 | Osprey types and tdbin codecs generated from typeDiagram | Types: typediagram-core 0.14.0 emits Osprey ML (`generateOspreyModule`), not yet offered by the CLI. Codec: missing. Both asked in [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96); program plugins use `--protocol json` until the codec lands |

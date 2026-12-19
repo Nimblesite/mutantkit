@@ -47,7 +47,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 ## Phase 4: fast [SCHED-SELECT]
 
-- [ ] `--jobs N` workers on fibers ([EXEC-WORKERS])
+- [x] `--jobs N` workers on fibers ([EXEC-WORKERS]): workers.ospml, run_args.ospml (44cd172)
 - [ ] `dart-test` and `flutter-test` runners with per-test coverage and selection ([RUNNER-SHIPPED])
 - [ ] `osprey-test` runner, under GC, ARC and ownership ([RUNNER-SHIPPED])
 - [ ] Test selection and ordering, stop at first kill ([SCHED-ORDER], [RUNNER-CAP-SELECT])
@@ -79,9 +79,10 @@ Done in the dart_mutant repository, by its own pull requests.
 
 ## Phase 7: Osprey on MutantKit [MIGRATE-OSPREY]
 
-Done in the Osprey repository.
+The interim generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
 
-- [ ] The Osprey generator over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
+- [x] Interim Osprey AST generator program plugin (`src/toolchain/crates/mutantkit-ospreyast`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
+- [ ] The type-aware Osprey generator in the Osprey repository over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
 - [ ] `osprey mutate` as the `osprey` preset ([MIGRATE-OSPREY], [CONFIG-PRESET])
 - [ ] Generator conformance per flavor, and the Dart flavor compared with the tree-sitter `dart` pack on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])
 - [ ] A mutation score beside coverage for every package under `src/osprey/packages`, with a floor that only goes up ([MIGRATE-OSPREY], [SCORE-THRESHOLD])
