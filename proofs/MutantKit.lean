@@ -164,4 +164,67 @@ theorem kill_and_survival_stand (late : Bool) :
 theorem alone_deadline_never_shorter (first again : Nat) : first ≤ aloneDeadline first again := by
   unfold aloneDeadline; omega
 
+/-- `provePool` in `alone.ospml`: halve the worker count while more than one copy fails side by side, down to 1. -/
+def proveCount (safe : Nat → Bool) (n : Nat) : Nat :=
+  if h : n ≤ 1 then 1
+  else if safe n then n
+  else proveCount safe (n / 2)
+termination_by n
+decreasing_by omega
+
+/-- Proving concurrency always leaves at least one worker. -/
+theorem proveCount_pos (safe : Nat → Bool) (n : Nat) : 1 ≤ proveCount safe n := by
+  fun_induction proveCount safe n with
+  | case1 => omega
+  | case2 => omega
+  | case3 _ _ _ ih => exact ih
+
+/-- Proving concurrency never runs more workers than requested (when at least 1 was requested). -/
+theorem proveCount_le (safe : Nat → Bool) (n : Nat) (h : 1 ≤ n) : proveCount safe n ≤ n := by
+  fun_induction proveCount safe n with
+  | case1 => omega
+  | case2 => omega
+  | case3 n h1 _ ih =>
+    have hpos : 1 ≤ n / 2 := by omega
+    have hle := ih hpos
+    omega
+
+/-- No mutant is ever judged with a worker count above 1 that failed the side-by-side unmutated baseline. -/
+theorem proveCount_safe_or_one (safe : Nat → Bool) (n : Nat) :
+    proveCount safe n = 1 ∨ safe (proveCount safe n) = true := by
+  fun_induction proveCount safe n with
+  | case1 => left; rfl
+  | case2 _ _ hs => right; exact hs
+  | case3 _ _ _ ih => exact ih
+
+/-- `slowestLoaded` in `alone.ospml`: the slowest build or test time across the active loaded copies. -/
+def maxLoaded (times : List Nat) : Nat := times.foldl max 0
+
+private theorem foldl_max_ge_init (xs : List Nat) (acc : Nat) : acc ≤ xs.foldl max acc := by
+  induction xs generalizing acc with
+  | nil => exact Nat.le_refl acc
+  | cons x xs ih =>
+    simp only [List.foldl]
+    exact Nat.le_trans (Nat.le_max_left acc x) (ih (max acc x))
+
+private theorem foldl_max_ge_mem (xs : List Nat) (acc t : Nat) (h : t ∈ xs) : t ≤ xs.foldl max acc := by
+  induction xs generalizing acc with
+  | nil => cases h
+  | cons x xs ih =>
+    simp only [List.foldl]
+    cases List.mem_cons.mp h with
+    | inl heq =>
+      subst heq
+      exact Nat.le_trans (Nat.le_max_right acc t) (foldl_max_ge_init xs (max acc t))
+    | inr hmem => exact ih (max acc x) hmem
+
+/-- Every loaded worker's time is bounded by the slowest loaded run. -/
+theorem maxLoaded_ge_mem (times : List Nat) (t : Nat) (h : t ∈ times) : t ≤ maxLoaded times :=
+  foldl_max_ge_mem times 0 t h
+
+/-- Mutant deadlines from the slowest loaded copy are never shorter than any individual loaded copy's deadline. -/
+theorem loaded_deadline_ge_every (factor slack : Nat) (times : List Nat) (t : Nat) (h : t ∈ times) :
+    deadline factor slack t ≤ deadline factor slack (maxLoaded times) :=
+  deadline_mono factor slack t (maxLoaded times) (maxLoaded_ge_mem times t h)
+
 end MutantKit

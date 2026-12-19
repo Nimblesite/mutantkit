@@ -112,9 +112,13 @@ flushReady f =
                 true => Success(value = f)
                 false => flushNext(f, r)
 
-flushNext(f, r) =
+recordNext(f, r) =
     use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = r)))
-    flushReady (FlushState(ctx = nextCtx, pending = mapRemove(f.pending, "${f.nextIndex}"), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results r, beside = f.beside))
+    Success(value = FlushState(ctx = nextCtx, pending = mapRemove(f.pending, "${f.nextIndex}"), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results r, beside = f.beside))
+
+flushNext(f, r) =
+    use next <- andThen (recordNext(f, r))
+    flushReady next
 
 firstError(current, incoming) =
     match current == ""
@@ -192,23 +196,26 @@ indexMutants mutants =
     foldList mutants [] (\(acc, m) => listAppend acc (IndexedMutant(index = listLength acc, mutant = m)))
 
 // Held verdicts are judged alone first, so what is known is recorded even when the run then fails [EXEC-LOAD].
-finishPool(a, st) =
+finishPool(a, st, note) =
     match st.fatal == ""
         false => Error(message = st.fatal)
         true =>
             use f <- andThen (judgeAlone(a, st.flush))
             match listLength st.remaining > 0
                 true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
-                false => Success(value = Progress(ctx = f.ctx, results = f.results))
+                false => Success(value = Progress(ctx = f.ctx, results = f.results, note = note))
 
-// Run every mutant across `min(jobs, len(mutants))` worker fibers and return their results in exact index order.
+// Run every mutant across the load-proved worker count (up to `min(jobs, len(mutants))`) and return results in order.
 runWorkerPool(a, ctx, skipped, mutants) =
     count = min a.jobs (listLength mutants)
     use slots <- andThen (makeWorkerSlots(a.root, ctx.exec.scratch, ctx.workspace, count))
-    use doneCh <- andThen (Channel count)
-    budget = workerBudget(ctx.deadlines, listLength mutants)
-    fibers = mapList slots (\s => spawn(deadline: budget) workerLoop(ctx, s.workspace, s.inCh, doneCh, 0))
-    initial = seedSlots(slots, indexMutants mutants, 0, FlushState(ctx = ctx, pending = Map (), nextIndex = 0, results = skipped, beside = count > 1))
+    proved = provePool(a, ctx, slots, count, count)
+    used = listLength proved.slots
+    loadedCtx = withDeadlines(ctx, proved.deadlines)
+    use doneCh <- andThen (Channel used)
+    budget = workerBudget(loadedCtx.deadlines, listLength mutants)
+    fibers = mapList proved.slots (\s => spawn(deadline: budget) workerLoop(loadedCtx, s.workspace, s.inCh, doneCh, 0))
+    initial = seedSlots(proved.slots, indexMutants mutants, 0, FlushState(ctx = loadedCtx, pending = Map (), nextIndex = 0, results = skipped, beside = used > 1))
     done = coordLoop(doneCh, initial)
     _ = mapList fibers (\f => await f ?: 0)
-    finishPool(a, done)
+    finishPool(a, done, proved.note)

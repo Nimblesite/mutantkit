@@ -27,10 +27,12 @@ runList(root, reply, language, suffixes) =
     use g <- andThen (generationFromFile(reply, files))
     Success(value = listText(files, g))
 
+cmdFailed(cmd, why) = CliOutcome(code = exitCouldNotRun (), text = "mutantkit ${cmd}: ${escapeTerminal why}")
+
 listOutcome(root, reply, language, suffixes) =
     match runList(root, reply, language, suffixes)
         Success text => CliOutcome(code = exitMet (), text = text)
-        Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit list: ${escapeTerminal why}")
+        Error why => cmdFailed("list", why)
 
 // The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
 // A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
@@ -42,14 +44,19 @@ reportExit(events, threshold) =
 reportOutcome(folder, threshold) =
     match rebuildReports folder
         Success events => CliOutcome(code = reportExit(events, threshold), text = terminalReport events)
-        Error why => CliOutcome(code = exitCouldNotRun (), text = "mutantkit report: ${escapeTerminal why}")
+        Error why => cmdFailed("report", why)
 
-runFailed why = CliOutcome(code = exitCouldNotRun (), text = "mutantkit run: ${escapeTerminal why}")
+runFailed why = cmdFailed("run", why)
+
+withNote(outcome, note) =
+    match note == ""
+        true => outcome
+        false => CliOutcome(code = outcome.code, text = "${outcome.text}\n${note}")
 
 // A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
 afterRun(a, result) =
     match result
-        Success _ => reportOutcome(a.out, a.threshold)
+        Success done => withNote(reportOutcome(a.out, a.threshold), done.note)
         Error why =>
             match readFile "${a.out}/${eventsFileName ()}"
                 Success _ => runFailed why

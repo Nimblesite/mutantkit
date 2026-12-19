@@ -38,8 +38,8 @@ judgeHeld f =
         Error _ => Success(value = f)
         Success r =>
             use final <- andThen (aloneResult(f.ctx, f.nextIndex, r))
-            use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = final)))
-            judgeHeld (FlushState(ctx = nextCtx, pending = mapRemove(f.pending, "${f.nextIndex}"), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results final, beside = false))
+            use next <- andThen (recordNext(f, final))
+            judgeHeld next
 
 // After every worker has stopped: nothing held means nothing to do.
 judgeAlone(a, f) =
@@ -48,3 +48,57 @@ judgeAlone(a, f) =
         true =>
             use ctx <- andThen (aloneContext(a, f.ctx))
             judgeHeld (FlushState(ctx = ctx, pending = f.pending, nextIndex = f.nextIndex, results = f.results, beside = false))
+
+keepUnder(n, acc, x) =
+    match listLength acc < n
+        true => listAppend acc x
+        false => acc
+
+// The first `n` items of a list, preserving order.
+firstOf(items, n) = foldList items [] (\(acc, x) => keepUnder(n, acc, x))
+
+// The proven worker set, loaded deadlines, and any downgrade note for the terminal [EXEC-LOAD] [EXEC-WORKERS].
+type ProvedPool =
+    slots : List<WorkerSlot>
+    deadlines : List<int>
+    note : string
+
+isGreen timed =
+    match timed.verdict
+        Survived _ => true
+        _ => false
+
+allGreen results = foldList results true (\(ok, t) => ok && isGreen t)
+
+probeBudget baselineMillis =
+    min (satAdd (satMul 2 baselineMillis) 10000) (maxWorkerBudgetMillis ())
+
+probeOne(ctx, baselineMillis, trying, ws) =
+    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-probe-${trying}-w${ws.worker}")
+    runCommands(exec, ctx.commands, [baselineMillis, baselineMillis], ws.root)
+
+// Run the unmutated build and tests in every active workspace copy at the same moment [EXEC-LOAD].
+runLoadedBaseline(ctx, baselineMillis, slots, trying) =
+    budget = probeBudget baselineMillis
+    fibers = mapList slots (\s => spawn(deadline: budget) probeOne(ctx, baselineMillis, trying, s.workspace))
+    mapList fibers (\f => await f ?: Timed(verdict = RuntimeError(_0 = "probe fiber failed"), buildMillis = 0, testMillis = 0))
+
+slowestLoaded results =
+    Timed(verdict = Survived(_0 = TestIds(ids = [])), buildMillis = foldList results 0 (\(m, t) => max m t.buildMillis), testMillis = foldList results 0 (\(m, t) => max m t.testMillis))
+
+downgradeNote(actual, requested) =
+    match actual == requested
+        true => ""
+        false => "Ran ${counted(actual, "worker")}, not ${requested}: the unmutated tests failed when ${requested} copies ran at once"
+
+// Prove that `trying` unmutated copies pass side by side; halve on any failure down to 1, where the sequential
+// baseline is already green [EXEC-LOAD] [SCORE-HONEST].
+provePool(a, ctx, slots, requested, trying) =
+    match trying <= 1
+        true => ProvedPool(slots = firstOf(slots, 1), deadlines = ctx.deadlines, note = downgradeNote(1, requested))
+        false =>
+            active = firstOf(slots, trying)
+            results = runLoadedBaseline(ctx, a.baselineMillis, active, trying)
+            match allGreen results
+                true => ProvedPool(slots = active, deadlines = deadlinesFrom(a.rule, slowestLoaded results), note = downgradeNote(trying, requested))
+                false => provePool(a, ctx, slots, requested, intDiv trying 2)

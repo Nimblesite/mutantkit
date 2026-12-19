@@ -32,14 +32,6 @@ runStartWith(root, ops) =
 // The RunFinished event that ends `events`, with the score of its results.
 runFinishedFor events = RunFinished(_0 = RunEnd(score = scoreOf (finishedOf events), wallMillis = 1))
 
-keepUnder(n, acc, x) =
-    match listLength acc < n
-        true => listAppend acc x
-        false => acc
-
-// The first `n` items, so one structural `expect` checks a whole block of report lines.
-firstOf(items, n) = foldList items [] (\(acc, x) => keepUnder(n, acc, x))
-
 // One test folder per checkout, named after where the tests run, so two checkouts testing at once never share one.
 wsBase () = "${tempDir ()}/mutantkit-engine-test${joinWith(split(canonical "." ?: "", "/") ?: [], "-")}"
 
