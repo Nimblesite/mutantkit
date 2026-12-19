@@ -78,3 +78,5 @@ test "a workspace copies the project byte for byte, skips version control and ru
 test "a mutant is written only into the workspace, seen by the run, then restored; a bad one never runs" testWithMutant
 test "the terminal report lists survivors covered and default first, escapes control bytes, then counts and score" testTerminalReport
 test "the terminal report of an empty or dishonest run says so" testTerminalEdges
+test "discovery lists and hashes the files in scope in path order, never entering skipped folders" testDiscoverFiles
+test "a generator reply is used only when every mutant names a file it was sent, inside the root" testGenerationFromFile

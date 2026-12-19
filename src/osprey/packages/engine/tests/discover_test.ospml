@@ -1,0 +1,52 @@
+// End-to-end discovery and a generator reply read from a file [EXEC-PIPELINE] [MODEL-SOURCE-FILE] [SAFETY-INPUT]
+// [MODEL-SKIP].
+
+discovered project =
+    discoverFiles(project, [".src"], "alpha", ["runs"]) ?: []
+
+testDiscoverFiles () =
+    project = freshProject ()
+    forEachList ["runs/r.src", ".git/y.src", ".hg/z.src", "sub/notes.txt"] (\f => succeeds (writeFile("${project}/${f}", "x")))
+    files = discovered project
+    expect (mapList files (\f => f.path)) ["a.src", "sub/b.src", "sub/deep/c.src", "ü é.src"]
+    expect (mapList files (\f => f.language)) ["alpha", "alpha", "alpha", "alpha"]
+    expect (listGet files 0 ?: SourceFile(path = "", contentHash = "", language = "")).contentHash "4fb5ea7a58ebe5fddf4d4817dbb9844d0f7f7e981d56b232bfdb204dd412140f"
+    expect (listGet files 3 ?: SourceFile(path = "", contentHash = "", language = "")).contentHash "eb46ce6353bca2d01b1c689e863f610f8fd47c98814a112c6f44ff9221a83417"
+    expect (mapList (discoverFiles(project, [".bin", ".txt"], "beta", []) ?: []) (\f => f.path)) ["sub/blob.bin", "sub/notes.txt"]
+    expect (discoverFiles(project, [".none"], "alpha", []) ?: [SourceFile(path = "x", contentHash = "", language = "")]) []
+    expect (isError (discoverFiles("${project}/missing", [".src"], "alpha", []))) true
+    succeeds (removeTree (wsBase ()))
+
+replyFile(name, text) =
+    path = "${wsBase ()}/${name}"
+    succeeds (writeFile(path, text))
+    path
+
+generatedJson(mutants, skipped) =
+    encodeGeneratorReply (Generated(_0 = Generation(mutants = mutants, skipped = skipped))) ?: "ENCODE FAILED"
+
+refusalOf(files, name, text) =
+    match generationFromFile(replyFile(name, text), files)
+        Success _ => "accepted"
+        Error why => why
+
+testGenerationFromFile () =
+    project = freshProject ()
+    files = discovered project
+    m1 = editAt("m1", "a.src", spanAt(8, 9), "+", "-")
+    m2 = editAt("m2", "sub/b.src", spanAt(14, 15), "+", "-")
+    skip = Skipped(mutant = m2, reason = Arid(_0 = "logging"))
+    g = generationFromFile(replyFile("ok.json", generatedJson([m1], [skip])), files) ?: Generation(mutants = [], skipped = [])
+    expect (mapList g.mutants (\m => m.id)) ["m1"]
+    listing = listingOf(files, g)
+    expect "${listing.total} ${listing.toRun} ${listLength listing.files}" "2 1 4"
+    expect (mapList (skippedResults g) (\r => statusName r.status)) ["Ignored"]
+    expect (refusalOf(files, "foreign.json", generatedJson([m1, editAt("x", "c.src", spanAt(0, 1), "c", "d")], []))) "the generator replied about `c.src`, which it was not sent"
+    expect (refusalOf(files, "escape.json", generatedJson([], [Skipped(mutant = editAt("e", "../a.src", spanAt(0, 1), "a", "b"), reason = OutOfScope)]))) "path `../a.src` has a `..` segment, so it could leave the project root [SAFETY-INPUT]"
+    expect (refusalOf(files, "refused.json", "{\"GeneratorRefused\":\"bad hash\"}")) "the generator refused: bad hash"
+    expect (refusalOf(files, "old.json", "{\"GeneratorDescribed\":{\"name\":\"g\",\"version\":\"1\",\"modelVersion\":1,\"languages\":[],\"suffixes\":[],\"operators\":[],\"schemata\":false}}")) "g speaks model version 1, not 2"
+    expect (startsWith(refusalOf(files, "broken.json", "{\"Generated\":"), "malformed GeneratorReply: ")) true
+    expect (refusalOf(files, "woven.json", "{\"Woven\":{\"file\":\"a.src\",\"content\":\"x\",\"switchVariable\":\"M\"}}")) "the generator did not reply with mutants"
+    expect (refusalOf(files, "empty.json", generatedJson([], []))) "accepted"
+    expect (isError (generationFromFile("${wsBase ()}/absent.json", files))) true
+    succeeds (removeTree (wsBase ()))

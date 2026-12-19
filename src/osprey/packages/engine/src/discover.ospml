@@ -1,0 +1,97 @@
+// Steps 1 and 2 of a run [EXEC-PIPELINE]: discover the files in scope and hash them [MODEL-SOURCE-FILE], then
+// take a generator's reply. The walking skeleton's generator is a reply read from a file; a generator program
+// answers with the same message. A reply is checked whole before any mutant in it is used [SAFETY-INPUT].
+
+hasSuffix(suffixes, path) =
+    foldList suffixes false (\(found, s) => found || endsWith(path, s))
+
+childPath(rel, name) =
+    match rel == ""
+        true => name
+        false => "${rel}/${name}"
+
+walkEntry(root, rel, suffixes, skip, entry) =
+    name = entryName entry
+    path = childPath(rel, name)
+    match isSkipped(skip, name)
+        true => Success(value = [])
+        false =>
+            match isDirEntry entry
+                true => walk(root, path, suffixes, skip)
+                false =>
+                    match hasSuffix(suffixes, name)
+                        true => Success(value = [path])
+                        false => Success(value = [])
+
+walkEach(root, rel, suffixes, skip, entries) =
+    match entries
+        [] => Success(value = [])
+        [head, ...tail] =>
+            use here <- andThen (walkEntry(root, rel, suffixes, skip, head))
+            use rest <- andThen (walkEach(root, rel, suffixes, skip, tail))
+            Success(value = listConcat here rest)
+
+walk(root, rel, suffixes, skip) =
+    use entries <- andThen (listDir (childPath(root, rel)))
+    walkEach(root, rel, suffixes, skip, entries)
+
+hashedFile(root, language, rel) =
+    path = "${root}/${rel}"
+    use size <- andThen (fileSize path)
+    use bytes <- andThen (readFileBytes(path, 0, size))
+    Success(value = SourceFile(path = rel, contentHash = sha256Bytes bytes, language = language))
+
+hashEach(root, language, paths) =
+    match paths
+        [] => Success(value = [])
+        [head, ...tail] =>
+            use file <- andThen (hashedFile(root, language, head))
+            use rest <- andThen (hashEach(root, language, tail))
+            Success(value = listConcat [file] rest)
+
+// Every file under `root` whose name ends in one of `suffixes`, in path order, with the SHA-256 of its bytes.
+// Version-control folders and the names in `skip` are never entered.
+discoverFiles(root, suffixes, language, skip) =
+    use paths <- andThen (walk(root, "", suffixes, listConcat (neverCopied ()) skip))
+    hashEach(root, language, listSort paths)
+
+protocolText err =
+    match err
+        VersionMismatch peer expected actual => "${peer} speaks model version ${actual}, not ${expected}"
+        MalformedMessage context detail => "malformed ${context}: ${detail}"
+        PeerRefused role reason => "the ${role} refused: ${reason}"
+
+// A reply may only name files it was sent, by a path that stays in the root [MODEL-SOURCE-FILE] [SAFETY-INPUT].
+foreignRefusal(files, mutants) =
+    foldList mutants None (\(acc, m) => keepFirst(acc, \() => notSent(files, mutantFile m)))
+
+notSent(files, path) =
+    match hasPath(files, path)
+        true => None
+        false => Some(value = "the generator replied about `${path}`, which it was not sent")
+
+generationRefusal(files, g) =
+    all = listConcat g.mutants (mapList g.skipped (\s => s.mutant))
+    keepFirst(mutantsRefusal all, \() => foreignRefusal(files, all))
+
+checkedGeneration(files, reply) =
+    match reply
+        Generated g =>
+            match generationRefusal(files, g)
+                Some why => Error(message = why)
+                _ => Success(value = g)
+        _ => Error(message = "the generator did not reply with mutants")
+
+// Read a generator's reply from `path` and keep it only when every mutant in it is about a file in `files`.
+generationFromFile(path, files) =
+    use text <- andThen (readFile path)
+    match decodeGeneratorReplyChecked text
+        Error err => Error(message = protocolText err)
+        Success reply => checkedGeneration(files, reply)
+
+// What `mutantkit list` reports and the run then works through: the skipped stay in the report [MODEL-SKIP].
+listingOf(files, g) =
+    Listing(total = wrapAdd (listLength g.mutants) (listLength g.skipped), toRun = listLength g.mutants, files = files)
+
+skippedResults g =
+    mapList g.skipped (\s => MutantResult(mutant = s.mutant, status = Ignored(_0 = s.reason), durationMillis = 0, cached = false))
