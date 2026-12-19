@@ -3,143 +3,21 @@
 //! (`[GENERATOR-OSPREY]`, `[GENERATOR-CONTRACT]`, `[GENERATOR-CAPS]`, `[OPERATOR-DEFAULT-SET]`,
 //! `[MODEL-MUTANT-ID]`, `[FILTER-SUPPRESS]`, `[SAFETY-INPUT]`, `[PROTOCOL-FRAMING]`).
 
-use std::collections::{BTreeMap, BTreeSet};
+mod common;
+
+use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
-use mutantkit_model::plugin::{WireProtocol, sha256_hex};
-use mutantkit_model::{
-    GenerateJob, Generation, GeneratorReply, GeneratorRequest, MODEL_VERSION, Mutant, SkipReason,
-    SourceFile, WeaveJob, decode_json_line, decode_tdbin, encode_json_line, encode_tdbin,
+use common::{
+    ScratchDir, WireProtocol, assert_all_default_ops, call_ospreyast, check_spans_and_parse,
+    file_entry, group_by_operator, partition_by_file, pinned_osprey, sha256_hex, unwrap_generation,
 };
-
-fn pinned_osprey() -> PathBuf {
-    if let Ok(path) = std::env::var("MUTANTKIT_OSPREY")
-        && !path.is_empty()
-    {
-        return PathBuf::from(path);
-    }
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(4)
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let out = Command::new("bash").arg(root.join("scripts/osprey-compiler.sh")).output();
-    PathBuf::from(out.ok().map_or_else(String::new, |o| String::from_utf8_lossy(&o.stdout).trim().to_owned()))
-}
-
-struct ScratchDir(PathBuf);
-
-impl ScratchDir {
-    fn create(tag: &str, entries: &[(&str, &[u8])]) -> Self {
-        let base = std::env::temp_dir().join(format!("ospreyast-e2e-{tag}-{}", std::process::id()));
-        if base.exists() {
-            let _ = fs::remove_dir_all(&base);
-        }
-        assert!(fs::create_dir_all(&base).is_ok());
-        for &(rel, data) in entries {
-            let dest = base.join(rel);
-            if let Some(dir) = dest.parent() {
-                assert!(fs::create_dir_all(dir).is_ok());
-            }
-            assert!(fs::write(dest, data).is_ok());
-        }
-        Self(base)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn as_str(&self) -> String {
-        self.0.to_string_lossy().into_owned()
-    }
-}
-
-impl Drop for ScratchDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn call_ospreyast(
-    compiler: &Path,
-    extra: &[&str],
-    wire: WireProtocol,
-    reqs: &[GeneratorRequest],
-) -> Vec<GeneratorReply> {
-    let mode = if wire == WireProtocol::Json { "json" } else { "tdbin" };
-    let Ok(mut proc) = Command::new(env!("CARGO_BIN_EXE_mutantkit-ospreyast"))
-        .args(["--compiler", &compiler.to_string_lossy(), "--protocol", mode])
-        .args(extra)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    else {
-        assert_eq!(0, 1, "failed to start mutantkit-ospreyast");
-        return Vec::new();
-    };
-    if let Some(mut pipe_in) = proc.stdin.take() {
-        for req in reqs {
-            if wire == WireProtocol::Json {
-                let text = encode_json_line("GeneratorRequest", req).unwrap_or_default();
-                assert!(writeln!(pipe_in, "{text}").is_ok());
-            } else {
-                let raw = encode_tdbin("GeneratorRequest", req).unwrap_or_default();
-                let header = u32::try_from(raw.len()).unwrap_or(0).to_be_bytes();
-                assert!(pipe_in.write_all(&header).and_then(|()| pipe_in.write_all(&raw)).is_ok());
-            }
-        }
-    }
-    let mut replies = Vec::new();
-    if let Some(mut pipe_out) = proc.stdout.take() {
-        if wire == WireProtocol::Json {
-            for line in BufReader::new(pipe_out).lines().map_while(Result::ok) {
-                replies.extend(decode_json_line::<GeneratorReply>("GeneratorReply", &line).ok());
-            }
-        } else {
-            let mut len_buf = [0u8; 4];
-            while pipe_out.read_exact(&mut len_buf).is_ok() {
-                let mut body = vec![0u8; u32::from_be_bytes(len_buf) as usize];
-                assert!(pipe_out.read_exact(&mut body).is_ok());
-                replies.extend(decode_tdbin::<GeneratorReply>("GeneratorReply", &body).ok());
-            }
-        }
-    }
-    assert!(proc.wait().is_ok_and(|s| s.success()), "mutantkit-ospreyast failed");
-    replies
-}
-
-fn file_entry(rel: &str, content: &[u8], lang: &str) -> SourceFile {
-    SourceFile { path: rel.to_owned(), content_hash: sha256_hex(content), language: lang.to_owned() }
-}
-
-fn group_by_operator<'a>(mutants: &[&'a Mutant]) -> BTreeMap<&'a str, BTreeSet<(&'a str, &'a str)>> {
-    let mut table: BTreeMap<&'a str, BTreeSet<(&'a str, &'a str)>> = BTreeMap::new();
-    for m in mutants {
-        table.entry(m.operator_id.as_str()).or_default().insert((m.original.as_str(), m.replacement.as_str()));
-    }
-    table
-}
-
-fn check_spans_and_parse(compiler: &Path, flavor: &str, src: &str, mutants: &[&Mutant], ext: &str) {
-    let scratch = ScratchDir::create(&format!("check-{ext}"), &[]);
-    let candidate = scratch.path().join(format!("probe.{ext}"));
-    let mut edits = BTreeSet::new();
-    let mut ids = BTreeSet::new();
-    for m in mutants {
-        let (lo, hi) = (usize::try_from(m.span.start_byte).unwrap_or(usize::MAX), usize::try_from(m.span.end_byte).unwrap_or(usize::MAX));
-        assert_eq!(src.get(lo..hi), Some(m.original.as_str()), "span mismatch {}", m.id);
-        assert!(edits.insert((lo, hi, m.replacement.as_str())));
-        assert_eq!(m.id.len(), 16);
-        assert!(ids.insert(m.id.as_str()), "duplicate id {}", m.id);
-        assert!(fs::write(&candidate, format!("{}{}{}", &src[..lo], m.replacement, &src[hi..])).is_ok());
-        let ok = Command::new(compiler).args([candidate.to_string_lossy().as_ref(), "--ast-json", "--flavor", flavor]).output();
-        assert!(ok.is_ok_and(|o| o.status.success()), "unparseable mutant {} ({} -> {})", m.operator_id, m.original, m.replacement);
-    }
-}
+use mutantkit_model::{
+    GenerateJob, GeneratorReply, GeneratorRequest, MODEL_VERSION, Mutant, SkipReason, SourceFile,
+    WeaveJob,
+};
 
 const DEFAULT_OSP: &str = r#"// Default flavor conformance fixture
 fn arith(a: int, b: int) -> int = a + b - a * b / 2 % 3
@@ -183,25 +61,6 @@ function calc(a: number, b: number): boolean {
     return (a + b) > 0 && (a === b);
 }
 ";
-
-fn unwrap_generation(reply: &GeneratorReply) -> &Generation {
-    static EMPTY: Generation = Generation { mutants: Vec::new(), skipped: Vec::new() };
-    match reply {
-        GeneratorReply::Generated(g) => g,
-        other => {
-            assert_eq!(format!("{other:?}"), "Generated(..)");
-            &EMPTY
-        }
-    }
-}
-
-fn partition_by_file(mutants: &[Mutant]) -> BTreeMap<&str, Vec<&Mutant>> {
-    let mut by_file: BTreeMap<&str, Vec<&Mutant>> = BTreeMap::new();
-    for m in mutants {
-        by_file.entry(m.file.as_str()).or_default().push(m);
-    }
-    by_file
-}
 
 #[test]
 fn flavors_json_tdbin_operators_utf8_and_id_stability() {
@@ -251,11 +110,7 @@ fn flavors_json_tdbin_operators_utf8_and_id_stability() {
     let ml_any_muts = per_file.get("ml_no_ext.src").map_or(&[][..], Vec::as_slice);
     assert_eq!(ml_muts.len(), ml_any_muts.len(), "osprey-ml must work regardless of file extension");
 
-    let osp_ops = group_by_operator(osp_muts);
-    assert_eq!(osp_ops["core/arithmetic.swap"], BTreeSet::from([("+", "-"), ("-", "+"), ("*", "/"), ("/", "*"), ("%", "*")]));
-    assert_eq!(osp_ops["core/relational.boundary"], BTreeSet::from([("<", "<="), ("<=", "<"), (">", ">="), (">=", ">")]));
-    assert_eq!(osp_ops["core/relational.negate"], BTreeSet::from([("==", "!="), ("!=", "=="), ("<", ">="), (">", "<="), ("<=", ">"), (">=", "<")]));
-    assert_eq!(osp_ops["core/logical.swap"], BTreeSet::from([("&&", "||"), ("||", "&&")]));
+    assert_all_default_ops(osp_muts, "default.osp");
     assert!(osp_muts.iter().any(|m| m.span.start_line == 10 && m.original == "==" && m.replacement == "!="));
     assert!(generated.skipped.iter().any(|s| s.mutant.file == "default.osp" && matches!(&s.reason, SkipReason::Suppressed(sup) if sup.reason == "intentional sentinel")));
     assert!(generated.skipped.iter().any(|s| s.mutant.file == "ml.ospml" && matches!(&s.reason, SkipReason::Suppressed(sup) if sup.reason == "intentional")));

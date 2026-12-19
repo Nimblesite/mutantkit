@@ -5,12 +5,30 @@ use std::process::Command;
 
 use serde_json::Value;
 
+/// Unit of `position.column` reported by `osprey --ast-json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnUnit {
+    /// 0-based UTF-8 byte offset within the line (`--flavor default`, and all `comments[]`).
+    Bytes,
+    /// 0-based Unicode scalar (`char`) offset within the line (`--flavor ml` AST nodes).
+    Chars,
+}
+
+/// Return the `Binary.position.column` unit emitted by pinned Osprey 0.47.0 for `flavor`.
+#[must_use]
+pub fn binary_column_unit(flavor: &str) -> ColumnUnit {
+    match flavor {
+        "ml" => ColumnUnit::Chars,
+        _ => ColumnUnit::Bytes,
+    }
+}
+
 /// One `Binary` operator node extracted from `--ast-json`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BinarySite {
     /// 1-based line number from `position.line`.
     pub line: usize,
-    /// 0-based UTF-8 byte column from `position.column`.
+    /// 0-based column from `position.column` (unit determined by `binary_column_unit`).
     pub column: usize,
     /// Operator token reported by the compiler (`+`, `<=`, `&&`, ...).
     pub op: String,
@@ -38,11 +56,27 @@ pub fn line_start_offsets(bytes: &[u8]) -> Vec<usize> {
     starts
 }
 
-/// Resolve a 1-based `line` and 0-based byte `column` to an absolute byte offset.
+/// Resolve a 1-based `line` and 0-based `column` (in `unit`) to an absolute UTF-8 byte offset on
+/// that line. Returns `None` if out of bounds or not on a UTF-8 character boundary.
 #[must_use]
-pub fn position_to_byte(line_starts: &[usize], line: usize, column: usize) -> Option<usize> {
-    let start = *line_starts.get(line.checked_sub(1)?)?;
-    start.checked_add(column)
+pub fn position_to_byte(
+    source: &str,
+    line_starts: &[usize],
+    line: usize,
+    column: usize,
+    unit: ColumnUnit,
+) -> Option<usize> {
+    let idx = line.checked_sub(1)?;
+    let line_start = *line_starts.get(idx)?;
+    let line_end = line_starts.get(idx + 1).copied().unwrap_or(source.len());
+    let line_str = source.get(line_start..line_end)?;
+    let rel = match unit {
+        ColumnUnit::Bytes => {
+            (column <= line_str.len() && line_str.is_char_boundary(column)).then_some(column)?
+        }
+        ColumnUnit::Chars => line_str.char_indices().nth(column).map(|(b, _)| b)?,
+    };
+    line_start.checked_add(rel)
 }
 
 fn read_line_col(obj: &Value) -> Option<(usize, usize)> {
@@ -120,7 +154,7 @@ fn collect_enclosing(
         .collect()
 }
 
-fn collect_comments(comments: &Value, line_starts: &[usize]) -> Vec<(usize, usize)> {
+fn collect_comments(comments: &Value, source: &str, line_starts: &[usize]) -> Vec<(usize, usize)> {
     comments
         .as_array()
         .into_iter()
@@ -128,13 +162,13 @@ fn collect_comments(comments: &Value, line_starts: &[usize]) -> Vec<(usize, usiz
         .filter_map(|item| {
             let (line, col) = read_line_col(item)?;
             let text = item.get("text")?.as_str()?;
-            let start = position_to_byte(line_starts, line, col)?;
+            let start = position_to_byte(source, line_starts, line, col, ColumnUnit::Bytes)?;
             Some((start, start + text.len()))
         })
         .collect()
 }
 
-/// Invoke `<compiler> <abs_path> --ast-json [--flavor <f>]` and extract AST sites and metadata.
+/// Invoke `<compiler> <abs_path> --ast-json --flavor <f>` and extract AST sites and metadata.
 ///
 /// # Errors
 /// Returns a message if spawning the compiler fails, the compiler exits non-zero, or its stdout is
@@ -143,16 +177,15 @@ pub fn parse_file_ast(
     compiler: &Path,
     abs_path: &Path,
     rel_path: &str,
-    flavor: Option<&str>,
+    flavor: &str,
     source: &str,
     line_starts: &[usize],
 ) -> Result<ParsedAst, String> {
-    let mut cmd = Command::new(compiler);
-    cmd.arg(abs_path).arg("--ast-json");
-    if let Some(name) = flavor {
-        cmd.arg("--flavor").arg(name);
-    }
-    let output = cmd
+    let output = Command::new(compiler)
+        .arg(abs_path)
+        .arg("--ast-json")
+        .arg("--flavor")
+        .arg(flavor)
         .output()
         .map_err(|err| format!("failed to run compiler '{}' on '{rel_path}': {err}", compiler.display()))?;
     if !output.status.success() {
@@ -171,7 +204,7 @@ pub fn parse_file_ast(
     binaries.dedup();
     let comment_ranges = root
         .get("comments")
-        .map_or_else(Vec::new, |c| collect_comments(c, line_starts));
+        .map_or_else(Vec::new, |c| collect_comments(c, source, line_starts));
     let enclosing = collect_enclosing(program, source, line_starts, &comment_ranges);
     Ok(ParsedAst { binaries, enclosing, comment_ranges })
 }

@@ -12,7 +12,10 @@ use mutantkit_model::{
     GenerateJob, GeneratorInfo, GeneratorReply, MODEL_VERSION, Mutant, Skipped, SourceFile,
 };
 
-use crate::ast::{BinarySite, line_start_offsets, parse_file_ast, position_to_byte};
+use crate::ast::{
+    BinarySite, ColumnUnit, binary_column_unit, line_start_offsets, parse_file_ast,
+    position_to_byte,
+};
 use crate::operators::{SPECS, describe_operators, is_enabled, replacements_for};
 
 const GENERATOR_NAME: &str = "mutantkit-ospreyast";
@@ -101,7 +104,8 @@ impl OspreyAstEngine {
         )?;
         let is_comment = |byte: usize| parsed.comment_ranges.iter().any(|&(s, e)| s <= byte && byte < e);
         let mut directives = parse_suppressions(&source, "//", is_comment)?;
-        let candidates = collect_candidates(&source, &line_starts, &parsed.binaries, enabled);
+        let unit = binary_column_unit(flavor);
+        let candidates = collect_candidates(&source, &line_starts, unit, &parsed.binaries, enabled);
         emit_candidates(
             &file.path,
             GENERATOR_NAME,
@@ -117,13 +121,13 @@ impl OspreyAstEngine {
     }
 }
 
-fn effective_flavor<'a>(cli_flavor: Option<&'a str>, file: &SourceFile) -> Result<Option<&'a str>, String> {
-    if cli_flavor.is_some() {
-        return Ok(cli_flavor);
+fn effective_flavor<'a>(cli_flavor: Option<&'a str>, file: &SourceFile) -> Result<&'a str, String> {
+    if let Some(flavor) = cli_flavor {
+        return Ok(flavor);
     }
     match file.language.as_str() {
-        "osprey" => Ok(None),
-        "osprey-ml" => Ok(Some("ml")),
+        "osprey" => Ok("default"),
+        "osprey-ml" => Ok("ml"),
         other => Err(format!(
             "unsupported language '{other}' (mutantkit-ospreyast supports osprey and osprey-ml; other flavors await osprey#790)"
         )),
@@ -133,19 +137,23 @@ fn effective_flavor<'a>(cli_flavor: Option<&'a str>, file: &SourceFile) -> Resul
 fn collect_candidates(
     source: &str,
     line_starts: &[usize],
+    unit: ColumnUnit,
     binaries: &[BinarySite],
     enabled: &BTreeSet<&str>,
 ) -> Vec<CandidateEdit> {
     let raw = source.as_bytes();
     let mut out = Vec::new();
     for site in binaries {
-        let Some(start) = position_to_byte(line_starts, site.line, site.column) else {
+        let Some(start) = position_to_byte(source, line_starts, site.line, site.column, unit)
+        else {
             continue;
         };
-        let end = start + site.op.len();
-        if raw.get(start..end) != Some(site.op.as_bytes()) {
+        let Some(end) = start
+            .checked_add(site.op.len())
+            .filter(|&e| raw.get(start..e) == Some(site.op.as_bytes()))
+        else {
             continue;
-        }
+        };
         push_site_candidates(site, start, end, enabled, &mut out);
     }
     out
