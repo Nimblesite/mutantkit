@@ -222,3 +222,15 @@ fn issue_21_tdbin_rejects_truncated_headers_and_oversized_frames() {
     let (ok, err) = run_raw(&0xFFFF_FFFFu32.to_be_bytes());
     assert!(!ok && err.contains("exceeds maximum"), "expected max frame error, got ok={ok} err={err}");
 }
+
+/// Issue #22: an input file with a syntax error must be refused via `GeneratorRefused` naming
+/// the file rather than silently returning 0 mutants (`[SCORE-HONEST]`, `[MODEL-SKIP]`).
+#[test]
+fn issue_22_syntax_error_input_is_refused() {
+    let broken = "def good(a, b):\n    return a + b\n\ndef broken(:\n    pass\n";
+    let reply = gen_python("i22-broken", broken, &[]);
+    assert!(
+        matches!(&reply, GeneratorReply::GeneratorRefused(msg) if msg.contains("m.py") && msg.contains("syntax error")),
+        "expected GeneratorRefused naming m.py, got {reply:?}"
+    );
+}

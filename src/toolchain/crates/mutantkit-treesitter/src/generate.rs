@@ -117,6 +117,9 @@ impl GeneratorEngine {
         let pack = self.pack_for_file(file)?;
         let source = read_verified_source(root, file)?;
         let tree = parse_source(&pack.grammar, &source)?;
+        if tree.root_node().has_error() {
+            return Err(format!("syntax error in '{}'", file.path));
+        }
         let is_comment = |byte: usize| {
             tree.root_node().descendant_for_byte_range(byte, byte + 1).is_some_and(|n| n.is_extra())
         };
