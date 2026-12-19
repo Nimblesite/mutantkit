@@ -1,0 +1,147 @@
+body { margin: 0 }
+button, a { color: inherit; font: inherit; cursor: pointer }
+button { padding: 0; border: 0; background: none }
+svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+.wrap { width: min(1200px, 89%); margin-inline: auto }
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--mk-surface);
+  border-bottom: 1px solid var(--mk-line);
+}
+header .wrap, .brand, nav, .split, .modes, .type > div { display: flex; align-items: center }
+header .wrap, .split { justify-content: space-between }
+header .wrap { height: 76px }
+.brand, nav a { text-decoration: none }
+.brand { gap: 10px }
+.brand img { border-radius: 3px; padding: 2px }
+nav { height: 100%; gap: clamp(20px, 3vw, 44px) }
+nav a {
+  height: 100%;
+  display: grid;
+  align-items: center;
+  padding-top: 3px;
+  border-bottom: 3px solid transparent;
+  color: var(--mk-secondary);
+  font-size: .9375rem;
+  font-weight: 500;
+}
+nav a:is([aria-current], :hover) { color: var(--mk-action); border-color: currentColor }
+#theme { min-width: 94px; border-color: var(--mk-line) }
+section { padding-block: clamp(44px, 4vw, 64px); scroll-margin-top: 76px }
+section + section, footer { border-top: 1px solid var(--mk-line) }
+.split { flex-wrap: wrap; gap: 16px }
+.eyebrow { display: flex; align-items: center; gap: 12px; color: var(--mk-action); margin-bottom: 14px }
+.eyebrow::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 14px;
+  transform: skewX(-28deg);
+  margin-left: 4px;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
+}
+.modes { padding: 3px; border: 1px solid var(--mk-line); border-radius: 6px; background: var(--mk-surface) }
+.modes button { padding: 9px 18px; font-size: .875rem; font-weight: 600; color: var(--mk-secondary); border-radius: 3px }
+.modes [aria-pressed=true] { background: var(--mk-text); color: var(--mk-surface) }
+.showcase { margin-top: 32px; display: grid; grid-template-columns: 1.9fr 1fr }
+.plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: clamp(420px, 36vw, 516px);
+  background: white;
+  color: var(--mk-ink);
+  border: 1px solid var(--mk-line);
+  container-type: inline-size;
+}
+.plate::before, .plate::after {
+  content: "+";
+  font: 24px/1 var(--mk-mono);
+  position: absolute;
+  left: 20px;
+  top: 18px;
+  color: #848b9e;
+  text-shadow: calc(100cqw - 54px) 0;
+}
+.plate::after { top: auto; bottom: 18px }
+.lockup { width: 100%; display: flex; gap: 2.5cqw; align-items: center; justify-content: center; font-size: 7.4cqw }
+#symbol { width: min(49cqw, 365px) }
+.lockup:has(span:not([hidden])) #symbol { width: 16cqw }
+.chooser {
+  padding: clamp(28px, 3vw, 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  background: var(--mk-ink);
+  color: white;
+}
+.chooser .mk-label { color: #b7bdd1 }
+.chooser #index { color: #92a6ff }
+.chooser h2 { font-size: 2.625rem; margin: 0; letter-spacing: -.05em; line-height: 1.1 }
+.chooser p { color: #c3c8d7; margin: 10px 0 0; max-width: 38ch; min-height: 4.5em }
+.chooser .mk-button { width: 100%; min-height: 50px; margin-top: auto; color: white; background: var(--mk-cobalt) }
+.chooser .mk-button:hover { background: #1833db }
+.chooser :focus-visible { outline-color: white }
+.options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px }
+.options button { color: #afb4c6; font-size: .875rem; font-weight: 500 }
+.options img { display: block; width: 100%; padding: 15%; background: white; margin-bottom: 9px; border-radius: 3px }
+.options button:hover, .options [aria-pressed=true] { color: white }
+.options [aria-pressed=true] img { outline: 3px solid #5474ff; outline-offset: 3px }
+.specs { margin-top: 14px; color: var(--mk-secondary); font-size: .75rem }
+h3.mk-heading { margin: 40px 0 16px }
+.mk-panel h3.mk-heading { margin-top: 0 }
+.swatches, .samples { display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr) }
+.swatches button { text-align: left; border: 1px solid var(--mk-line); background: var(--mk-surface) }
+.swatches button:hover { border-color: var(--mk-action) }
+.chip { display: block; height: 110px; border-bottom: 1px solid var(--mk-line) }
+.swatches .split { padding: 12px 16px; gap: 4px }
+.swatches code { color: var(--mk-secondary) }
+#tokens { grid-template-columns: repeat(4, 1fr) }
+#tokens .chip { height: 64px }
+.type > div { padding-block: 16px; gap: 10px }
+.type > div + div { border-top: 1px solid var(--mk-line) }
+.type > div > :first-child { width: 28%; color: var(--mk-secondary) }
+#spacing { display: flex; flex-wrap: wrap; gap: 24px; align-items: end }
+#spacing span { display: grid; gap: 8px }
+#spacing span::before { content: ""; background: var(--mk-cobalt); height: var(--size); width: 32px }
+.samples { grid-template-columns: repeat(2, 1fr); margin-top: 32px }
+#target { width: 100px; margin-left: 8px }
+#hint { margin-top: 8px; color: var(--mk-secondary) }
+#target:invalid + #hint { color: var(--mk-negative) }
+.report { margin-top: 32px }
+.report h3.mk-heading { margin-bottom: 0 }
+.mk-meter { margin-top: 16px }
+.report p { margin-bottom: 36px }
+.overflow { overflow: auto; margin-block: 14px; white-space: nowrap }
+#notice:not(:empty) { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--mk-text); color: var(--mk-surface); padding: 12px 18px }
+footer { padding-block: 32px; font-size: .875rem }
+footer a:last-child { margin-left: auto }
+@media (max-width: 950px) {
+  .showcase { grid-template-columns: 1.3fr 1fr }
+  #symbol { width: 66cqw }
+  #tokens { grid-template-columns: repeat(2, 1fr) }
+  .samples { grid-template-columns: 1fr }
+}
+@media (max-width: 760px) {
+  header .wrap { flex-wrap: wrap; height: 110px; padding-top: 12px; gap: 6px }
+  nav { order: 3; height: 46px; width: 100%; justify-content: space-between; gap: 0 }
+  nav a { font-size: clamp(.73rem, 3.35vw, .875rem) }
+  section { scroll-margin-top: 110px; padding-block: 32px }
+  .showcase { grid-template-columns: 1fr; margin-top: 20px }
+  .plate { min-height: auto; height: min(72vw, 390px) }
+  #symbol { width: min(54cqw, 290px) }
+  .chooser { gap: 22px; padding: 24px }
+  .chooser p { min-height: 0 }
+  .options { max-width: 340px }
+  .chooser h2 { font-size: 2rem }
+  .specs { gap: 4px; font-size: .7rem }
+  .type > div { flex-direction: column; align-items: start }
+  .type > div > :first-child { width: auto }
+  .swatches { gap: 8px }
+  .swatches .split { padding: 8px; font-size: .875rem }
+  .mk-panel { padding: 16px }
+  .chip { height: 80px }
+  .modes button { padding: 8px 12px }
+}

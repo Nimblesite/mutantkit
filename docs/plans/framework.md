@@ -1,22 +1,22 @@
 # Framework plan
 
-How [the framework spec](../specs/framework.md) gets built. Phases run in order; items inside a phase are independent unless one says otherwise. Nothing here is started.
+How [the framework spec](../specs/framework.md) gets built. Phases run in order; items inside a phase are independent unless one says otherwise.
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
 - [ ] **Blocker:** `killProcess` ships in a released Osprey ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)). No engine code before this: a deadline that cannot kill is not a deadline ([RUNNER-TIMEOUT])
 - [ ] Probe, with a throwaway program on the released compiler, and file an Osprey issue with a repro for each one that fails:
   - [ ] 16 fibers each driving a `runArgv` child, output captured, for ten minutes, with no leaked process or handle ([EXEC-WORKERS])
-  - [ ] Copy a 10,000-file tree with `listDir` and the byte file functions, and time it against `cp -R` ([EXEC-WORKSPACE])
-  - [ ] SHA-256 of a file from the standard library ([MODEL-SOURCE-FILE])
-  - [ ] A child process dies when its Osprey parent is killed with `SIGKILL` ([SAFETY-CLEANUP])
-- [ ] Ask typeDiagram for an Osprey tdbin codec, or confirm one exists; until then program plugins use `--protocol json` ([PROTOCOL-FRAMING])
-- [ ] Ask Osprey for per-test coverage from `osprey test` ([RUNNER-CAP-PERTEST]); `osprey-test` works without it, slower
-- [ ] Pick the registry scope and package names, and pin the compiler in `scripts/osprey-version` with its SHA-256
+  - [x] Copy a 10,000-file tree with `listDir` and the byte file functions, and time it against `cp -R` ([EXEC-WORKSPACE]): passes on 0.46.2, byte-identical, 1.83 s against 1.96 s
+  - [x] SHA-256 of a file from the standard library ([MODEL-SOURCE-FILE]): missing, [osprey#771](https://github.com/Nimblesite/osprey/issues/771)
+  - [x] A child process dies when its Osprey parent is killed with `SIGKILL` ([SAFETY-CLEANUP]): it does not, [osprey#770](https://github.com/Nimblesite/osprey/issues/770)
+- [x] Ask typeDiagram for an Osprey tdbin codec, or confirm one exists; until then program plugins use `--protocol json` ([PROTOCOL-FRAMING]): no Osprey target at all, [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
+- [x] Ask Osprey for per-test coverage from `osprey test` ([RUNNER-CAP-PERTEST]); `osprey-test` works without it, slower: [osprey#772](https://github.com/Nimblesite/osprey/issues/772)
+- [x] Pick the registry scope and package names, and pin the compiler in `scripts/osprey-version` with its SHA-256 ([DEPEND-OSPREY-PIN]): `@mutantkit`, 0.46.3
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
-- [ ] `make _models` generates Osprey types (`src/osprey/packages/mutantkit-model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale
+- [ ] `make _models` generates Osprey types (`src/osprey/packages/model`) and Rust types (`src/toolchain/crates/mutantkit-model`) from [mutation.td](../models/mutation.td); CI fails when generated code is stale. The Osprey half needs [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)
 - [ ] Mutant ids ([MODEL-MUTANT-ID]) in Osprey and Rust, with one shared table of inputs and expected ids that both must reproduce
 - [ ] JSON and tdbin round-trip tests for every message, each language reading what the other wrote ([PROTOCOL-MESSAGES])
 

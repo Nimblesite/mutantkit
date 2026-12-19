@@ -456,9 +456,16 @@ What the engine needs from the released compiler and runtime. Each gap is an iss
 | Need | State |
 | --- | --- |
 | Kill a process tree at a deadline | Missing: [osprey#765](https://github.com/Nimblesite/osprey/issues/765). Blocks the first release |
+| Children die with a killed parent | Missing: a `runArgv` or `spawnProcess` child outlives a `SIGKILL`ed parent on 0.46.2 ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)). Blocks [SAFETY-CLEANUP] |
 | Start a process from an argument list, in a folder, capturing output | Present (`runArgv`) |
 | Many child processes at once, from fibers | Present; to be measured at 16 workers |
-| Copy a directory tree | No builtin: written here over `listDir` and the byte file functions, or requested upstream if too slow |
-| SHA-256 | To be confirmed in the released standard library |
-| Per-test coverage from `osprey test` | Missing: per suite only. `osprey-test` runs one filtered pass per case until it exists |
-| Osprey types and tdbin codecs generated from typeDiagram | typeDiagram emits Osprey types; an Osprey tdbin codec is to be confirmed |
+| Copy a directory tree | No builtin; written here over `listDir` and the byte file functions. Measured on 0.46.2: 10,000 files in 1.83 s against 1.96 s for `cp -R` |
+| SHA-256 | Missing from the standard library: [osprey#771](https://github.com/Nimblesite/osprey/issues/771) |
+| Per-test coverage from `osprey test` | Missing: per suite only ([osprey#772](https://github.com/Nimblesite/osprey/issues/772)). `osprey-test` runs one filtered pass per case until it exists |
+| Osprey types and tdbin codecs generated from typeDiagram | Missing: typeDiagram 0.14.0 has no Osprey target ([typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96)). Program plugins use `--protocol json` until it lands |
+
+### Pin and packages [DEPEND-OSPREY-PIN]
+
+The compiler is pinned in one place, [scripts/osprey-version](../../scripts/osprey-version): one released version and the SHA-256 of each platform's archive on its GitHub release. Everything that installs Osprey reads it and refuses an archive whose digest differs; a bump changes that file and nothing else.
+
+MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]) and `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command). A plugin written by someone else is its own package in its own organization.

@@ -1,0 +1,6 @@
+# [DEPEND-OSPREY-PIN] The one Osprey pin: a released version and the SHA-256 of each platform archive on its GitHub
+# release. Everything that installs Osprey reads this file and refuses a download whose digest differs.
+OSPREY_VERSION=0.46.3
+OSPREY_SHA256_DARWIN_ARM64=ba52c1cde5256d6bd7346ab6692cd16906046d098731c29a99e565bc3d09281a
+OSPREY_SHA256_LINUX_X64=15a5b6570c9077dd9debbaec9c71dfec82d25ed600968b60a9412c5553f3fc05
+OSPREY_SHA256_WIN32_X64=074b8d597d190b026d1598b2cbac031f24fc766563c0396a9956c57174fc8466
