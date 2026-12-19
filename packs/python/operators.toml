@@ -1,0 +1,115 @@
+# Pure-data tree-sitter operator pack for Python [GENERATOR-TREESITTER] [OPERATOR-DEFAULT-SET].
+
+[pack]
+language = "python"
+grammar = "python"
+suffixes = [".py"]
+comment_prefix = "#"
+enclosing_query = "queries/enclosing.scm"
+
+[[arid]]
+name = "logging-call"
+query = "queries/arid_logging.scm"
+
+[[equivalent]]
+name = "unreachable-block"
+query = "queries/equiv_unreachable.scm"
+
+[[operator]]
+id = "core/arithmetic.swap"
+category = "Arithmetic"
+report_name = "ArithmeticOperator"
+summary = "Swap arithmetic operator"
+in_default_set = true
+query = "queries/arithmetic_swap.scm"
+capture = "op"
+[operator.replacements]
+"+" = ["-"]
+"-" = ["+"]
+"*" = ["/"]
+"/" = ["*"]
+"%" = ["*"]
+
+[[operator]]
+id = "core/relational.boundary"
+category = "Relational"
+report_name = "EqualityOperator"
+summary = "Shift relational boundary"
+in_default_set = true
+query = "queries/relational_boundary.scm"
+capture = "op"
+[operator.replacements]
+"<" = ["<="]
+"<=" = ["<"]
+">" = [">="]
+">=" = [">"]
+
+[[operator]]
+id = "core/relational.negate"
+category = "Relational"
+report_name = "EqualityOperator"
+summary = "Negate relational comparison"
+in_default_set = true
+query = "queries/relational_negate.scm"
+capture = "op"
+[operator.replacements]
+"==" = ["!="]
+"!=" = ["=="]
+"<" = [">="]
+">" = ["<="]
+"<=" = [">"]
+">=" = ["<"]
+
+[[operator]]
+id = "core/logical.swap"
+category = "Logical"
+report_name = "LogicalOperator"
+summary = "Swap logical connective"
+in_default_set = true
+query = "queries/logical_swap.scm"
+capture = "op"
+[operator.replacements]
+"and" = ["or"]
+"or" = ["and"]
+
+[[operator]]
+id = "core/literal.boolean"
+category = "Literal"
+report_name = "BooleanLiteral"
+summary = "Flip boolean literal"
+in_default_set = true
+query = "queries/literal_boolean.scm"
+capture = "lit"
+[operator.replacements]
+"True" = ["False"]
+"False" = ["True"]
+
+[[operator]]
+id = "core/unary.remove"
+category = "Unary"
+report_name = "UnaryOperator"
+summary = "Remove unary negation"
+in_default_set = true
+query = "queries/unary_remove.scm"
+capture = "whole"
+template = "{inner}"
+
+[[operator]]
+id = "core/conditional.force"
+category = "Conditional"
+report_name = "ConditionalExpression"
+summary = "Force branch condition to True or False"
+in_default_set = true
+query = "queries/conditional_force.scm"
+capture = "cond"
+replace_with = ["True", "False"]
+
+[[operator]]
+id = "core/call.remove"
+category = "CallDeletion"
+report_name = "CallRemoval"
+summary = "Replace unused call statement with pass"
+in_default_set = true
+query = "queries/call_remove.scm"
+capture = "stmt"
+replace_with = ["pass"]

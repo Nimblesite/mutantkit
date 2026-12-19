@@ -29,8 +29,8 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 ## Phase 3: the tree-sitter generator and the Dart pack [GENERATOR-TREESITTER]
 
-- [ ] The generator as a Rust program plugin: load a pack, run its queries, emit mutants, declare its capabilities ([GENERATOR-CONTRACT], [GENERATOR-CAPS], [PROTOCOL-FRAMING], [ARCH-PLUGIN-FORMS])
-- [ ] Pack format: `operators.toml`, queries, arid rules, suppression comments, equivalence rules ([FILTER-ARID], [FILTER-SUPPRESS], [FILTER-EQUIV-RULES])
+- [x] The generator as a Rust program plugin: load a pack, run its queries, emit mutants, declare its capabilities ([GENERATOR-CONTRACT], [GENERATOR-CAPS], [PROTOCOL-FRAMING], [ARCH-PLUGIN-FORMS]): `d4a7bba`
+- [x] Pack format: `operators.toml`, queries, arid rules, suppression comments, equivalence rules ([FILTER-ARID], [FILTER-SUPPRESS], [FILTER-EQUIV-RULES]), proven with `packs/python` as pure data: `d4a7bba`
 - [ ] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET])
 - [ ] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT])
 - [ ] Generator conformance over a Dart corpus ([CONFORM-SUITE])
