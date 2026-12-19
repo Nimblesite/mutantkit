@@ -11,6 +11,18 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+pub(crate) fn next_sleep(deadline: Option<Instant>) -> Option<Duration> {
+    match deadline {
+        None => Some(POLL_INTERVAL),
+        Some(limit) => limit
+            .checked_duration_since(Instant::now())
+            .map(|rem| POLL_INTERVAL.min(rem)),
+    }
+}
 
 /// Parsed CLI invocation for `mutantkit-exec`.
 struct Config {
@@ -88,6 +100,13 @@ fn write_status(path: &Path, json: &str) -> std::io::Result<()> {
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing symlink status path",
+        ));
     }
     let mut file = opts.open(path)?;
     writeln!(file, "{json}")

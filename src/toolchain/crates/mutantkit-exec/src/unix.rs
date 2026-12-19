@@ -6,9 +6,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::{died_json, exited_json, timed_out_json};
-
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+use crate::{died_json, exited_json, next_sleep, timed_out_json};
 
 static SIGNALED: AtomicI32 = AtomicI32::new(0);
 
@@ -48,15 +46,6 @@ fn status_json(status: ExitStatus) -> String {
 fn kill_and_reap(child: &mut Child) {
     kill_group(child.id());
     let _ = child.wait();
-}
-
-fn next_sleep(deadline: Option<Instant>) -> Option<Duration> {
-    match deadline {
-        None => Some(POLL_INTERVAL),
-        Some(limit) => limit
-            .checked_duration_since(Instant::now())
-            .map(|rem| POLL_INTERVAL.min(rem)),
-    }
 }
 
 fn wait_child(child: &mut Child, deadline_ms: u64, initial_ppid: u32) -> String {
