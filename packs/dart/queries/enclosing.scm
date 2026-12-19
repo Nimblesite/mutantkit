@@ -1,6 +1,7 @@
 ; The smallest match around a mutant is its declaration [MODEL-MUTANT-ID].
 (function_declaration) @enclosing
 (method_declaration) @enclosing
+(member_declaration) @enclosing
 (getter_declaration) @enclosing
 (setter_declaration) @enclosing
 (class_declaration) @enclosing

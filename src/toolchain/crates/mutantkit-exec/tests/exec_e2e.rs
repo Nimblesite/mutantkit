@@ -317,10 +317,12 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     }
     assert_eq!(fs::read_to_string(path("victim.txt")).unwrap_or_default(), "keep");
     assert_eq!(fs::read_to_string(&out).unwrap_or_default(), "ONE\nTWO é\ndone\n");
-    // A missing request file, and options without a value, are usage errors.
+    // A missing request file, symlink request file, and options without a value, are refused.
     let bad_st = path("s-bad.json");
+    let link_in = path("link.txt");
     let bad: &[&[&str]] = &[
         &["--status", &bad_st, "--stdin", &path("absent.txt"), "--", "cat"],
+        &["--status", &bad_st, "--stdin", &link_in, "--", "cat"],
         &["--status", &bad_st, "--stdin"],
         &["--status", &bad_st, "--stdout"],
     ];

@@ -254,6 +254,20 @@ fn dart_ids_survive_line_shifts_multipack_routing_and_syntax_refusal() {
     assert!(fs::write(dir.join("broken.dart"), broken).is_ok());
     let bad = generate_one(&pack_dart[0], &dir, "broken.dart", broken.as_bytes(), "dart", &[]);
     assert!(matches!(bad, GeneratorReply::GeneratorRefused(msg) if msg.contains("broken.dart")));
+
+    // Editing a sibling method in a class must keep constructor mutant IDs identical ([MODEL-MUTANT-ID]).
+    let ctor_a = "class Box { final int n; Box(int x) : n = x + 1; int f() => 1; }\n";
+    let ctor_b = "class Box { final int n; Box(int x) : n = x + 1; int f() => 2; int g() => 3; }\n";
+    assert!(fs::write(dir.join("ctor.dart"), ctor_a).is_ok());
+    let ra = generate_one(&pack_dart[0], &dir, "ctor.dart", ctor_a.as_bytes(), "dart", &["core/arithmetic.swap"]);
+    assert!(fs::write(dir.join("ctor.dart"), ctor_b).is_ok());
+    let rb = generate_one(&pack_dart[0], &dir, "ctor.dart", ctor_b.as_bytes(), "dart", &["core/arithmetic.swap"]);
+    let ids = |rep| match rep {
+        GeneratorReply::Generated(g) => g.mutants.into_iter().map(|m| m.id).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(ids(ra), ids(rb), "sibling method edit must not change constructor mutant IDs");
+
     let _ = fs::remove_dir_all(&dir);
 }
 

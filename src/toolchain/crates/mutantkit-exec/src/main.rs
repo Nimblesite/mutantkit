@@ -78,6 +78,22 @@ fn open_output(flag: &str, path: Option<&Path>) -> Result<Stdio, String> {
         .map_err(|err| format!("cannot create {flag} {}: {err}", path.display()))
 }
 
+fn open_stdin(path: &Path) -> Result<fs::File, String> {
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(format!("cannot read --stdin {}: refusing symlink", path.display()));
+    }
+    opts.open(path)
+        .map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))
+}
+
 /// The command with its input read from `--stdin` (else null), and its stdout/stderr written to new `--stdout` /
 /// `--stderr` files (else null). Never letting a child inherit the caller's stdout/stderr pipes prevents a leaked
 /// descendant from hanging the engine past the deadline (`[SAFETY-CLEANUP]`, `[SAFETY-INPUT]`).
@@ -88,8 +104,7 @@ fn command(cfg: &Config, program: &str, args: &[String]) -> Result<Command, Stri
         .stderr(open_output("--stderr", cfg.stderr_path.as_deref())?);
     match &cfg.stdin_path {
         Some(path) => {
-            let file = fs::File::open(path).map_err(|err| format!("cannot read --stdin {}: {err}", path.display()))?;
-            cmd.stdin(file);
+            cmd.stdin(open_stdin(path)?);
         }
         None => {
             cmd.stdin(Stdio::null());
