@@ -1,0 +1,57 @@
+// The `command` runner's judgement, before anything is started [RUNNER-COMMAND] [RUNNER-CAPS] [RUNNER-TIMEOUT]
+// [RUNNER-OUTCOME]. Starting the commands and killing them at the deadline waits for osprey#765 and #770; what
+// they are judged by is here.
+
+// How a command ended: with an exit code, or never properly (it could not start, or could not be waited for).
+type CommandEnd =
+    Exited
+        code : int
+    Died
+        why : string
+
+// A mutant's deadline is the baseline time of its tests times a factor, plus slack, both configurable.
+type DeadlineRule =
+    factorPercent : int
+    slackMillis : int
+
+defaultDeadlineRule () = DeadlineRule(factorPercent = 150, slackMillis = 5000)
+
+// baseline × factor + slack, rounded up to a whole millisecond; a negative baseline counts as zero.
+deadlineFor(rule, baselineMillis) =
+    base = match baselineMillis < 0
+        true => 0
+        false => baselineMillis
+    match try (intDiv (wrapAdd (wrapMul base rule.factorPercent) 99) 100)
+        Success scaled => wrapAdd scaled rule.slackMillis
+        Error _ => rule.slackMillis
+
+// It has no capabilities, so it is slow and exact. It tells a build failure from a test failure only when the
+// configuration gives a separate build command.
+commandRunnerInfo(version, hasBuild) =
+    RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = hasBuild)
+
+testOutcome test =
+    match test
+        Exited code =>
+            match code == 0
+                true => Passed(_0 = TestIds(ids = []))
+                false => Failed(_0 = TestIds(ids = []))
+        Died why => Crashed(_0 = why)
+
+// Exit code 0 means passed. A failed build is never a failed test, and a command that never ran is a crash.
+commandOutcome(build, test) =
+    match build
+        Some b =>
+            match b
+                Exited code =>
+                    match code == 0
+                        true => testOutcome test
+                        false => BuildFailed(_0 = "the build command exited ${code}")
+                Died why => Crashed(_0 = why)
+        _ => testOutcome test
+
+// Past its deadline the run is a Timeout, which counts as detected [RUNNER-TIMEOUT] [SCORE-DEFINITION].
+judgeRun(timedOut, deadlineMillis, outcome) =
+    match timedOut
+        true => Timeout(_0 = Deadline(millis = deadlineMillis))
+        false => outcomeStatus outcome

@@ -1,0 +1,30 @@
+// The command runner's judgement: deadlines, capabilities and outcomes [RUNNER-COMMAND] [RUNNER-TIMEOUT]
+// [RUNNER-OUTCOME] [SCORE-HONEST].
+
+judged(build, test) = statusKey (judgeRun(false, 0, commandOutcome(build, test)))
+
+testCommandRunner () =
+    rule = defaultDeadlineRule ()
+    forEachList [[0, 5000], [1, 5002], [2, 5003], [1000, 6500], [333, 5500], [-7, 5000]] (\c => expect (deadlineFor(rule, listGet c 0 ?: 0)) (listGet c 1 ?: -1))
+    expect (deadlineFor(DeadlineRule(factorPercent = 100, slackMillis = 0), 1234)) 1234
+    expect (deadlineFor(DeadlineRule(factorPercent = 300, slackMillis = 1), 10)) 31
+    info = commandRunnerInfo("9.9.9", true)
+    expect "${info.name} ${info.version} ${info.modelVersion} ${info.distinguishesBuild}" "command 9.9.9 2 true"
+    expect "${info.perTestCoverage} ${info.testSelection} ${info.testAttribution} ${info.artifactHash}" "false false false false"
+    expect (commandRunnerInfo("1", false)).distinguishesBuild false
+    ok = Exited(code = 0)
+    bad = Exited(code = 1)
+    gone = Died(why = "no such command")
+    expect (judged(None, ok)) "survived"
+    expect (judged(None, bad)) "killed"
+    expect (judged(None, Exited(code = 137))) "killed"
+    expect (judged(None, gone)) "runtimeError"
+    expect (judged(Some(value = ok), ok)) "survived"
+    expect (judged(Some(value = ok), bad)) "killed"
+    expect (judged(Some(value = bad), ok)) "compileError"
+    expect (judged(Some(value = bad), bad)) "compileError"
+    expect (judged(Some(value = gone), bad)) "runtimeError"
+    expect (judged(Some(value = ok), gone)) "runtimeError"
+    expect (commandOutcome(Some(value = Exited(code = 2)), ok)) (BuildFailed(_0 = "the build command exited 2"))
+    expect (statusKey (judgeRun(true, 6500, commandOutcome(None, ok)))) "timeout"
+    expect (judgeRun(true, 6500, commandOutcome(Some(value = bad), bad))) (Timeout(_0 = Deadline(millis = 6500)))
