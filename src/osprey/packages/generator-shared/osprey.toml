@@ -1,0 +1,16 @@
+[project]
+name = "generator_shared"
+source_roots = ["src", "../model/src"]
+default_namespace = "mutantkit_generator_shared"
+
+[package]
+name = "@mutantkit/generator-shared"
+license = "MIT"
+summary = "Shared generator contract, framing, mutant identity, core operator tables, suppressions, and safety checks"
+keywords = ["testing", "mutation-testing", "generator"]
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

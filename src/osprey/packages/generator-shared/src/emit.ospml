@@ -1,0 +1,121 @@
+// Shared span check, enclosing selection, skip classification, and deterministic mutant emission [GENERATOR-SHARED] [MODEL-MUTANT-ID].
+
+type CandidateEdit =
+    editStart : int
+    editEnd : int
+    editOrig : string
+    editRepl : string
+    editOpId : string
+    editCategory : OperatorClass
+    editDesc : string
+
+type RangeRule =
+    ruleLo : int
+    ruleHi : int
+    ruleName : string
+
+type SkipChoice =
+    nextDirectives : List<Directive>
+    skipReason : Option<SkipReason>
+
+type EmitState =
+    occCounts : Map<string, int>
+    directives : List<Directive>
+    mutants : List<Mutant>
+    skipped : List<Skipped>
+
+verifySpanBytes(source, start, endPos, expectedOrig) =
+    start >= 0 && start <= endPos && endPos <= byteLength source && isCharBoundary(source, start) && isCharBoundary(source, endPos) && (substring(source, start, endPos) ?: "") == expectedOrig
+
+compareCandidate(a, b) =
+    firstNonZero [\() => compareInt(a.editStart, b.editStart), \() => compareInt(a.editEnd, b.editEnd), \() => compareStr(a.editOpId, b.editOpId), \() => compareStr(a.editRepl, b.editRepl)]
+
+smallerRange(current, cand) =
+    match current
+        None => Some(value = cand)
+        Some best =>
+            match wrapSub cand.hi cand.lo < wrapSub best.hi best.lo
+                true => Some(value = cand)
+                false => current
+
+findSmallestCoveringRangeAcc(ranges, start, endPos, best) =
+    match ranges
+        [] => best
+        [head, ...tail] =>
+            nextBest = match head.lo <= start && endPos <= head.hi
+                true => smallerRange(best, head)
+                false => best
+            findSmallestCoveringRangeAcc(tail, start, endPos, nextBest)
+
+enclosingText(source, ranges, start, endPos) =
+    match findSmallestCoveringRangeAcc(ranges, start, endPos, None)
+        Some best => substring(source, best.lo, best.hi) ?: source
+        None => source
+
+findRangeRule(rules, start, endPos) =
+    match rules
+        [] => None
+        [head, ...tail] =>
+            match head.ruleLo <= start && endPos <= head.ruleHi
+                true => Some(value = head.ruleName)
+                false => findRangeRule(tail, start, endPos)
+
+classifyRangeSkip(aridRules, equivRules, start, endPos) =
+    match findRangeRule(aridRules, start, endPos)
+        Some rule => Some(value = Arid(_0 = rule))
+        None =>
+            match findRangeRule(equivRules, start, endPos)
+                Some _ => Some(value = Equivalent(_0 = Twin(mutantId = None)))
+                None => None
+
+occurrenceKey(cand, decl) =
+    declHash = sha256Bytes (collapseWhitespaceBytes decl)
+    "${byteLength cand.editOpId}:${cand.editOpId}\n${byteLength cand.editOrig}:${cand.editOrig}\n${byteLength cand.editRepl}:${cand.editRepl}\n${declHash}"
+
+buildMutant(genName, filePath, source, lineStarts, cand, decl, occurrence) =
+    sLc = byteToLineCol(source, lineStarts, cand.editStart)
+    eLc = byteToLineCol(source, lineStarts, cand.editEnd)
+    id = mutantId (MutantIdInput(file = filePath, operatorId = cand.editOpId, original = cand.editOrig, replacement = cand.editRepl, enclosingDeclaration = decl, occurrence = occurrence))
+    span = Span(startByte = cand.editStart, endByte = cand.editEnd, startLine = sLc.line, startColumn = sLc.col, endLine = eLc.line, endColumn = eLc.col)
+    Mutant(id = id, file = filePath, span = span, original = cand.editOrig, replacement = cand.editRepl, operatorId = cand.editOpId, generator = genName, description = cand.editDesc, confidence = None)
+
+dedupEditsAcc(items, seen, acc) =
+    match items
+        [] => acc
+        [cand, ...tail] =>
+            key = "${cand.editStart}:${cand.editEnd}:${cand.editRepl}"
+            match mapContains(seen, key)
+                true => dedupEditsAcc(tail, seen, acc)
+                false => dedupEditsAcc(tail, mapSet(seen, key, true), listAppend acc cand)
+
+dedupCandidatesByEdit items = dedupEditsAcc(items, Map (), [])
+
+chooseSkip(directives, aridRules, equivRules, m, cand) =
+    hit = matchSuppression(directives, m.span.startLine, m.span.endLine, m.operatorId, cand.editCategory)
+    match hit.suppression
+        Some sup => SkipChoice(nextDirectives = hit.directives, skipReason = Some(value = Suppressed(_0 = sup)))
+        None => SkipChoice(nextDirectives = hit.directives, skipReason = classifyRangeSkip(aridRules, equivRules, cand.editStart, cand.editEnd))
+
+emitOneCandidate(genName, filePath, source, lineStarts, enclosing, aridRules, equivRules, st, cand) =
+    decl = enclosingText(source, enclosing, cand.editStart, cand.editEnd)
+    key = occurrenceKey(cand, decl)
+    occ = mapGet(st.occCounts, key) ?: 0
+    nextCounts = mapSet(st.occCounts, key, wrapAdd occ 1)
+    m = buildMutant(genName, filePath, source, lineStarts, cand, decl, occ)
+    choice = chooseSkip(st.directives, aridRules, equivRules, m, cand)
+    match choice.skipReason
+        Some reason => EmitState(occCounts = nextCounts, directives = choice.nextDirectives, mutants = st.mutants, skipped = listAppend st.skipped (Skipped(mutant = m, reason = reason)))
+        None => EmitState(occCounts = nextCounts, directives = choice.nextDirectives, mutants = listAppend st.mutants m, skipped = st.skipped)
+
+emitCandidates(genName, filePath, source, lineStarts, enclosing, directives, aridRules, equivRules, candidates, mutants, skipped) =
+    sorted = listSortBy(dedupCandidatesByEdit candidates, compareCandidate)
+    init = EmitState(occCounts = Map (), directives = directives, mutants = mutants, skipped = skipped)
+    foldList sorted init (\(st, cand) => emitOneCandidate(genName, filePath, source, lineStarts, enclosing, aridRules, equivRules, st, cand))
+
+compareMutant(a, b) =
+    firstNonZero [\() => compareStr(a.file, b.file), \() => compareInt(a.span.startByte, b.span.startByte), \() => compareInt(a.span.endByte, b.span.endByte), \() => compareStr(a.operatorId, b.operatorId), \() => compareStr(a.replacement, b.replacement)]
+
+compareSkipped(a, b) = compareMutant(a.mutant, b.mutant)
+
+sortGeneration(mutants, skipped) =
+    Generation(mutants = listSortBy(mutants, compareMutant), skipped = listSortBy(skipped, compareSkipped))

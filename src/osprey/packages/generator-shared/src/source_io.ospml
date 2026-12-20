@@ -1,8 +1,14 @@
-// Untrusted path refusal, symlink checks, and SHA-256/UTF-8 source reading [SAFETY-INPUT] [MODEL-SOURCE-FILE].
+// Untrusted path refusal, symlink checks, and SHA-256/UTF-8 source reading [GENERATOR-SHARED] [SAFETY-INPUT] [MODEL-SOURCE-FILE].
 
 type VerifiedSource =
     absPath : string
     source : string
+
+type JobFile =
+    sourceFile : SourceFile
+    absPath : string
+    source : string
+    lineStarts : List<int>
 
 type CmdCapture =
     exitCode : int
@@ -66,3 +72,21 @@ readVerifiedSource(absPath, file) =
                 true =>
                     use text <- andThen (readErr(file.path, readFile absPath))
                     Success(value = VerifiedSource(absPath = absPath, source = text))
+
+prepareJobFilesAcc(canonRoot, files, seenPaths, seenTargets, acc) =
+    match files
+        [] => Success(value = acc)
+        [file, ...tail] =>
+            match mapContains(seenPaths, file.path)
+                true => Error(message = "duplicate file '${file.path}' in GenerateJob")
+                false =>
+                    use absPath <- andThen (safeJoin(canonRoot, file.path))
+                    match mapContains(seenTargets, absPath)
+                        true => Error(message = "duplicate file target '${file.path}' in GenerateJob")
+                        false =>
+                            use verified <- andThen (readVerifiedSource(absPath, file))
+                            entry = JobFile(sourceFile = file, absPath = verified.absPath, source = verified.source, lineStarts = lineStartOffsets verified.source)
+                            prepareJobFilesAcc(canonRoot, tail, mapSet(seenPaths, file.path, true), mapSet(seenTargets, absPath, true), listAppend acc entry)
+
+prepareJobFiles(canonRoot, files) =
+    prepareJobFilesAcc(canonRoot, files, Map (), Map (), [])

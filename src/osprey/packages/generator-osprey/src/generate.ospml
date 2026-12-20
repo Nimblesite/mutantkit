@@ -4,24 +4,7 @@ type GeneratorConfig =
     compiler : string
     flavor : Option<string>
 
-type CandidateEdit =
-    editStart : int
-    editEnd : int
-    editOrig : string
-    editRepl : string
-    editOpId : string
-    editCategory : OperatorClass
-    editDesc : string
-
-type EmitState =
-    occCounts : Map<string, int>
-    directives : List<Directive>
-    mutants : List<Mutant>
-    skipped : List<Skipped>
-
-type JobState =
-    seenPaths : Map<string, bool>
-    seenTargets : Map<string, bool>
+type OspreyAcc =
     mutants : List<Mutant>
     skipped : List<Skipped>
 
@@ -58,91 +41,28 @@ collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, a
                 None => Error(message = "invalid operator position ${site.line}:${site.column} in --ast-json for '${relPath}'")
                 Some start =>
                     endPos = wrapAdd start (byteLength site.op)
-                    match endPos <= byteLength source && (substring(source, start, endPos) ?: "") == site.op
+                    match verifySpanBytes(source, start, endPos, site.op)
                         false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
                         true =>
                             added = candidatesForSite(site, start, endPos, enabled)
                             collectCandidatesAcc(relPath, source, lineStarts, useChars, tail, enabled, listConcat acc added)
 
-compareCandidate(a, b) =
-    firstNonZero [\() => compareInt(a.editStart, b.editStart), \() => compareInt(a.editEnd, b.editEnd), \() => compareStr(a.editOpId, b.editOpId), \() => compareStr(a.editRepl, b.editRepl)]
-
-findCoveringRange(ranges, start, endPos) =
-    match ranges
-        [] => None
-        [head, ...tail] =>
-            match head.lo <= start && endPos <= head.hi
-                true => Some(value = head)
-                false => findCoveringRange(tail, start, endPos)
-
-enclosingText(source, ranges, start, endPos) =
-    match findCoveringRange(ranges, start, endPos)
-        Some best => substring(source, best.lo, best.hi) ?: source
-        None => source
-
-occurrenceKey(cand, decl) =
-    declHash = sha256Bytes (collapseWhitespaceBytes decl)
-    "${byteLength cand.editOpId}:${cand.editOpId}\n${byteLength cand.editOrig}:${cand.editOrig}\n${byteLength cand.editRepl}:${cand.editRepl}\n${declHash}"
-
-buildMutant(filePath, source, lineStarts, cand, decl, occurrence) =
-    sLc = byteToLineCol(source, lineStarts, cand.editStart)
-    eLc = byteToLineCol(source, lineStarts, cand.editEnd)
-    id = mutantId (MutantIdInput(file = filePath, operatorId = cand.editOpId, original = cand.editOrig, replacement = cand.editRepl, enclosingDeclaration = decl, occurrence = occurrence))
-    span = Span(startByte = cand.editStart, endByte = cand.editEnd, startLine = sLc.line, startColumn = sLc.col, endLine = eLc.line, endColumn = eLc.col)
-    Mutant(id = id, file = filePath, span = span, original = cand.editOrig, replacement = cand.editRepl, operatorId = cand.editOpId, generator = generatorName (), description = cand.editDesc, confidence = None)
-
-emitOneCandidate(filePath, source, lineStarts, enclosing, st, cand) =
-    decl = enclosingText(source, enclosing, cand.editStart, cand.editEnd)
-    key = occurrenceKey(cand, decl)
-    occ = mapGet(st.occCounts, key) ?: 0
-    nextCounts = mapSet(st.occCounts, key, wrapAdd occ 1)
-    m = buildMutant(filePath, source, lineStarts, cand, decl, occ)
-    hit = matchSuppression(st.directives, m.span.startLine, m.span.endLine, m.operatorId, cand.editCategory)
-    match hit.suppression
-        Some sup => EmitState(occCounts = nextCounts, directives = hit.directives, mutants = st.mutants, skipped = listAppend st.skipped (Skipped(mutant = m, reason = Suppressed(_0 = sup))))
-        None => EmitState(occCounts = nextCounts, directives = hit.directives, mutants = listAppend st.mutants m, skipped = st.skipped)
-
-emitCandidates(filePath, source, lineStarts, enclosing, directives, candidates, mutants, skipped) =
-    sorted = listSortBy(candidates, compareCandidate)
-    init = EmitState(occCounts = Map (), directives = directives, mutants = mutants, skipped = skipped)
-    foldList sorted init (\(st, cand) => emitOneCandidate(filePath, source, lineStarts, enclosing, st, cand))
-
-compareMutant(a, b) =
-    firstNonZero [\() => compareStr(a.file, b.file), \() => compareInt(a.span.startByte, b.span.startByte), \() => compareInt(a.span.endByte, b.span.endByte), \() => compareStr(a.operatorId, b.operatorId), \() => compareStr(a.replacement, b.replacement)]
-
-compareSkipped(a, b) = compareMutant(a.mutant, b.mutant)
-
-processFile(cfg, absPath, file, enabled, mutants, skipped) =
-    use verified <- andThen (readVerifiedSource(absPath, file))
-    lineStarts = lineStartOffsets verified.source
+processPreparedFile(cfg, jf, enabled, acc) =
+    file = jf.sourceFile
     use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
-    use parsed <- andThen (parseFileAst(cfg.compiler, verified.absPath, file.path, flavor, verified.source, lineStarts))
-    use directives <- andThen (parseSuppressions(verified.source, lineStarts, parsed.commentRanges))
-    use candidates <- andThen (collectCandidatesAcc(file.path, verified.source, lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
-    emitted = emitCandidates(file.path, verified.source, lineStarts, parsed.enclosing, directives, candidates, mutants, skipped)
+    use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
+    use directives <- andThen (parseSuppressions(jf.source, jf.lineStarts, "//", parsed.commentRanges))
+    use candidates <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
+    emitted = emitCandidates(generatorName (), file.path, jf.source, jf.lineStarts, parsed.enclosing, directives, [], [], candidates, acc.mutants, acc.skipped)
     use _ <- andThen (ensureAllMatched(file.path, emitted.directives))
-    Success(value = emitted)
+    Success(value = OspreyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
 
-processJobFiles(cfg, canonRoot, files, enabled, st) =
+processPreparedList(cfg, files, enabled, acc) =
     match files
-        [] => Success(value = Generation(mutants = listSortBy(st.mutants, compareMutant), skipped = listSortBy(st.skipped, compareSkipped)))
-        [file, ...tail] =>
-            match mapContains(st.seenPaths, file.path)
-                true => Error(message = "duplicate file '${file.path}' in GenerateJob")
-                false =>
-                    use absPath <- andThen (safeJoin(canonRoot, file.path))
-                    match mapContains(st.seenTargets, absPath)
-                        true => Error(message = "duplicate file target '${file.path}' in GenerateJob")
-                        false =>
-                            use emitted <- andThen (processFile(cfg, absPath, file, enabled, st.mutants, st.skipped))
-                            next = JobState(seenPaths = mapSet(st.seenPaths, file.path, true), seenTargets = mapSet(st.seenTargets, absPath, true), mutants = emitted.mutants, skipped = emitted.skipped)
-                            processJobFiles(cfg, canonRoot, tail, enabled, next)
+        [] => Success(value = sortGeneration(acc.mutants, acc.skipped))
+        [jf, ...tail] =>
+            use next <- andThen (processPreparedFile(cfg, jf, enabled, acc))
+            processPreparedList(cfg, tail, enabled, next)
 
 generateJob(cfg, job) =
-    match canonicalRoot job.root
-        Error msg => GeneratorRefused(_0 = msg)
-        Success canonRoot =>
-            init = JobState(seenPaths = Map (), seenTargets = Map (), mutants = [], skipped = [])
-            match processJobFiles(cfg, canonRoot, job.files, job.operatorIds, init)
-                Success gen => Generated(_0 = gen)
-                Error msg => GeneratorRefused(_0 = msg)
+    runGeneratorJob(job, (\(files, enabled) => processPreparedList(cfg, files, enabled, OspreyAcc(mutants = [], skipped = []))))

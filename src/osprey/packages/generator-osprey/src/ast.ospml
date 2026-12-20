@@ -72,18 +72,6 @@ compareBinarySite(a, b) =
 
 sameBinarySite(a, b) = a.line == b.line && a.column == b.column && a.op == b.op
 
-dedupSortedAcc(items, prev, sameFn, acc) =
-    match items
-        [] => acc
-        [head, ...tail] =>
-            dup = match prev
-                Some p => sameFn(p, head)
-                None => false
-            nextAcc = match dup
-                true => acc
-                false => listAppend acc head
-            dedupSortedAcc(tail, Some(value = head), sameFn, nextAcc)
-
 sortDedupBinaries sites =
     dedupSortedAcc(listSortBy(sites, compareBinarySite), None, (\(a, b) => sameBinarySite(a, b)), [])
 
@@ -157,19 +145,13 @@ collectEnclosing(program, relPath, source, lineStarts, comments) =
     starts = dedupSortedAcc(listSort rawStarts, None, (\(a, b) => a == b), [])
     Success(value = buildEnclosingRanges(starts, 0, listLength starts, source, comments, []))
 
-firstErrorLine stderrText =
-    trimmed = trim stderrText
-    match trimmed == ""
-        true => "compiler error"
-        false => listGet (lines trimmed) 0 ?: "compiler error"
-
 invokeCompiler(compiler, absPath, relPath, flavor) =
     match runCapture(compiler, [absPath, "--ast-json", "--flavor", flavor])
         Error err => Error(message = "failed to run compiler '${compiler}' on '${relPath}': ${err}")
         Success cap =>
             match cap.exitCode == 0
                 true => Success(value = cap.outText)
-                false => Error(message = "syntax error in '${relPath}': ${firstErrorLine cap.errText}")
+                false => Error(message = "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}")
 
 parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
     use stdout <- andThen (invokeCompiler(compiler, absPath, relPath, flavor))

@@ -1,4 +1,4 @@
-// UTF-8 byte validation, line-offset indexing, and column conversion [GENERATOR-OSPREY] [SAFETY-INPUT].
+// UTF-8 byte validation, line-offset indexing, column conversion, and token boundary helpers [GENERATOR-SHARED] [SAFETY-INPUT].
 
 type LineCol =
     line : int
@@ -27,6 +27,34 @@ firstNonZero steps =
             match c != 0
                 true => c
                 false => firstNonZero rest
+
+dedupSortedAcc(items, prev, sameFn, acc) =
+    match items
+        [] => acc
+        [head, ...tail] =>
+            dup = match prev
+                Some p => sameFn(p, head)
+                None => false
+            nextAcc = match dup
+                true => acc
+                false => listAppend acc head
+            dedupSortedAcc(tail, Some(value = head), sameFn, nextAcc)
+
+stripLineBreak text =
+    n = byteLength text
+    match n > 0
+        false => text
+        true =>
+            last = byteAt text (wrapSub n 1) ?: 0
+            match last == 10 || last == 13
+                true => stripLineBreak (substring(text, 0, wrapSub n 1) ?: "")
+                false => text
+
+firstErrorLine(stderrText, fallback) =
+    trimmed = trim stderrText
+    match trimmed == ""
+        true => fallback
+        false => listGet (lines trimmed) 0 ?: fallback
 
 isUtf8Cont b = b >= 128 && b <= 191
 
@@ -144,3 +172,17 @@ byteToLineCol(source, lineStarts, byteOffset) =
     idx = findLineIndex(lineStarts, byteOffset, 0, wrapSub (listLength lineStarts) 1)
     lineStart = listGet lineStarts idx ?: 0
     LineCol(line = wrapAdd idx 1, col = countCharsRange(source, lineStart, byteOffset, 1))
+
+isWordByte b =
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 36 || b >= 128
+
+separateTokenBoundaries(source, start, endPos, raw) =
+    needLeft = start > 0 && byteLength raw > 0 && isWordByte (byteAt source (wrapSub start 1) ?: 0) && isWordByte (byteAt raw 0 ?: 0)
+    withLeft = match needLeft
+        true => " ${raw}"
+        false => raw
+    wlLen = byteLength withLeft
+    needRight = wlLen > 0 && endPos < byteLength source && isWordByte (byteAt withLeft (wrapSub wlLen 1) ?: 0) && isWordByte (byteAt source endPos ?: 0)
+    match needRight
+        true => "${withLeft} "
+        false => withLeft

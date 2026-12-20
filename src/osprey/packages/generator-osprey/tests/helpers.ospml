@@ -1,43 +1,9 @@
-// Shared test harness for generator-osprey end-to-end tests.
-
-pinnedCompiler () =
-    fromEnv = env "MUTANTKIT_OSPREY" ?: ""
-    match fromEnv != ""
-        true => fromEnv
-        false =>
-            script = match pathKind "scripts/osprey-compiler.sh" ?: ""
-                "file" => "scripts/osprey-compiler.sh"
-                _ => "../../../../scripts/osprey-compiler.sh"
-            runAndCapture("bash", [script])
+// Osprey-specific test harness helpers built on generator-shared/harness.
 
 cliPackageDir () =
     match pathKind "../cli" ?: ""
         "dir" => "../cli"
         _ => "src/osprey/packages/generator-osprey/cli"
-
-dropResult res =
-    match res
-        Success _ => 0
-        Error _ => 0
-
-runAndCapture(prog, argv) =
-    match runCapture(prog, argv)
-        Error _ => ""
-        Success cap => stripLineBreak cap.outText
-
-runExitCode(prog, argv) =
-    match runCapture(prog, argv)
-        Error _ => -1
-        Success cap => cap.exitCode
-
-replyAt(replies, idx) = listGet replies idx ?: GeneratorRefused(_0 = "missing reply")
-
-type FileSpec =
-    fileName : string
-    body : string
-
-writeSpecs(dir, specs) =
-    forEachList specs (\s => writeEntry(dir, s.fileName, s.body))
 
 checkGenCounts(comp, dir, rel, src, lang, wantMut, wantSkip) =
     g = unwrapGen (generateOne(comp, dir, fileEntryText(rel, src, lang)))
@@ -47,99 +13,19 @@ checkGenCounts(comp, dir, rel, src, lang, wantMut, wantSkip) =
 checkRefusedEntry(comp, dir, rel, src, needle) =
     expectRefusedContaining(generateOne(comp, dir, fileEntryText(rel, src, "osprey")), needle)
 
-testRootFor tag =
-    slug = substring(sha256Hex (canonicalPath "." ?: "."), 0, 12) ?: "root"
-    "${tempDir ()}/mk-gen-${tag}-${slug}"
-
-freshDir tag =
-    dir = testRootFor tag
-    _ = dropResult (removeTree dir)
-    expectOk (makeDir dir)
-    dir
-
-expectOk res =
-    match res
-        Success _ => expect true true
-        Error msg => expect msg "Success"
-
-expectFail res =
-    match res
-        Success _ => expect "Success" "Error"
-        Error _ => expect true true
-
-writeEntry(dir, rel, text) = expectOk (writeFile("${dir}/${rel}", text))
-
-writeRawBytes(dir, rel, bytes) = expectOk (writeFileBytes("${dir}/${rel}", bytes))
-
-fileEntryText(rel, text, lang) =
-    SourceFile(path = rel, contentHash = sha256Hex text, language = lang)
-
-makeExecutable(dir, name, body) =
-    path = "${dir}/${name}"
-    writeEntry(dir, name, "#!/bin/sh\n${body}\n")
-    expect (runExitCode("chmod", ["+x", path])) 0
-    path
-
 runBatch(cfg, reqs) =
-    encoded = mapList reqs (\r => encodeGeneratorRequest r ?: "")
-    replies = serveBatch(cfg, encoded)
-    mapList replies (\line => decodeGeneratorReply line ?: GeneratorRefused(_0 = "decode failed"))
+    runHandlerBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), reqs)
 
 generateOne(compiler, root, sf) =
     cfg = GeneratorConfig(compiler = compiler, flavor = None)
     replies = runBatch(cfg, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = [])), StopGenerator])
     listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
 
-expectRefusedContaining(reply, needle) =
-    match reply
-        GeneratorRefused msg => expect (contains(msg, needle)) true
-        _ => expect "not-refused" needle
-
-unwrapGen reply =
-    match reply
-        Generated g => g
-        _ =>
-            expect "not-generated" "Generated"
-            Generation(mutants = [], skipped = [])
-
-mutantsForFile(mutants, file) = filterList mutants (\m => m.file == file)
-
-opPairTag m = "${m.operatorId}|${m.original}|${m.replacement}"
-
-hasOpPair(mutants, opId, orig, repl) =
-    target = "${opId}|${orig}|${repl}"
-    foldList mutants false (\(ok, m) => ok || opPairTag m == target)
-
-opPairsFor(mutants, opId) =
-    matching = filterList mutants (\m => m.operatorId == opId)
-    dedupStrs (listSort (mapList matching (\m => "${m.original}->${m.replacement}")))
-
-dedupStrsAcc(items, prev, acc) =
-    match items
-        [] => acc
-        [head, ...tail] =>
-            nextAcc = match head == prev
-                true => acc
-                false => listAppend acc head
-            dedupStrsAcc(tail, head, nextAcc)
-
-dedupStrs items = dedupStrsAcc(items, "", [])
-
-spliceMutant(src, m) =
-    actual = substring(src, m.span.startByte, m.span.endByte) ?: ""
-    expect actual m.original
-    prefix = substring(src, 0, m.span.startByte) ?: ""
-    suffix = substring(src, m.span.endByte, byteLength src) ?: ""
-    "${prefix}${m.replacement}${suffix}"
-
 checkOneMutantParse(compiler, flavor, probePath, src, m) =
     spliced = spliceMutant(src, m)
     expect (byteLength m.id) 16
     expectOk (writeFile(probePath, spliced))
     expect (runExitCode(compiler, [probePath, "--ast-json", "--flavor", flavor])) 0
-
-assertUniqueStrings items =
-    expect (listLength (dedupStrs (listSort items))) (listLength items)
 
 checkSpansAndParse(compiler, flavor, src, mutants, ext) =
     dir = freshDir "parse-${ext}"
@@ -148,11 +34,3 @@ checkSpansAndParse(compiler, flavor, src, mutants, ext) =
     assertUniqueStrings (mapList mutants (\m => "${m.span.startByte}:${m.span.endByte}:${m.replacement}"))
     forEachList mutants (\m => checkOneMutantParse(compiler, flavor, probe, src, m))
     dropResult (removeTree dir)
-
-hasSuppressedReason(skipped, file, line, reason) =
-    foldList skipped false (\(ok, s) => ok || matchesSuppression(s, file, line, reason))
-
-matchesSuppression(s, file, line, reason) =
-    match s.reason
-        Suppressed sup => s.mutant.file == file && (line == 0 || s.mutant.span.startLine == line) && sup.reason == reason
-        _ => false

@@ -1,16 +1,4 @@
-// CLI flag parsing and JSON-lines request dispatch for `mutantkit-ospreyast` [PROTOCOL-FRAMING] [GENERATOR-OSPREY].
-
-type LineAction =
-    SkipLine
-    EmitReply
-        _0 : string
-    StopServing
-
-parseProtocol value =
-    match value
-        "json" => Success(value = "json")
-        "tdbin" => Error(message = "protocol 'tdbin' awaits typeDiagram#96 (use json)")
-        other => Error(message = "unknown protocol '${other}' (use json)")
+// CLI flag parsing for `mutantkit-ospreyast` [PROTOCOL-FRAMING] [GENERATOR-OSPREY].
 
 parseCliAcc(rest, compiler, flavor) =
     match rest
@@ -32,35 +20,5 @@ parseCliAcc(rest, compiler, flavor) =
 
 parseCliArgs argv = parseCliAcc(argv, None, None)
 
-dispatchRequest(cfg, req) =
-    match req
-        DescribeGenerator => Some(value = GeneratorDescribed(_0 = describeGeneratorInfo ()))
-        Generate job => Some(value = generateJob(cfg, job))
-        Weave _ => Some(value = GeneratorRefused(_0 = "schemata weaving is not supported by ${generatorName ()}"))
-        StopGenerator => None
-
-encodeReplyOrRefuse reply =
-    encodeGeneratorReply reply ?: "{\"GeneratorRefused\":\"failed to encode reply\"}"
-
-handleJsonLine(cfg, line) =
-    trimmed = trim line
-    match trimmed == ""
-        true => SkipLine
-        false =>
-            match decodeGeneratorRequest trimmed
-                Error msg => EmitReply(_0 = encodeReplyOrRefuse (GeneratorRefused(_0 = msg)))
-                Success req =>
-                    match dispatchRequest(cfg, req)
-                        None => StopServing
-                        Some reply => EmitReply(_0 = encodeReplyOrRefuse reply)
-
-serveBatchAcc(cfg, inputLines, acc) =
-    match inputLines
-        [] => acc
-        [head, ...tail] =>
-            match handleJsonLine(cfg, head)
-                SkipLine => serveBatchAcc(cfg, tail, acc)
-                StopServing => acc
-                EmitReply text => serveBatchAcc(cfg, tail, listAppend acc text)
-
-serveBatch(cfg, inputLines) = serveBatchAcc(cfg, inputLines, [])
+serveOspreyBatch(cfg, inputLines) =
+    serveBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), inputLines)

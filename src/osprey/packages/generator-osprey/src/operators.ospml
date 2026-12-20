@@ -4,36 +4,14 @@ generatorName () = "mutantkit-ospreyast"
 
 generatorVersion () = "0.3.0"
 
-type OpReplacement =
-    orig : string
-    targets : List<string>
-
-type OpSpec =
-    id : string
-    category : OperatorClass
-    reportName : string
-    summary : string
-    inDefaultSet : bool
-    replacements : List<OpReplacement>
-
-rep(orig, targets) = OpReplacement(orig = orig, targets = targets)
-
-mkSpec(id, category, reportName, summary, inDefaultSet, replacements) =
-    OpSpec(id = id, category = category, reportName = reportName, summary = summary, inDefaultSet = inDefaultSet, replacements = replacements)
-
-eqReportName () = "EqualityOperator"
-
 allOperatorSpecs () = [
-mkSpec("core/arithmetic.swap", Arithmetic, "ArithmeticOperator", "Swap arithmetic operator", true, [rep("+", ["-"]), rep("-", ["+"]), rep("*", ["/"]), rep("/", ["*"]), rep("%", ["*"])]),
-mkSpec("core/relational.boundary", Relational, eqReportName (), "Shift relational boundary", true, [rep("<", ["<="]), rep("<=", ["<"]), rep(">", [">="]), rep(">=", [">"])]),
-mkSpec("core/relational.negate", Relational, eqReportName (), "Negate relational comparison", true, [rep("==", ["!="]), rep("!=", ["=="]), rep("<", [">="]), rep(">", ["<="]), rep("<=", [">"]), rep(">=", ["<"])]),
-mkSpec("core/logical.swap", Logical, "LogicalOperator", "Swap logical connective", true, [rep("&&", ["||"]), rep("||", ["&&"])]),
+arithSwapSpec (),
+relBoundarySpec (),
+relNegateSpec (),
+logicalSwapSpec("&&", "||"),
 mkSpec("core/arithmetic.extended", Arithmetic, "ArithmeticOperator", "Additional arithmetic operator replacements", false, [rep("+", ["*"]), rep("-", ["*"]), rep("*", ["+"]), rep("%", ["/"])]),
 mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational direction", false, [rep("<", [">"]), rep(">", ["<"]), rep("<=", [">="]), rep(">=", ["<="])])
 ]
-
-specToOperator spec =
-    Operator(id = spec.id, category = spec.category, reportName = spec.reportName, summary = spec.summary, inDefaultSet = spec.inDefaultSet)
 
 describeGeneratorInfo () =
     GeneratorInfo(
@@ -45,24 +23,3 @@ describeGeneratorInfo () =
     operators = mapList (allOperatorSpecs ()) specToOperator,
     schemata = false
     )
-
-isOperatorEnabled(spec, enabled) =
-    match listLength enabled == 0
-        true => spec.inDefaultSet
-        false => listContains enabled spec.id
-
-findReplacement(items, token) =
-    match items
-        [] => []
-        [head, ...tail] =>
-            match head.orig == token
-                true => head.targets
-                false => findReplacement(tail, token)
-
-replacementsFor(spec, token) = findReplacement(spec.replacements, token)
-
-classSlug category =
-    match category
-        Arithmetic => "arithmetic"
-        Relational => "relational"
-        _ => "logical"

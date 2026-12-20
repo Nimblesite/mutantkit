@@ -159,6 +159,6 @@ testCompiledCliBinary () =
     expectOk (parseCliArgs ["--compiler", compiler, "--flavor", "default"])
     forEachList (badCliCases ()) (\argv => expect (runExitCode(bin, argv) != 0) true)
     verifyBinaryProtocol(bin, compiler, dir)
-    batchOut = serveBatch(GeneratorConfig(compiler = compiler, flavor = None), ["", "   ", "not-json", "\"DescribeGenerator\""])
+    batchOut = serveOspreyBatch(GeneratorConfig(compiler = compiler, flavor = None), ["", "   ", "not-json", "\"DescribeGenerator\""])
     expect (listLength batchOut) 2
     dropResult (removeTree dir)
