@@ -12,22 +12,10 @@ utf8DefaultFixture () =
 utf8MlFixture () =
     "non_ascii a b s =\n    e1 = \"🎉🎉==xy\" == s\n    e2 = (\"é→🎉\" != s) && (\"é\" == s) || (\"🎉\" != s)\n    n1 = len(\"é→🎉\") + a - b * 2 / 3 % 4\n    r1 = (len(\"é→🎉\") < a) && (len(\"é\") <= b) || (len(\"→\") > a) && (len(\"🎉\") >= b)\n    // mutantkit: ignore core/relational.negate -- non-ascii é→🎉\n    sup = \"é\" == s // trailing é→🎉\n    e1 && e2 && r1 && sup && (n1 > 0)\n"
 
-verifyDefaultOperators mutants =
-    expect (opPairsFor(mutants, "core/arithmetic.swap")) ["%->*", "*->/", "+->-", "-->+", "/->*"]
-    expect (opPairsFor(mutants, "core/relational.boundary")) ["<-><=", "<=-><", ">->>=", ">=->>"]
-    expect (opPairsFor(mutants, "core/relational.negate")) ["!=->==", "<->>=", "<=->>", "==->!=", ">-><=", ">=-><"]
-    expect (opPairsFor(mutants, "core/logical.swap")) ["&&->||", "||->&&"]
+verifyDefaultOperators mutants = verifyCoreBinaryOperators(mutants, ["&&->||", "||->&&"])
 
-verifyDescribedInfo reply =
-    match reply
-        GeneratorDescribed info =>
-            expect info.name "mutantkit-ospreyast"
-            expect info.modelVersion (modelVersion ())
-            expect info.schemata false
-            expect (listLength info.operators) 6
-            expect info.languages ["osprey", "osprey-ml"]
-            expect info.suffixes [".osp", ".ospml"]
-        _ => expect "not-described" "GeneratorDescribed"
+verifyOspreyDescribed reply =
+    verifyDescribedInfo(reply, "mutantkit-ospreyast", 6, ["osprey", "osprey-ml"], [".osp", ".ospml"])
 
 checkExtendedOperators(compiler, dir, mlSf) =
     cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = "ml"))
@@ -76,7 +64,7 @@ testFlavorsAndIdStability () =
     jobAll = GenerateJob(root = dir, files = files, operatorIds = [])
     replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [DescribeGenerator, Generate(_0 = jobAll), Generate(_0 = jobAll), Weave(_0 = WeaveJob(root = dir, file = ospSf, mutantIds = [])), StopGenerator])
     expect (listLength replies) 4
-    verifyDescribedInfo (replyAt(replies, 0))
+    verifyOspreyDescribed (replyAt(replies, 0))
     expect (encodeGeneratorReply (replyAt(replies, 1)) ?: "a") (encodeGeneratorReply (replyAt(replies, 2)) ?: "b")
     expectRefusedContaining(replyAt(replies, 3), "mutantkit-ospreyast")
     origIds = verifyFlavorGen(compiler, defaultOspFixture (), mlOspmlFixture (), unwrapGen (replyAt(replies, 1)))
@@ -137,28 +125,11 @@ badCliCases () =
     fixed = [[], ["--compiler"], ["--compiler", "x", "--flavor"], ["--compiler", "x", "--protocol"], ["--unknown"]]
     listConcat (listConcat fixed badFlavors) badProtos
 
-verifyBinaryProtocol(bin, compiler, dir) =
-    src = "f x = x + 1\n"
-    writeEntry(dir, "sample.ospml", src)
-    reqGen = encodeGeneratorRequest (Generate(_0 = GenerateJob(root = dir, files = [fileEntryText("sample.ospml", src, "osprey-ml")], operatorIds = []))) ?: ""
-    reqFile = "${dir}/reqs.jsonl"
-    writeEntry(dir, "reqs.jsonl", "\n\"DescribeGenerator\"\n{bad json\n${reqGen}\n\"StopGenerator\"\n\"DescribeGenerator\"\n")
-    outLines = lines (runAndCapture("sh", ["-c", "\"$1\" --compiler \"$2\" --protocol json < \"$3\"", "_", bin, compiler, reqFile]))
-    expect (listLength outLines) 3
-    verifyDescribedInfo (decodeGeneratorReply (listGet outLines 0 ?: "") ?: GeneratorRefused(_0 = ""))
-    expectRefusedContaining(decodeGeneratorReply (listGet outLines 1 ?: "") ?: GeneratorRefused(_0 = ""), "jsonDecode")
-    expect (listLength (unwrapGen (decodeGeneratorReply (listGet outLines 2 ?: "") ?: GeneratorRefused(_0 = ""))).mutants) 1
-
 testCompiledCliBinary () =
     compiler = pinnedCompiler ()
     dir = freshDir "cli-bin"
-    bin = "${dir}/mutantkit-ospreyast"
-    expect (runExitCode(compiler, ["build", cliPackageDir (), "--warnings-as-errors", "-o", bin])) 0
-    forEachList (badCliCases ()) (\argv => expectFail (parseCliArgs argv))
-    expectOk (parseCliArgs ["--compiler", compiler, "--flavor", "ml", "--protocol", "json"])
-    expectOk (parseCliArgs ["--compiler", compiler, "--flavor", "default"])
-    forEachList (badCliCases ()) (\argv => expect (runExitCode(bin, argv) != 0) true)
-    verifyBinaryProtocol(bin, compiler, dir)
-    batchOut = serveOspreyBatch(GeneratorConfig(compiler = compiler, flavor = None), ["", "   ", "not-json", "\"DescribeGenerator\""])
+    okCases = [["--compiler", compiler, "--flavor", "ml", "--protocol", "json"], ["--compiler", compiler, "--flavor", "default"]]
+    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, "--compiler \"${compiler}\" --protocol json", "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed)
+    batchOut = serveBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)), ["", "   ", "not-json", "\"DescribeGenerator\""])
     expect (listLength batchOut) 2
     dropResult (removeTree dir)

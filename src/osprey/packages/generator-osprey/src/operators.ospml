@@ -14,12 +14,4 @@ mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational 
 ]
 
 describeGeneratorInfo () =
-    GeneratorInfo(
-    name = generatorName (),
-    version = generatorVersion (),
-    modelVersion = modelVersion (),
-    languages = ["osprey", "osprey-ml"],
-    suffixes = [".osp", ".ospml"],
-    operators = mapList (allOperatorSpecs ()) specToOperator,
-    schemata = false
-    )
+    buildGeneratorInfo(generatorName (), generatorVersion (), ["osprey", "osprey-ml"], [".osp", ".ospml"], allOperatorSpecs ())

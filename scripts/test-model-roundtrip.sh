@@ -39,23 +39,19 @@ echo "==> Step 4: Osprey re-reads its own JSON and Rust verifies stability"
 "$osprey_rt" "$from_osprey" "$from_osprey_2"
 cargo run --quiet --manifest-path src/toolchain/Cargo.toml --example roundtrip_cli -- verify "$from_rust" "$from_osprey_2"
 
-echo "==> Step 5: \`mutantkit list\` drives the real tree-sitter generator per language [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
+echo "==> Step 5: \`mutantkit list\` drives the Osprey Python generator and legacy Dart generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
 cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-treesitter -p mutantkit-exec
 exec_bin="$PWD/src/toolchain/target/debug/mutantkit-exec${exe}"
 treesitter_bin="$PWD/src/toolchain/target/debug/mutantkit-treesitter${exe}"
 "$osprey_bin" build src/osprey/packages/engine/cli --warnings-as-errors -o "$work/mutantkit${exe}"
-for lang in python dart; do
-  fixture="tests/fixtures/list/$lang"
-  suffix=$([ "$lang" = python ] && echo .py || echo .dart)
-  if [ "$lang" = python ]; then
-    source_args=(--source main.py --source pkg)
-  else
-    source_args=(--source lib)
-  fi
-  "$work/mutantkit${exe}" list "$fixture/project" "$lang" "$suffix" \
-    "${source_args[@]}" --exec "$exec_bin" --generator "$treesitter_bin" --pack "packs/$lang" | tr -d '\r' > "$work/$lang-list.txt"
-  diff -u "$fixture/expected.txt" "$work/$lang-list.txt"
-done
+"$osprey_bin" build src/osprey/packages/generator-python/cli --warnings-as-errors -o "$work/mutantkit-python${exe}"
+python_gen_bin="$PWD/$work/mutantkit-python${exe}"
+"$work/mutantkit${exe}" list tests/fixtures/list/python/project python .py \
+  --source main.py --source pkg --exec "$exec_bin" --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
+diff -u tests/fixtures/list/python/expected.txt "$work/python-list.txt"
+"$work/mutantkit${exe}" list tests/fixtures/list/dart/project dart .dart \
+  --source lib --exec "$exec_bin" --generator "$treesitter_bin" --pack packs/dart | tr -d '\r' > "$work/dart-list.txt"
+diff -u tests/fixtures/list/dart/expected.txt "$work/dart-list.txt"
 
 echo "==> Step 6: \`mutantkit report\` emits elements-json validated against pinned schema [REPORT-ELEMENTS]"
 schema="tests/conformance/mutation-testing-report-schema.json"
@@ -112,12 +108,12 @@ assert "TOP_SECRET_OUTSIDE_ROOT_SENTINEL" not in report_text, "outside file leak
 PY
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-escape/mutation-report.json"
 
-echo "==> Step 8: \`mutantkit run\` drives the real tree-sitter generator, matches the fixture's survivors, and the oracle proves them [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
+echo "==> Step 8: \`mutantkit run\` drives the Osprey Python AST generator, matches the fixture's survivors, and the oracle proves them [GENERATOR-EXAMPLES] [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
 conform=tests/fixtures/conform/python
 before=$(git status --porcelain -- "$conform")
-"$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --exec "$exec_bin" --generator "$treesitter_bin" --pack packs/python > /dev/null
+"$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --exec "$exec_bin" --generator "$python_gen_bin" > /dev/null
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-run" python .py \
-  --exclude 'test_*.py' --exec "$exec_bin" --threshold 70 --generator "$treesitter_bin" --pack packs/python --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
+  --exclude 'test_*.py' --exec "$exec_bin" --threshold 70 --generator "$python_gen_bin" --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
 grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
@@ -130,7 +126,7 @@ echo "==> Step 9: killing the engine mid-run leaves no process and the project u
 gc_pid_file="$PWD/$work/gc.pid"
 rm -f "$gc_pid_file"
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/killed-run" python .py \
-  --exec "$exec_bin" --generator "$treesitter_bin" --pack packs/python --build true --test sh -c 'sleep 2718 & echo $! > "$1"; sleep 2718' _ "$gc_pid_file" > /dev/null 2>&1 &
+  --exec "$exec_bin" --generator "$python_gen_bin" --build true --test sh -c 'sleep 2718 & echo $! > "$1"; sleep 2718' _ "$gc_pid_file" > /dev/null 2>&1 &
 engine=$!
 gc=
 for _ in $(seq 1 50); do

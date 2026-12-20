@@ -42,11 +42,8 @@ invokePythonBatch(pythonBin, files) =
                 true => Success(value = cap.outText)
                 false => Error(message = parseSyntaxErr(cap.errText, files))
 
-reqNonNegInt(obj, key, relPath) =
-    use n <- andThen (mapErr(jsonReqField(obj, key, jsonInt), \_ => "invalid '${key}' in python ast for '${relPath}'"))
-    match n >= 0
-        true => Success(value = n)
-        false => Error(message = "negative '${key}' in python ast for '${relPath}'")
+reqPyNonNeg(obj, key, relPath) =
+    reqNonNegInt(obj, key, "invalid '${key}' in python ast for '${relPath}'")
 
 reqStrField(obj, key, relPath) =
     mapErr(jsonReqField(obj, key, jsonText), \_ => "invalid '${key}' in python ast for '${relPath}'")
@@ -72,49 +69,54 @@ decodeCommentRange(item, source, relPath) =
         true => Success(value = r)
         false => Error(message = "comment span mismatch at ${r.lo}..${r.hi} in python ast for '${relPath}'")
 
+reqSpan(obj, loKey, hiKey, source, allowEmpty, relPath, label) =
+    use lo <- andThen (reqPyNonNeg(obj, loKey, relPath))
+    use hi <- andThen (reqPyNonNeg(obj, hiKey, relPath))
+    checkBounds(source, lo, hi, allowEmpty, relPath, label)
+
 decodeRuleItem(item, source, relPath, label) =
-    use lo <- andThen (reqNonNegInt(item, "s", relPath))
-    use hi <- andThen (reqNonNegInt(item, "e", relPath))
+    use r <- andThen (reqSpan(item, "s", "e", source, true, relPath, label))
     use name <- andThen (reqStrField(item, "n", relPath))
-    use r <- andThen (checkBounds(source, lo, hi, true, relPath, label))
     match name != ""
         true => Success(value = RangeRule(ruleLo = r.lo, ruleHi = r.hi, ruleName = name))
         false => Error(message = "empty ${label} rule name in python ast for '${relPath}'")
 
-decodeTokenSite(item, kind, lo, hi, source, relPath) =
-    use tok <- andThen (reqStrField(item, "t", relPath))
-    match verifySpanBytes(source, lo, hi, tok)
-        true => Success(value = PySite(kind = kind, lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = tok))
-        false => Error(message = "token '${tok}' mismatch at ${lo}..${hi} in python ast for '${relPath}'")
+mkSite(kind, r, tok) =
+    PySite(kind = kind, lo = r.lo, hi = r.hi, innerLo = r.lo, innerHi = r.hi, token = tok)
 
-decodeUnarySite(item, lo, hi, source, relPath) =
+decodeTokenSite(item, kind, r, source, relPath) =
     use tok <- andThen (reqStrField(item, "t", relPath))
-    use inLo <- andThen (reqNonNegInt(item, "is", relPath))
-    use inHi <- andThen (reqNonNegInt(item, "ie", relPath))
-    use _ <- andThen (checkBounds(source, inLo, inHi, false, relPath, "unary inner"))
-    startsOk = verifySpanBytes(source, lo, wrapAdd lo (byteLength tok), tok)
-    nestedOk = lo <= inLo && inHi <= hi
-    match startsOk && nestedOk
-        true => Success(value = PySite(kind = "un", lo = lo, hi = hi, innerLo = inLo, innerHi = inHi, token = tok))
-        false => Error(message = "unary span mismatch at ${lo}..${hi} in python ast for '${relPath}'")
+    match verifySpanBytes(source, r.lo, r.hi, tok)
+        true => Success(value = mkSite(kind, r, tok))
+        false => Error(message = "token '${tok}' mismatch at ${r.lo}..${r.hi} in python ast for '${relPath}'")
+
+decodeUnarySite(item, r, source, relPath) =
+    use tok <- andThen (reqStrField(item, "t", relPath))
+    use inner <- andThen (reqSpan(item, "is", "ie", source, false, relPath, "unary inner"))
+    startsOk = verifySpanBytes(source, r.lo, wrapAdd r.lo (byteLength tok), tok)
+    match startsOk && r.lo <= inner.lo && inner.hi <= r.hi
+        true => Success(value = PySite(kind = "un", lo = r.lo, hi = r.hi, innerLo = inner.lo, innerHi = inner.hi, token = tok))
+        false => Error(message = "unary span mismatch at ${r.lo}..${r.hi} in python ast for '${relPath}'")
 
 decodeSiteItem(item, source, relPath) =
     use kind <- andThen (reqStrField(item, "k", relPath))
-    use lo <- andThen (reqNonNegInt(item, "s", relPath))
-    use hi <- andThen (reqNonNegInt(item, "e", relPath))
-    use _ <- andThen (checkBounds(source, lo, hi, false, relPath, "site"))
+    use r <- andThen (reqSpan(item, "s", "e", source, false, relPath, "site"))
     match kind == "bin" || kind == "cmp" || kind == "bool" || kind == "lit"
-        true => decodeTokenSite(item, kind, lo, hi, source, relPath)
+        true => decodeTokenSite(item, kind, r, source, relPath)
         false =>
-            match kind
-                "un" => decodeUnarySite(item, lo, hi, source, relPath)
-                "cond" => Success(value = PySite(kind = "cond", lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = ""))
-                "call" => Success(value = PySite(kind = "call", lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = ""))
-                other => Error(message = "unknown site kind '${other}' in python ast for '${relPath}'")
+            match kind == "cond" || kind == "call"
+                true => Success(value = mkSite(kind, r, ""))
+                false =>
+                    match kind == "un"
+                        true => decodeUnarySite(item, r, source, relPath)
+                        false => Error(message = "unknown site kind '${kind}' in python ast for '${relPath}'")
 
 decodeArrayField(obj, key, relPath, itemFn) =
     use raw <- andThen (mapErr(jsonField obj key, \_ => "missing '${key}' in python ast for '${relPath}'"))
     mapErr(jsonReadList(raw, itemFn), \err => err)
+
+decodeRuleArray(obj, key, jf) =
+    decodeArrayField(obj, key, jf.sourceFile.path, \it => decodeRuleItem(it, jf.source, jf.sourceFile.path, key))
 
 decodeParsedFile(obj, jf) =
     rel = jf.sourceFile.path
@@ -125,8 +127,8 @@ decodeParsedFile(obj, jf) =
             use sites <- andThen (decodeArrayField(obj, "sites", rel, \it => decodeSiteItem(it, jf.source, rel)))
             use enclosing <- andThen (decodeArrayField(obj, "enclosing", rel, \it => decodeRangePair(it, jf.source, rel, true, "enclosing")))
             use comments <- andThen (decodeArrayField(obj, "comments", rel, \it => decodeCommentRange(it, jf.source, rel)))
-            use arid <- andThen (decodeArrayField(obj, "arid", rel, \it => decodeRuleItem(it, jf.source, rel, "arid")))
-            use equiv <- andThen (decodeArrayField(obj, "equiv", rel, \it => decodeRuleItem(it, jf.source, rel, "equiv")))
+            use arid <- andThen (decodeRuleArray(obj, "arid", jf))
+            use equiv <- andThen (decodeRuleArray(obj, "equiv", jf))
             Success(value = PyParsedFile(jobFile = jf, sites = sites, enclosing = enclosing, comments = comments, arid = arid, equiv = equiv))
 
 decodeBatchAcc(rawItems, files, acc) =

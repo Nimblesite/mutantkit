@@ -1,10 +1,5 @@
 // Osprey-specific test harness helpers built on generator-shared/harness.
 
-cliPackageDir () =
-    match pathKind "../cli" ?: ""
-        "dir" => "../cli"
-        _ => "src/osprey/packages/generator-osprey/cli"
-
 checkGenCounts(comp, dir, rel, src, lang, wantMut, wantSkip) =
     g = unwrapGen (generateOne(comp, dir, fileEntryText(rel, src, lang)))
     expect (listLength g.mutants) wantMut
@@ -22,15 +17,12 @@ generateOne(compiler, root, sf) =
     listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
 
 checkOneMutantParse(compiler, flavor, probePath, src, m) =
-    spliced = spliceMutant(src, m)
-    expect (byteLength m.id) 16
-    expectOk (writeFile(probePath, spliced))
+    expectOk (writeFile(probePath, spliceMutant(src, m)))
     expect (runExitCode(compiler, [probePath, "--ast-json", "--flavor", flavor])) 0
 
 checkSpansAndParse(compiler, flavor, src, mutants, ext) =
     dir = freshDir "parse-${ext}"
     probe = "${dir}/probe.${ext}"
-    assertUniqueStrings (mapList mutants (\m => m.id))
-    assertUniqueStrings (mapList mutants (\m => "${m.span.startByte}:${m.span.endByte}:${m.replacement}"))
+    assertUniqueMutants mutants
     forEachList mutants (\m => checkOneMutantParse(compiler, flavor, probe, src, m))
     dropResult (removeTree dir)

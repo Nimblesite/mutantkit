@@ -46,6 +46,9 @@ callRemoveSpec summary =
 specToOperator spec =
     Operator(id = spec.id, category = spec.category, reportName = spec.reportName, summary = spec.summary, inDefaultSet = spec.inDefaultSet)
 
+buildGeneratorInfo(name, version, languages, suffixes, specs) =
+    GeneratorInfo(name = name, version = version, modelVersion = modelVersion (), languages = languages, suffixes = suffixes, operators = mapList specs specToOperator, schemata = false)
+
 isOperatorEnabled(spec, enabled) =
     match listLength enabled == 0
         true => spec.inDefaultSet

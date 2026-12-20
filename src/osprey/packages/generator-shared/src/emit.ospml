@@ -27,6 +27,18 @@ type EmitState =
 verifySpanBytes(source, start, endPos, expectedOrig) =
     start >= 0 && start <= endPos && endPos <= byteLength source && isCharBoundary(source, start) && isCharBoundary(source, endPos) && (substring(source, start, endPos) ?: "") == expectedOrig
 
+mkEdit(start, endPos, orig, repl, spec) =
+    CandidateEdit(editStart = start, editEnd = endPos, editOrig = orig, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `${repl}`")
+
+tokenCandidatesFor(start, endPos, tok, spec) =
+    mapList (replacementsFor(spec, tok)) (\repl => mkEdit(start, endPos, tok, repl, spec))
+
+emitFileMutants(genName, jf, marker, enclosing, comments, aridRules, equivRules, candidates, mutants, skipped) =
+    use directives <- andThen (parseSuppressions(jf.source, jf.lineStarts, marker, comments))
+    emitted = emitCandidates(genName, jf.sourceFile.path, jf.source, jf.lineStarts, enclosing, directives, aridRules, equivRules, candidates, mutants, skipped)
+    use _ <- andThen (ensureAllMatched(jf.sourceFile.path, emitted.directives))
+    Success(value = emitted)
+
 compareCandidate(a, b) =
     firstNonZero [\() => compareInt(a.editStart, b.editStart), \() => compareInt(a.editEnd, b.editEnd), \() => compareStr(a.editOpId, b.editOpId), \() => compareStr(a.editRepl, b.editRepl)]
 

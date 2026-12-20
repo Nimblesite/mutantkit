@@ -12,13 +12,8 @@ parseCliAcc(rest, compiler, flavor) =
         ["--flavor", val, ...tail] =>
             use f <- andThen (parseFlavor val)
             parseCliAcc(tail, compiler, Some(value = f))
-        ["--protocol"] => Error(message = "--protocol expects json")
-        ["--protocol", val, ...tail] =>
-            use _ <- andThen (parseProtocol val)
-            parseCliAcc(tail, compiler, flavor)
         [other, ..._] => Error(message = "unknown argument '${other}'")
 
-parseCliArgs argv = parseCliAcc(argv, None, None)
-
-serveOspreyBatch(cfg, inputLines) =
-    serveBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), inputLines)
+parseCliArgs argv =
+    use cleaned <- andThen (stripProtocolFlag argv)
+    parseCliAcc(cleaned, None, None)

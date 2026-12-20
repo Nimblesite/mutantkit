@@ -173,16 +173,26 @@ byteToLineCol(source, lineStarts, byteOffset) =
     lineStart = listGet lineStarts idx ?: 0
     LineCol(line = wrapAdd idx 1, col = countCharsRange(source, lineStart, byteOffset, 1))
 
+reqNonNegInt(obj, key, errMsg) =
+    match jsonReqField(obj, key, jsonInt)
+        Error _ => Error(message = errMsg)
+        Success n =>
+            match n >= 0
+                true => Success(value = n)
+                false => Error(message = errMsg)
+
 isWordByte b =
     (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 36 || b >= 128
 
+bothWordBytes(a, b) = isWordByte a && isWordByte b
+
 separateTokenBoundaries(source, start, endPos, raw) =
-    needLeft = start > 0 && byteLength raw > 0 && isWordByte (byteAt source (wrapSub start 1) ?: 0) && isWordByte (byteAt raw 0 ?: 0)
+    needLeft = start > 0 && byteLength raw > 0 && bothWordBytes(byteAt source (wrapSub start 1) ?: 0, byteAt raw 0 ?: 0)
     withLeft = match needLeft
         true => " ${raw}"
         false => raw
     wlLen = byteLength withLeft
-    needRight = wlLen > 0 && endPos < byteLength source && isWordByte (byteAt withLeft (wrapSub wlLen 1) ?: 0) && isWordByte (byteAt source endPos ?: 0)
+    needRight = wlLen > 0 && endPos < byteLength source && bothWordBytes(byteAt withLeft (wrapSub wlLen 1) ?: 0, byteAt source endPos ?: 0)
     match needRight
         true => "${withLeft} "
         false => withLeft

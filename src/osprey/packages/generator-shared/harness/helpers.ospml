@@ -104,6 +104,7 @@ dedupStrs items = dedupStrsAcc(items, "", [])
 spliceMutant(src, m) =
     actual = substring(src, m.span.startByte, m.span.endByte) ?: ""
     expect actual m.original
+    expect (byteLength m.id) 16
     prefix = substring(src, 0, m.span.startByte) ?: ""
     suffix = substring(src, m.span.endByte, byteLength src) ?: ""
     "${prefix}${m.replacement}${suffix}"
@@ -111,8 +112,63 @@ spliceMutant(src, m) =
 assertUniqueStrings items =
     expect (listLength (dedupStrs (listSort items))) (listLength items)
 
+assertUniqueMutants mutants =
+    assertUniqueStrings (mapList mutants (\m => m.id))
+    assertUniqueStrings (mapList mutants (\m => "${m.span.startByte}:${m.span.endByte}:${m.replacement}"))
+
+verifyDescribedInfo(reply, wantName, wantOpCount, wantLangs, wantSuffixes) =
+    match reply
+        GeneratorDescribed info =>
+            expect info.name wantName
+            expect info.modelVersion (modelVersion ())
+            expect info.schemata false
+            expect (listLength info.operators) wantOpCount
+            expect info.languages wantLangs
+            expect info.suffixes wantSuffixes
+        _ => expect "not-described" "GeneratorDescribed"
+
+verifyCoreBinaryOperators(mutants, logicalPairs) =
+    expect (opPairsFor(mutants, "core/arithmetic.swap")) ["%->*", "*->/", "+->-", "-->+", "/->*"]
+    expect (opPairsFor(mutants, "core/relational.boundary")) ["<-><=", "<=-><", ">->>=", ">=->>"]
+    expect (opPairsFor(mutants, "core/relational.negate")) ["!=->==", "<->>=", "<=->>", "==->!=", ">-><=", ">=-><"]
+    expect (opPairsFor(mutants, "core/logical.swap")) logicalPairs
+
+expectMutantEdit(mutants, orig, repl) =
+    expect (foldList mutants false (\(ok, m) => ok || (m.original == orig && m.replacement == repl))) true
+
+cliPackageDirFor pkgName =
+    match pathKind "../cli" ?: ""
+        "dir" => "../cli"
+        _ => "src/osprey/packages/${pkgName}/cli"
+
+decodeReplyAt(outLines, idx) =
+    decodeGeneratorReply (listGet outLines idx ?: "") ?: GeneratorRefused(_0 = "")
+
+verifyCompiledBinaryProtocol(bin, flagArgs, dir, rel, src, lang, checkDescribed) =
+    writeEntry(dir, rel, src)
+    reqGen = encodeGeneratorRequest (Generate(_0 = GenerateJob(root = dir, files = [fileEntryText(rel, src, lang)], operatorIds = []))) ?: ""
+    reqFile = "${dir}/reqs.jsonl"
+    writeEntry(dir, "reqs.jsonl", "\n\"DescribeGenerator\"\n{bad json\n${reqGen}\n\"StopGenerator\"\n\"DescribeGenerator\"\n")
+    cmd = "\"$1\" ${flagArgs} < \"$2\""
+    outLines = lines (runAndCapture("sh", ["-c", cmd, "_", bin, reqFile]))
+    expect (listLength outLines) 3
+    checkDescribed (decodeReplyAt(outLines, 0))
+    expectRefusedContaining(decodeReplyAt(outLines, 1), "jsonDecode")
+    expect (listLength (unwrapGen (decodeReplyAt(outLines, 2))).mutants) 1
+
+verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn, flagArgs, rel, src, lang, checkDescribed) =
+    bin = "${dir}/${binName}"
+    expect (runExitCode(compiler, ["build", cliPackageDirFor pkgName, "--warnings-as-errors", "-o", bin])) 0
+    forEachList badCases (\argv => expectFail (parseFn argv))
+    forEachList okCases (\argv => expectOk (parseFn argv))
+    forEachList badCases (\argv => expect (runExitCode(bin, argv) != 0) true)
+    verifyCompiledBinaryProtocol(bin, flagArgs, dir, rel, src, lang, checkDescribed)
+
+hasSkipMatching(skipped, pred) =
+    foldList skipped false (\(ok, s) => ok || pred s)
+
 hasSuppressedReason(skipped, file, line, reason) =
-    foldList skipped false (\(ok, s) => ok || matchesSuppression(s, file, line, reason))
+    hasSkipMatching(skipped, \s => matchesSuppression(s, file, line, reason))
 
 matchesSuppression(s, file, line, reason) =
     match s.reason

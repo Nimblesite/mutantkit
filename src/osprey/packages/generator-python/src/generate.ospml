@@ -12,27 +12,20 @@ checkPythonLanguages files =
                 true => checkPythonLanguages tail
                 false => Error(message = "unsupported language '${jf.sourceFile.language}' (mutantkit-python supports python)")
 
-tokenCandidatesFor(site, spec) =
-    mapList (replacementsFor(spec, site.token)) (\repl => CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = site.token, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${site.token}` becomes `${repl}`"))
+sliceSpan(source, lo, hi) = substring(source, lo, hi) ?: ""
+
+sepEdit(source, site, orig, raw, spec) =
+    mkEdit(site.lo, site.hi, orig, separateTokenBoundaries(source, site.lo, site.hi, raw), spec)
 
 unaryCandidatesFor(source, site, spec) =
-    orig = substring(source, site.lo, site.hi) ?: ""
-    inner = substring(source, site.innerLo, site.innerHi) ?: ""
-    repl = separateTokenBoundaries(source, site.lo, site.hi, inner)
-    [CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = orig, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `${repl}`")]
-
-condCandidate(source, site, spec, orig, target) =
-    repl = separateTokenBoundaries(source, site.lo, site.hi, target)
-    CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = orig, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `${repl}`")
+    [sepEdit(source, site, sliceSpan(source, site.lo, site.hi), sliceSpan(source, site.innerLo, site.innerHi), spec)]
 
 condCandidatesFor(source, site, spec) =
-    orig = substring(source, site.lo, site.hi) ?: ""
-    targets = filterList ["True", "False"] (\t => t != orig)
-    mapList targets (\t => condCandidate(source, site, spec, orig, t))
+    orig = sliceSpan(source, site.lo, site.hi)
+    mapList (filterList ["True", "False"] (\t => t != orig)) (\t => sepEdit(source, site, orig, t, spec))
 
 callCandidatesFor(source, site, spec) =
-    orig = substring(source, site.lo, site.hi) ?: ""
-    [CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = orig, editRepl = "pass", editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `pass`")]
+    [mkEdit(site.lo, site.hi, sliceSpan(source, site.lo, site.hi), "pass", spec)]
 
 kindForSpecId opId =
     match opId
@@ -53,7 +46,7 @@ siteCandidatesForSpec(source, spec, site) =
                 "un" => unaryCandidatesFor(source, site, spec)
                 "cond" => condCandidatesFor(source, site, spec)
                 "call" => callCandidatesFor(source, site, spec)
-                _ => tokenCandidatesFor(site, spec)
+                _ => tokenCandidatesFor(site.lo, site.hi, site.token, spec)
 
 collectForSpec(source, sites, enabled, acc, spec) =
     match isOperatorEnabled(spec, enabled)
@@ -65,10 +58,8 @@ collectPythonCandidates(source, sites, enabled) =
 
 emitOneFile(parsed, enabled, acc) =
     jf = parsed.jobFile
-    use directives <- andThen (parseSuppressions(jf.source, jf.lineStarts, "#", parsed.comments))
     candidates = collectPythonCandidates(jf.source, parsed.sites, enabled)
-    emitted = emitCandidates(generatorName (), jf.sourceFile.path, jf.source, jf.lineStarts, parsed.enclosing, directives, parsed.arid, parsed.equiv, candidates, acc.mutants, acc.skipped)
-    use _ <- andThen (ensureAllMatched(jf.sourceFile.path, emitted.directives))
+    use emitted <- andThen (emitFileMutants(generatorName (), jf, "#", parsed.enclosing, parsed.comments, parsed.arid, parsed.equiv, candidates, acc.mutants, acc.skipped))
     Success(value = PyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
 
 emitParsedFiles(parsedList, enabled, acc) =

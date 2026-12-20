@@ -7,59 +7,43 @@ utf8AndBoundariesFixture () =
     "def edges(a, b, s, whole):\n    e1 = \"🎉🎉==xy\" == s\n    e2 = \"# mutantkit: ignore all -- text inside string\"\n    # mutantkit: ignore arithmetic -- non-ascii é→🎉\n    n1 = len(\"é→🎉\") + a # trailing é→🎉\n    if(a < b):\n        return-a\n    if not-b:\n        return not {whole}\n    return -1if e1 else -len({whole})\n\nclass A:\n    def f(self, x):\n        return x + 1\n\nclass B:\n    class Inner:\n        def f(self, x):\n            return x + 1\n\nt1 = 1 + 2\nt2 = 1 +  2\nnotify(\n    a,\n    b,\n)  # mutantkit: ignore calldeletion -- multiline call\n"
 
 verifyPyDescribed reply =
-    match reply
-        GeneratorDescribed info =>
-            expect info.name "mutantkit-python"
-            expect info.modelVersion (modelVersion ())
-            expect info.schemata false
-            expect (listLength info.operators) 8
-            expect info.languages ["python"]
-            expect info.suffixes [".py"]
-        _ => expect "not-described" "GeneratorDescribed"
+    verifyDescribedInfo(reply, "mutantkit-python", 8, ["python"], [".py"])
 
 verifyRichOperators(muts, skipped) =
-    expect (opPairsFor(muts, "core/arithmetic.swap")) ["%->*", "*->/", "+->-", "-->+", "/->*"]
-    expect (opPairsFor(muts, "core/relational.boundary")) ["<-><=", "<=-><", ">->>=", ">=->>"]
-    expect (opPairsFor(muts, "core/relational.negate")) ["!=->==", "<->>=", "<=->>", "==->!=", ">-><=", ">=-><"]
-    expect (opPairsFor(muts, "core/logical.swap")) ["and->or", "or->and"]
+    verifyCoreBinaryOperators(muts, ["and->or", "or->and"])
     expect (opPairsFor(muts, "core/literal.boolean")) ["False->True"]
     expect (opPairsFor(muts, "core/unary.remove")) ["-b->b", "not flag->flag"]
     expect (opPairsFor(muts, "core/call.remove")) ["notify((yield))->pass", "notify(v)->pass", "notify(x := 1)->pass", "super()->pass"]
-    expect (hasAridRule(skipped, "logging-call")) true
+    expect (hasSkipMatching(skipped, \s => isAridRule(s, "logging-call"))) true
     expect (hasSuppressedReason(skipped, "rich.py", 11, "intentional sentinel")) true
-    expect (hasEquivSkip(skipped, "-", "+")) true
+    expect (hasSkipMatching(skipped, \s => isEquivSkip(s, "-", "+"))) true
 
-checkBoundariesAndNestedIds(dir) =
+type EditPair =
+    eOrig : string
+    eRepl : string
+
+ep(eOrig, eRepl) = EditPair(eOrig = eOrig, eRepl = eRepl)
+
+checkBoundariesAndNestedIds dir =
     src = utf8AndBoundariesFixture ()
-    writeEntry(dir, "edges.py", src)
-    gen = unwrapGen (generatePyOne("python3", dir, fileEntryText("edges.py", src, "python")))
-    muts = gen.mutants
-    _ = checkPySpansAndParse("edges", src, muts)
+    gen = genPyText(dir, "edges.py", src)
+    _ = checkPySpansAndParse("edges", src, gen.mutants)
     expect (hasSuppressedReason(gen.skipped, "edges.py", 5, "non-ascii é→🎉")) true
     expect (hasSuppressedReason(gen.skipped, "edges.py", 23, "multiline call")) true
-    expect (foldList muts false (\(ok, m) => ok || (m.original == "(a < b)" && m.replacement == " True"))) true
-    expect (foldList muts false (\(ok, m) => ok || (m.original == "-a" && m.replacement == " a"))) true
-    expect (foldList muts false (\(ok, m) => ok || (m.original == "-1" && m.replacement == "1 "))) true
-    expect (foldList muts false (\(ok, m) => ok || (m.original == "not {whole}" && m.replacement == "{whole}"))) true
-    expect (foldList muts false (\(ok, m) => ok || (m.original == "-len({whole})" && m.replacement == "len({whole})"))) true
-    expect (foldList muts false (\(ok, m) => ok || (m.span.startLine == 2 && m.original == "==" && m.replacement == "!="))) true
+    expectedEdits = [ep("(a < b)", " True"), ep("-a", " a"), ep("-1", "1 "), ep("not {whole}", "{whole}"), ep("-len({whole})", "len({whole})"), ep("==", "!=")]
+    forEachList expectedEdits (\p => expectMutantEdit(gen.mutants, p.eOrig, p.eRepl))
 
 checkIdStabilityAndFilters(dir, origIds) =
     shifted = "\n\nimport os\n\n${richPythonFixture ()}\n"
-    writeEntry(dir, "rich.py", shifted)
-    gShifted = unwrapGen (generatePyOne("python3", dir, fileEntryText("rich.py", shifted, "python")))
+    gShifted = genPyText(dir, "rich.py", shifted)
     expect origIds (mapList gShifted.mutants (\m => m.id))
     condSrc = "if False:\n    x = 1 + 2\n"
     writeEntry(dir, "cond.py", condSrc)
     onlyCond = unwrapGen (generatePyOps("python3", dir, fileEntryText("cond.py", condSrc, "python"), ["core/conditional.force"]))
-    expect (foldList onlyCond.mutants false (\(ok, m) => ok || (m.original == "False" && m.replacement == "True"))) true
-    emptySrc = ""
-    writeEntry(dir, "empty.py", emptySrc)
-    gEmpty = unwrapGen (generatePyOne("python3", dir, fileEntryText("empty.py", emptySrc, "python")))
-    expect (listLength gEmpty.mutants) 0
+    expectMutantEdit(onlyCond.mutants, "False", "True")
+    expect (listLength (genPyText(dir, "empty.py", "")).mutants) 0
     crlfSrc = "x = 1 + 2\r\ny = x - 3"
-    writeEntry(dir, "crlf.py", crlfSrc)
-    gCrlf = unwrapGen (generatePyOne("python3", dir, fileEntryText("crlf.py", crlfSrc, "python")))
+    gCrlf = genPyText(dir, "crlf.py", crlfSrc)
     expect (listLength gCrlf.mutants) 2
     _ = checkPySpansAndParse("crlf", crlfSrc, gCrlf.mutants)
 
@@ -69,7 +53,8 @@ testOperatorsFiltersAndStability () =
     writeEntry(dir, "rich.py", src)
     sf = fileEntryText("rich.py", src, "python")
     job = GenerateJob(root = dir, files = [sf], operatorIds = [])
-    replies = runPyBatch(PyGeneratorConfig(python = "python3"), [DescribeGenerator, Generate(_0 = job), Generate(_0 = job), Generate(_0 = GenerateJob(root = dir, files = [], operatorIds = [])), Weave(_0 = WeaveJob(root = dir, file = sf, mutantIds = [])), StopGenerator])
+    reqs = [DescribeGenerator, Generate(_0 = job), Generate(_0 = job), Generate(_0 = GenerateJob(root = dir, files = [], operatorIds = [])), Weave(_0 = WeaveJob(root = dir, file = sf, mutantIds = [])), StopGenerator]
+    replies = runPyReqs("python3", reqs)
     expect (listLength replies) 5
     verifyPyDescribed (replyAt(replies, 0))
     expect (encodeGeneratorReply (replyAt(replies, 1)) ?: "a") (encodeGeneratorReply (replyAt(replies, 2)) ?: "b")

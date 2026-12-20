@@ -13,15 +13,7 @@ type ParsedAst =
 binaryUsesChars flavor = flavor == "ml"
 
 readNonNegInt(obj, key, relPath, label) =
-    match jsonField obj key
-        Error _ => Error(message = "invalid ${label} in --ast-json for '${relPath}'")
-        Success raw =>
-            match jsonInt raw
-                Success n =>
-                    match n >= 0
-                        true => Success(value = n)
-                        false => Error(message = "invalid ${label} in --ast-json for '${relPath}'")
-                Error _ => Error(message = "invalid ${label} in --ast-json for '${relPath}'")
+    reqNonNegInt(obj, key, "invalid ${label} in --ast-json for '${relPath}'")
 
 readLineCol(obj, relPath) =
     use line <- andThen (readNonNegInt(obj, "line", relPath, "position.line"))

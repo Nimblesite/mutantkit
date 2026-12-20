@@ -16,12 +16,4 @@ callRemoveSpec "Replace unused call statement with pass"
 ]
 
 describeGeneratorInfo () =
-    GeneratorInfo(
-    name = generatorName (),
-    version = generatorVersion (),
-    modelVersion = modelVersion (),
-    languages = ["python"],
-    suffixes = [".py"],
-    operators = mapList (allOperatorSpecs ()) specToOperator,
-    schemata = false
-    )
+    buildGeneratorInfo(generatorName (), generatorVersion (), ["python"], [".py"], allOperatorSpecs ())

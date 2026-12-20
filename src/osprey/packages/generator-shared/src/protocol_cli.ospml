@@ -12,6 +12,17 @@ parseProtocol value =
         "tdbin" => Error(message = "protocol 'tdbin' awaits typeDiagram#96 (use json)")
         other => Error(message = "unknown protocol '${other}' (use json)")
 
+stripProtocolAcc(rest, acc) =
+    match rest
+        [] => Success(value = acc)
+        ["--protocol"] => Error(message = "--protocol expects json")
+        ["--protocol", val, ...tail] =>
+            use _ <- andThen (parseProtocol val)
+            stripProtocolAcc(tail, acc)
+        [head, ...tail] => stripProtocolAcc(tail, listAppend acc head)
+
+stripProtocolFlag argv = stripProtocolAcc(argv, [])
+
 dispatchRequest(pluginName, describeFn, generateFn, req) =
     match req
         DescribeGenerator => Some(value = GeneratorDescribed(_0 = describeFn ()))

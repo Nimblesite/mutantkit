@@ -1,8 +1,3 @@
 // Executable entry point for the `mutantkit-ospreyast` program plugin [ARCH-PLUGIN-FORMS] [GENERATOR-OSPREY].
 
-main () =
-    match parseCliArgs (args ())
-        Error msg =>
-            print "${generatorName ()}: ${msg}"
-            1
-        Success cfg => serveStdinLoop(generatorName (), describeGeneratorInfo, \job => generateJob(cfg, job))
+main () = runPluginMain(generatorName (), parseCliArgs, describeGeneratorInfo, generateJob)

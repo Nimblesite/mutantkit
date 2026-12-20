@@ -27,12 +27,12 @@ canonicalPath path =
         true => Success(value = stripLineBreak cap.outText)
         false => Error(message = trim cap.errText)
 
-rootErr(root, res) =
-    mapErr(res, \err => "invalid project root '${root}': ${err}")
+prefixErr(prefix, res) =
+    mapErr(res, \err => "${prefix}: ${err}")
 
 canonicalRoot root =
-    use canon <- andThen (rootErr(root, canonicalPath root))
-    use _ <- andThen (rootErr(root, listDir canon))
+    use canon <- andThen (prefixErr("invalid project root '${root}'", canonicalPath root))
+    use _ <- andThen (prefixErr("invalid project root '${root}'", listDir canon))
     Success(value = canon)
 
 isSafeRelative rel =
@@ -57,12 +57,10 @@ verifyJoinedTarget(canonRoot, rel, joined) =
         true => Success(value = canon)
         false => Error(message = "path '${rel}' escapes project root via symlink")
 
-readErr(relPath, res) =
-    mapErr(res, \err => "cannot read '${relPath}': ${err}")
-
 readVerifiedSource(absPath, file) =
-    use size <- andThen (readErr(file.path, fileSize absPath))
-    use bytes <- andThen (readErr(file.path, readFileBytes(absPath, 0, size)))
+    errPfx = "cannot read '${file.path}'"
+    use size <- andThen (prefixErr(errPfx, fileSize absPath))
+    use bytes <- andThen (prefixErr(errPfx, readFileBytes(absPath, 0, size)))
     actualHash = sha256Bytes bytes
     match actualHash == file.contentHash
         false => Error(message = "content hash mismatch for '${file.path}': expected ${file.contentHash}, got ${actualHash}")
@@ -70,7 +68,7 @@ readVerifiedSource(absPath, file) =
             match checkUtf8Bytes bytes == 0
                 false => Error(message = "'${file.path}' is not valid UTF-8")
                 true =>
-                    use text <- andThen (readErr(file.path, readFile absPath))
+                    use text <- andThen (prefixErr(errPfx, readFile absPath))
                     Success(value = VerifiedSource(absPath = absPath, source = text))
 
 prepareJobFilesAcc(canonRoot, files, seenPaths, seenTargets, acc) =

@@ -22,12 +22,9 @@ effectiveFlavor(cliFlavor, file) =
                 "osprey-ml" => Success(value = "ml")
                 other => Error(message = "unsupported language '${other}' (mutantkit-ospreyast supports osprey and osprey-ml; other flavors await osprey#790)")
 
-siteCandidatesForSpec(site, start, endPos, spec) =
-    mapList (replacementsFor(spec, site.op)) (\repl => CandidateEdit(editStart = start, editEnd = endPos, editOrig = site.op, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${site.op}` becomes `${repl}`"))
-
 appendSpecCandidates(site, start, endPos, enabled, acc, spec) =
     match isOperatorEnabled(spec, enabled)
-        true => listConcat acc (siteCandidatesForSpec(site, start, endPos, spec))
+        true => listConcat acc (tokenCandidatesFor(start, endPos, site.op, spec))
         false => acc
 
 candidatesForSite(site, start, endPos, enabled) =
@@ -51,10 +48,8 @@ processPreparedFile(cfg, jf, enabled, acc) =
     file = jf.sourceFile
     use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
     use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
-    use directives <- andThen (parseSuppressions(jf.source, jf.lineStarts, "//", parsed.commentRanges))
     use candidates <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
-    emitted = emitCandidates(generatorName (), file.path, jf.source, jf.lineStarts, parsed.enclosing, directives, [], [], candidates, acc.mutants, acc.skipped)
-    use _ <- andThen (ensureAllMatched(file.path, emitted.directives))
+    use emitted <- andThen (emitFileMutants(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc.mutants, acc.skipped))
     Success(value = OspreyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
 
 processPreparedList(cfg, files, enabled, acc) =
