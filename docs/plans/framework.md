@@ -10,7 +10,7 @@ Rust is banned. Nothing is added to `src/toolchain/`; each crate is replaced in 
 - [x] The `python` example generator in Osprey over the project interpreter's `ast` (rank 2b), on the shared generator library; `tests/fixtures/conform/python` and every list and run step of the round trip pass on it with the same survivors ([GENERATOR-EXAMPLES], [GENERATOR-SHARED], [CONFORM-SUITE]) (ede2f27, 375ae10)
 - [x] `mutantkit-treesitter`, `packs/` and every Dart fixture that needs them deleted, in the commit after the `python` generator lands; nothing in this repository parses Dart ([GENERATOR-PARSER], [GENERATOR-EXAMPLES]) (ce57dfc)
 - [ ] `mutantkit-exec` → Osprey's process builtins when osprey#786, #787 and #788 ship; its e2e cases become engine tests ([RUNNER-COMMAND-EXEC])
-- [ ] `mutantkit-model` deleted with the last Rust program; the round trip becomes Osprey against the shared conformance corpus ([MODEL-SOURCE])
+- [x] `mutantkit-model` deleted; the round trip is Osprey against the shared conformance corpus, and the helper's tests assert its exact status JSON ([MODEL-SOURCE])
 - [ ] `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor deleted; the version moves to the Osprey package manifest ([RELEASE-VERSION]); `make _lint` fails on any `.rs` or `Cargo.toml` in the tree
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]

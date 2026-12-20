@@ -9,5 +9,4 @@ exclude = [
   "src/osprey/packages/model/src/json_decode.ospml",
   "src/osprey/packages/model/src/json_encode.ospml",
   "src/osprey/packages/model/src/types.ospml",
-  "src/toolchain/crates/mutantkit-model/src/generated.rs",
 ]

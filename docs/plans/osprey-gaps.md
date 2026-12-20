@@ -11,7 +11,6 @@ Two legacy Rust crates remain under `src/toolchain/` from before Rust was banned
 | Legacy crate | Replaced by |
 | --- | --- |
 | `mutantkit-exec` | Osprey's own process builtins when [osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787) and [#788](https://github.com/Nimblesite/osprey/issues/788) ship ([RUNNER-COMMAND-EXEC]) |
-| `mutantkit-model` | Deleted with `mutantkit-exec`: the Osprey model code generated from [docs/models/mutation.td](../models/mutation.td) becomes the only generated output ([MODEL-SOURCE]) |
 
 When the last crate goes, so do `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor; the one version ([RELEASE-VERSION]) moves to the Osprey package manifest.
 

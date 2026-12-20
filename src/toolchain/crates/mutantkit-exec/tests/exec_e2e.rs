@@ -7,7 +7,6 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mutantkit_model::{CommandEnd, Deadline, ExitCode, decode_json_line};
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mk-exec-{label}-{}", std::process::id()));
@@ -16,16 +15,8 @@ fn temp_dir(label: &str) -> PathBuf {
     dir
 }
 
-fn read_status(path: &Path) -> CommandEnd {
-    let raw = fs::read_to_string(path).unwrap_or_default();
-    let trimmed = raw.trim();
-    match decode_json_line("CommandEnd", trimmed) {
-        Ok(end) => end,
-        Err(err) => {
-            assert_eq!(format!("{err}"), "", "bad CommandEnd JSON: {trimmed}");
-            CommandEnd::Died(String::new())
-        }
-    }
+fn read_status(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_default().trim().to_owned()
 }
 
 fn run_exec(args: &[&str]) -> i32 {
@@ -72,7 +63,7 @@ fn wait_until_dead(pid: u32, max: Duration) -> bool {
     !pid_alive(pid)
 }
 
-fn run_sh(deadline: &str, status: &Path, script: &str) -> CommandEnd {
+fn run_sh(deadline: &str, status: &Path, script: &str) -> String {
     let st = status.to_string_lossy().into_owned();
     assert_eq!(run_exec(&["--deadline-ms", deadline, "--status", &st, "--", "sh", "-c", script]), 0);
     read_status(status)
@@ -83,9 +74,9 @@ fn exit_codes_missing_program_signal_and_no_deadline() {
     let dir = temp_dir("basic");
     let st = |name: &str| dir.join(format!("{name}.json"));
 
-    assert_eq!(run_sh("5000", &st("ok"), "exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
-    assert_eq!(run_sh("5000", &st("rc3"), "exit 3"), CommandEnd::Exited(ExitCode { code: 3 }));
-    assert_eq!(run_sh("0", &st("nodead"), "sleep 0.12; exit 0"), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(run_sh("5000", &st("ok"), "exit 0"), r#"{"Exited":{"code":0}}"#);
+    assert_eq!(run_sh("5000", &st("rc3"), "exit 3"), r#"{"Exited":{"code":3}}"#);
+    assert_eq!(run_sh("0", &st("nodead"), "sleep 0.12; exit 0"), r#"{"Exited":{"code":0}}"#);
 
     // Missing program with JSON-escapable chars in its name verifies escape_json and Died.
     let weird = "/nonexistent/mk\"\\\n\r\t\x01prog";
@@ -94,17 +85,17 @@ fn exit_codes_missing_program_signal_and_no_deadline() {
         run_exec(&["--deadline-ms", "0", "--status", &weird_st.to_string_lossy(), "--", weird]),
         0
     );
-    assert!(matches!(read_status(&weird_st), CommandEnd::Died(why) if why.contains("spawn")));
+    assert!(read_status(&weird_st).starts_with(r#"{"Died":"#) && read_status(&weird_st).contains("spawn"));
 
     // Child killed externally by signal 9 -> Died naming the signal.
     #[cfg(unix)]
-    assert_eq!(run_sh("5000", &st("sig9"), "kill -9 $$"), CommandEnd::Died("killed by signal 9".to_owned()));
+    assert_eq!(run_sh("5000", &st("sig9"), "kill -9 $$"), r#"{"Died":"killed by signal 9"}"#);
 
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
-fn wait_for_status(path: &Path, max: Duration) -> CommandEnd {
+fn wait_for_status(path: &Path, max: Duration) -> String {
     let deadline = Instant::now() + max;
     while Instant::now() < deadline
         && !fs::read_to_string(path).is_ok_and(|s| !s.trim().is_empty())
@@ -122,7 +113,7 @@ fn sleeper_spec(dir: &Path, name: &str, preamble: &str, tail: &str) -> (PathBuf,
 }
 
 #[cfg(unix)]
-fn assert_tree_cleaned(dir: &Path, name: &str, deadline: &str, tail: &str, expected: &CommandEnd) {
+fn assert_tree_cleaned(dir: &Path, name: &str, deadline: &str, tail: &str, expected: &str) {
     let (st, pid_file, script) = sleeper_spec(dir, name, "", tail);
     assert_eq!(&run_sh(deadline, &st, &script), expected);
     let gc = wait_for_pid_file(&pid_file);
@@ -146,8 +137,8 @@ fn spawn_sleeper_helper(dir: &Path, name: &str, deadline: &str, preamble: &str, 
 #[test]
 fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
     let dir = temp_dir("trees");
-    assert_tree_cleaned(&dir, "leaked", "5000", "exit 0", &CommandEnd::Exited(ExitCode { code: 0 }));
-    assert_tree_cleaned(&dir, "timeout", "400", "sleep 30", &CommandEnd::TimedOut(Deadline { millis: 400 }));
+    assert_tree_cleaned(&dir, "leaked", "5000", "exit 0", r#"{"Exited":{"code":0}}"#);
+    assert_tree_cleaned(&dir, "timeout", "400", "sleep 30", r#"{"TimedOut":{"millis":400}}"#);
 
     // Parent death: spawn a parent shell that runs mutantkit-exec, then SIGKILL the parent shell.
     let st2 = dir.join("pdeath.json");
@@ -172,7 +163,7 @@ fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
     let _ = Command::new("kill").args(["-9", &parent.id().to_string()]).status();
     let _ = parent.wait();
     assert!(wait_until_dead(gc2, Duration::from_secs(2)), "grandchild {gc2} survived parent SIGKILL");
-    assert_eq!(wait_for_status(&st2, Duration::from_secs(2)), CommandEnd::Died("parent process died".to_owned()));
+    assert_eq!(wait_for_status(&st2, Duration::from_secs(2)), r#"{"Died":"parent process died"}"#);
 
     // SIGTERM / SIGINT directly to mutantkit-exec, or to its process group when the child traps
     // the signal and exits non-zero, must kill the tree and record Died (never false kill, [SCORE-HONEST]).
@@ -193,7 +184,7 @@ fn deadline_kills_entire_process_tree_and_parent_death_cleans_grandchildren() {
         let _ = Command::new("kill").args([flag, &target]).status();
         assert_eq!(child.wait().ok().and_then(|s| s.code()), Some(0), "{name} helper should exit cleanly");
         assert!(wait_until_dead(gc, Duration::from_secs(2)), "{name} grandchild {gc} survived");
-        assert_eq!(read_status(&out_json), CommandEnd::Died(format!("interrupted by signal {sig}")));
+        assert_eq!(read_status(&out_json), format!(r#"{{"Died":"interrupted by signal {sig}"}}"#));
     }
 
     // Killing the helper's process group (as Osprey v0.47.0's #770 watchdog does on engine SIGKILL) must also kill
@@ -267,7 +258,7 @@ fn status_file_refuses_stale_fifo_symlink_and_forged_replacements() {
     let ro_status = dir.join("ro-forged.json");
     let ro_script = format!("printf '{{\"Exited\":{{\"code\":0}}}}\\n                                    ' > '{0}'; chmod 444 '{0}'; exit 1", ro_status.display());
     assert_eq!(run_sh_exit(&ro_status, &ro_script), 0);
-    assert_eq!(read_status(&ro_status), CommandEnd::Exited(ExitCode { code: 1 }));
+    assert_eq!(read_status(&ro_status), r#"{"Exited":{"code":1}}"#);
     let _ = Command::new("chmod").args(["644", &ro_status.to_string_lossy()]).status();
 
     // (e) Child unlinks --status and writes a forged Exited(0) file (or deletes it) -> exit 2.
@@ -313,7 +304,7 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     let upper = "tr a-z A-Z; echo done";
     let st1 = path("s1.json");
     assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st1, "--stdin", &input, "--stdout", &out, "--", "sh", "-c", upper]), 0);
-    assert_eq!(read_status(Path::new(&st1)), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(read_status(Path::new(&st1)), r#"{"Exited":{"code":0}}"#);
     assert_eq!(fs::read_to_string(&out).unwrap_or_default(), "ONE\nTWO é\ndone\n");
     // The reply file is new each time: an existing file or a link is never written through.
     assert!(fs::write(path("victim.txt"), "keep").is_ok());
@@ -339,10 +330,10 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
     // Only stdin: output is inherited. A plugin that hangs on its input is killed at the deadline.
     let st2 = path("s2.json");
     assert_eq!(run_exec(&["--deadline-ms", "5000", "--status", &st2, "--stdin", &input, "--", "sh", "-c", "cat > /dev/null"]), 0);
-    assert_eq!(read_status(Path::new(&st2)), CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_eq!(read_status(Path::new(&st2)), r#"{"Exited":{"code":0}}"#);
     let (st3, slow) = (path("s3.json"), path("slow.txt"));
     assert_eq!(run_exec(&["--deadline-ms", "300", "--status", &st3, "--stdout", &slow, "--", "sh", "-c", "echo started; sleep 30"]), 0);
-    assert_eq!(read_status(Path::new(&st3)), CommandEnd::TimedOut(Deadline { millis: 300 }));
+    assert_eq!(read_status(Path::new(&st3)), r#"{"TimedOut":{"millis":300}}"#);
     assert_eq!(fs::read_to_string(&slow).unwrap_or_default(), "started\n");
 
     // `--stderr` captures stderr to a new file without pipes, refusing existing files, links and missing values.
@@ -354,7 +345,7 @@ fn stdin_and_stdout_files_carry_a_plugin_conversation() {
         ]),
         0
     );
-    assert_eq!(read_status(Path::new(&st4)), CommandEnd::Exited(ExitCode { code: 254 }));
+    assert_eq!(read_status(Path::new(&st4)), r#"{"Exited":{"code":254}}"#);
     assert_eq!(fs::read_to_string(&both_out).unwrap_or_default(), "out-line\n");
     assert_eq!(fs::read_to_string(&both_err).unwrap_or_default(), "err-line\n");
     for (idx, taken) in [&both_err, &path("link.txt")].iter().enumerate() {
@@ -408,7 +399,7 @@ fn run_piped_with_guard(args: &[String], max_wait: Duration) -> Option<std::proc
 }
 
 #[cfg(unix)]
-fn assert_daemons_killed(dir: &Path, label: &str, deadline: &str, script: &str, pid_names: &[&str], expected: &CommandEnd) {
+fn assert_daemons_killed(dir: &Path, label: &str, deadline: &str, script: &str, pid_names: &[&str], expected: &str) {
     let status_path = dir.join(format!("{label}.json"));
     let pid_files: Vec<PathBuf> = pid_names.iter().map(|n| dir.join(n)).collect();
     let mut args: Vec<String> = vec![
@@ -452,7 +443,7 @@ if os.fork() == 0:
     time.sleep(30); os._exit(0)
 time.sleep(30)
 "#;
-    assert_daemons_killed(&dir, "s1", "350", script1, &["gc1.pid"], &CommandEnd::TimedOut(Deadline { millis: 350 }));
+    assert_daemons_killed(&dir, "s1", "350", script1, &["gc1.pid"], r#"{"TimedOut":{"millis":350}}"#);
 
     // Case 2: setsid() grandchild + great-grandchild spawned by a command that exits 0 cleanly.
     let script2 = r#"
@@ -468,7 +459,7 @@ while not (os.path.exists(sys.argv[1]) and os.path.exists(sys.argv[2])):
     time.sleep(0.01)
 time.sleep(0.15)
 "#;
-    assert_daemons_killed(&dir, "s2", "5000", script2, &["gc2.pid", "ggc2.pid"], &CommandEnd::Exited(ExitCode { code: 0 }));
+    assert_daemons_killed(&dir, "s2", "5000", script2, &["gc2.pid", "ggc2.pid"], r#"{"Exited":{"code":0}}"#);
 
     // Case 3: double-forked setsid() daemons (without exec and with exec) whose intermediate parent
     // exits immediately (<50 ms poll), reparenting leaves to PID 1 with a dead pgid.
@@ -489,7 +480,7 @@ double_fork(sys.argv[1], False)
 double_fork(sys.argv[2], True)
 time.sleep(30)
 "#;
-    assert_daemons_killed(&dir, "s3", "300", script3, &["d1.pid", "d2.pid"], &CommandEnd::TimedOut(Deadline { millis: 300 }));
+    assert_daemons_killed(&dir, "s3", "300", script3, &["d1.pid", "d2.pid"], r#"{"TimedOut":{"millis":300}}"#);
 
     let _ = fs::remove_dir_all(&dir);
 }

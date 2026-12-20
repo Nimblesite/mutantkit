@@ -1,6 +1,5 @@
 [workspace]
 members = [
-    "crates/mutantkit-model",
     "crates/mutantkit-exec",
 ]
 resolver = "2"

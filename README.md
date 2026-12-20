@@ -67,7 +67,7 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
   <tr><td>Your language</td><td>A generator over your language's own parser and, if you want speed, a runner. Until then the <code>command</code> runner works with any test command</td></tr>
 </table>
 
-<p><b>MutantKit is written in Osprey. Rust is banned.</b> Two legacy Rust crates remain under <code>src/toolchain/</code> from before that rule (<code>mutantkit-model</code> and <code>mutantkit-exec</code>): nothing is added to them, and both will be deleted once <a href="https://github.com/Nimblesite/osprey/issues/786">osprey#786</a>, <a href="https://github.com/Nimblesite/osprey/issues/787">#787</a> and <a href="https://github.com/Nimblesite/osprey/issues/788">#788</a> ship. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
+<p><b>MutantKit is written in Osprey. Rust is banned.</b> One legacy Rust crate remains under <code>src/toolchain/</code> from before that rule (<code>mutantkit-exec</code>): nothing is added to it, and it will be deleted once <a href="https://github.com/Nimblesite/osprey/issues/786">osprey#786</a>, <a href="https://github.com/Nimblesite/osprey/issues/787">#787</a> and <a href="https://github.com/Nimblesite/osprey/issues/788">#788</a> ship. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
 
 <h2>What it promises</h2>
 

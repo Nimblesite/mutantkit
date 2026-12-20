@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# [PROTOCOL-MESSAGES] Cross-language round-trip test: Rust emits every message in mutation.td
-# (after a tdbin cycle), Osprey decodes every message into typed values and re-encodes them,
-# and Rust decodes Osprey's output and asserts exact structural equality + tdbin round-trip. Then the Osprey
+# [PROTOCOL-MESSAGES] Model round trip: Osprey decodes every message in the shared corpus into typed values and
+# re-encodes them; the result must equal the corpus structurally and be a byte-exact fixed point. Then the Osprey
 # Python generator answers a Generate request and `mutantkit list` prints exactly
 # tests/fixtures/list/python/expected.txt.
 set -euo pipefail
@@ -20,26 +19,24 @@ mkdir -p "$work"
 trap 'rm -rf "$work"' EXIT
 
 corpus="tests/conformance/protocol-messages.json"
-from_rust="$work/from_rust.json"
 from_osprey="$work/from_osprey.json"
 from_osprey_2="$work/from_osprey_2.json"
 osprey_rt="$work/osprey_roundtrip${exe}"
 
-echo "==> Step 1: Rust decodes corpus, cycles every message through tdbin, writes JSON"
-cargo run --quiet --manifest-path src/toolchain/Cargo.toml --example roundtrip_cli -- emit "$corpus" "$from_rust"
-
-echo "==> Step 2: Osprey compiles round-trip driver, reads Rust JSON, decodes typed values, re-encodes JSON"
+echo "==> Step 1: Osprey decodes the corpus into typed values and re-encodes it; the result equals the corpus"
 "$osprey_bin" build src/osprey/packages/model/roundtrip --warnings-as-errors -o "$osprey_rt"
-"$osprey_rt" "$from_rust" "$from_osprey"
+"$osprey_rt" "$corpus" "$from_osprey"
+python3 -I -c 'import json, sys; a, b = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:]); sys.exit(0 if a == b else "Osprey re-encoding differs from the corpus")' "$corpus" "$from_osprey"
 
-echo "==> Step 3: Rust reads Osprey JSON, asserts exact equality and tdbin round-trip"
-cargo run --quiet --manifest-path src/toolchain/Cargo.toml --example roundtrip_cli -- verify "$from_rust" "$from_osprey"
-
-echo "==> Step 4: Osprey re-reads its own JSON and Rust verifies stability"
+echo "==> Step 2: Osprey re-reads its own output and writes the same bytes (fixed point)"
 "$osprey_rt" "$from_osprey" "$from_osprey_2"
-cargo run --quiet --manifest-path src/toolchain/Cargo.toml --example roundtrip_cli -- verify "$from_rust" "$from_osprey_2"
+cmp "$from_osprey" "$from_osprey_2"
 
-echo "==> Step 5: \`mutantkit list\` drives the Osprey Python generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
+echo "==> Step 3: a corrupted corpus is refused"
+printf '{"generatorRequests": [{"Generate": {"root": 7}}]}' > "$work/bad.json"
+! "$osprey_rt" "$work/bad.json" "$work/bad-out.json" 2>/dev/null || { echo "round trip accepted a corrupted corpus"; exit 1; }
+
+echo "==> Step 4: \`mutantkit list\` drives the Osprey Python generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
 cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-exec
 exec_bin="$PWD/src/toolchain/target/debug/mutantkit-exec${exe}"
 "$osprey_bin" build src/osprey/packages/engine/cli --warnings-as-errors -o "$work/mutantkit${exe}"
@@ -49,7 +46,7 @@ python_gen_bin="$PWD/$work/mutantkit-python${exe}"
   --source main.py --source pkg --exec "$exec_bin" --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
 diff -u tests/fixtures/list/python/expected.txt "$work/python-list.txt"
 
-echo "==> Step 6: \`mutantkit report\` emits elements-json validated against pinned schema [REPORT-ELEMENTS]"
+echo "==> Step 5: \`mutantkit report\` emits elements-json validated against pinned schema [REPORT-ELEMENTS]"
 schema="tests/conformance/mutation-testing-report-schema.json"
 mkdir -p "$work/run" "$work/run-err"
 cp tests/fixtures/report/events.jsonl "$work/run/events.jsonl"
@@ -67,7 +64,7 @@ set -e
 [ "$err_rc" -eq 2 ] || { echo "expected exit 2 on RuntimeError run, got $err_rc"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-err/mutation-report.json"
 
-echo "==> Step 7: untrusted paths, foreign replies, and terminal/source escapes refused [SAFETY-INPUT]"
+echo "==> Step 6: untrusted paths, foreign replies, and terminal/source escapes refused [SAFETY-INPUT]"
 python3 - "$work/mutantkit${exe}" "$work" "$exec_bin" <<'PY'
 import json, pathlib, subprocess, sys
 
@@ -104,7 +101,7 @@ assert "TOP_SECRET_OUTSIDE_ROOT_SENTINEL" not in report_text, "outside file leak
 PY
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-escape/mutation-report.json"
 
-echo "==> Step 8: \`mutantkit run\` drives the Osprey Python AST generator, matches the fixture's survivors, and the oracle proves them [GENERATOR-EXAMPLES] [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
+echo "==> Step 7: \`mutantkit run\` drives the Osprey Python AST generator, matches the fixture's survivors, and the oracle proves them [GENERATOR-EXAMPLES] [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
 conform=tests/fixtures/conform/python
 before=$(git status --porcelain -- "$conform")
 "$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --exec "$exec_bin" --generator "$python_gen_bin" > /dev/null
@@ -118,7 +115,7 @@ uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschem
 python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-run/events.jsonl" | tr -d '\r' > "$work/conform-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-survivors.txt"
 
-echo "==> Step 9: killing the engine mid-run leaves no process and the project untouched [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED]"
+echo "==> Step 8: killing the engine mid-run leaves no process and the project untouched [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED]"
 gc_pid_file="$PWD/$work/gc.pid"
 rm -f "$gc_pid_file"
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/killed-run" python .py \
@@ -143,7 +140,7 @@ for _ in $(seq 1 30); do kill -0 "$gc" 2> /dev/null || break; sleep 0.1; done
 ! kill -0 "$gc" 2> /dev/null || { kill -9 "$gc" 2> /dev/null || true; echo "grandchild $gc outlived the killed engine"; exit 1; }
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "the killed run changed the project"; exit 1; }
 
-echo "==> Step 10: Osprey AST generator + conformance fixture driven directly by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
+echo "==> Step 9: Osprey AST generator + conformance fixture driven directly by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
 "$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
 ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
 osprey_conform=tests/fixtures/conform/osprey
@@ -160,4 +157,4 @@ python3 -I scripts/conform-oracle.py "$osprey_conform/project" "$work/osprey-con
   --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-survivors.txt"
 diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-survivors.txt"
 
-echo "Cross-language Rust <-> Osprey JSON + tdbin round-trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python and Osprey conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"
+echo "Osprey model round trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python and Osprey conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"

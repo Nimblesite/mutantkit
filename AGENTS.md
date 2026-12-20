@@ -6,7 +6,7 @@
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey`) are in code; Phase R removes the last two legacy Rust crates (`mutantkit-exec`, `mutantkit-model`). Until osprey#786, #787 and #788 ship, every command runs under `mutantkit-exec` ([docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md)): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
+**Stage:** Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey`) are in code; Phase R removes the last legacy Rust crate (`mutantkit-exec`). Until osprey#786, #787 and #788 ship, every command runs under `mutantkit-exec` ([docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md)): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])

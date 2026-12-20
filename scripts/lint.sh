@@ -107,9 +107,6 @@ scripts/fetch-pinned.sh "https://github.com/Nimblesite/Deslop/releases/download/
 "$deslop_dir/deslop-$DESLOP_VERSION-$deslop_platform/deslop" . --nohtml --nojson --output "$cases/deslop" > /dev/null 2>&1 || { cat "$cases/deslop.txt"; exit 1; }
 head -2 "$cases/deslop.txt"
 
-echo "==> Pins that cannot source scripts/pins match it"
-grep -q "tag = \"v$TYPEDIAGRAM_VERSION\"" src/toolchain/crates/mutantkit-model/Cargo.toml || { echo "Cargo.toml's tdbin tag is not v$TYPEDIAGRAM_VERSION (scripts/pins)"; exit 1; }
-
 echo "==> Pinned mutation-testing-elements schema matches its SHA-256 and rejects invalid reports [REPORT-ELEMENTS]"
 elements_schema=tests/conformance/mutation-testing-report-schema.json
 elements_sha=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$elements_schema")

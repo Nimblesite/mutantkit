@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// [MODEL-SOURCE] Generate Rust (types + tdbin + serde) and Osprey ML (types + JSON codec) from
+// [MODEL-SOURCE] Generate Osprey ML (types + JSON codec) from
 // docs/models/mutation.td using the pinned typediagram-core parser and emitters. Pass --check to fail on drift.
 
 import fs from "node:fs";
@@ -154,7 +154,6 @@ const emitUnionDecoder = (decl) => {
 const generateAll = async (modelPath) => {
   const coreDir = findTypeDiagramCore();
   const { parser, model } = await import(pathToFileURL(path.join(coreDir, "dist/index.js")).href);
-  const { generateRustModule } = await import(pathToFileURL(path.join(coreDir, "dist/converters/rust-tdbin.js")).href);
   const { generateOspreyModule } = await import(pathToFileURL(path.join(coreDir, "dist/converters/osprey.js")).href);
 
   const source = fs.readFileSync(modelPath, "utf8");
@@ -166,13 +165,10 @@ const generateAll = async (modelPath) => {
   const version = /^# Model version: (\d+)$/m.exec(source)?.[1];
   if (!version) throw new Error(`${modelPath} has no "# Model version: N" line [PROTOCOL-VERSION]`);
 
-  const rustOut = generateRustModule(tdModel);
-  if (!rustOut.ok) throw new Error(parser.formatDiagnostics(rustOut.error));
   const ospreyTypesOut = generateOspreyModule(tdModel);
   if (!ospreyTypesOut.ok) throw new Error(parser.formatDiagnostics(ospreyTypesOut.error));
 
   const decls = tdModel.decls;
-  const rustCode = `${HEADER}\n#![allow(clippy::all, clippy::pedantic, clippy::nursery, dead_code)]\n\n/// The model version every peer states in its \`Describe\` reply [PROTOCOL-VERSION].\npub const MODEL_VERSION: i64 = ${version};\n\n${rustOut.value.trimEnd()}\n`;
   const ospreyTypes = `${HEADER}\n// The model version every peer states in its Describe reply [PROTOCOL-VERSION].\nmodelVersion () = ${version}\n\n${ospreyTypesOut.value.trimEnd()}\n`;
   const renderCodec = (recordFn, unionFn) =>
     `${HEADER}\n\n${decls.map((d) => (d.kind === "record" ? recordFn(d) : unionFn(d))).join("\n\n")}\n`;
@@ -180,7 +176,6 @@ const generateAll = async (modelPath) => {
   const ospreyDecode = renderCodec(emitRecordDecoder, emitUnionDecoder);
 
   return [
-    ["src/toolchain/crates/mutantkit-model/src/generated.rs", rustCode],
     ["src/osprey/packages/model/src/types.ospml", ospreyTypes],
     ["src/osprey/packages/model/src/json_encode.ospml", ospreyEncode],
     ["src/osprey/packages/model/src/json_decode.ospml", ospreyDecode],
