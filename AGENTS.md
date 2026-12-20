@@ -2,7 +2,7 @@
 
 **MutantKit:** a mutation testing framework for any language and any test tool. The engine is Osprey (ML flavor by default; another flavor where it is simpler). Languages are generators, test tools are runners, both behind one contract. [dart_mutant](https://github.com/Nimblesite/dart_mutant) and Osprey's own mutation testing are thin layers over it.
 
-🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. The Rust under `src/toolchain/` is legacy: its only allowed change is being ported to Osprey and deleted ([the plan](docs/plans/framework.md), first workstream). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
+🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. The Rust under `src/toolchain/` is legacy: its only allowed change is being replaced in Osprey and deleted ([the plan](docs/plans/framework.md), first workstream). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
@@ -12,7 +12,8 @@
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
 - ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]), and neither is load: a verdict must be the same at `--jobs 1` and `--jobs N` ([EXEC-LOAD]). False positive or false negative = 🛑 stop and tell the user
 - 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves. A formula in a cited source (score, deadline, sampling, subsumption) is the definition: the code implements it, names its key, and is proved or tested against it. ❌ an invented formula where a cited one exists
-- 🚚 **A port, not a rewrite.** The engine is a synthesis of [dart_mutant](https://github.com/Nimblesite/dart_mutant) and the specs ([MIGRATE-DART-MUTANT]): read how dart_mutant does a thing before writing it, carry its behaviour, flags and fixtures over, and say in the spec where MutantKit differs and why
+- 🚚 **dart_mutant is a starting point, not the exemplar** ([MIGRATE-DART-MUTANT]). The design comes from the research. Read how [dart_mutant](https://github.com/Nimblesite/dart_mutant) does a thing so its users lose nothing, keep it only where the research supports it, and say in the spec where MutantKit differs and why. ❌ "dart_mutant does it" as a reason
+- 🌳 **Parse with the language's own parser ([GENERATOR-PARSER]).** 1️⃣ its owners' C interface, in process → 2️⃣ its own compiler or parser library → 3️⃣ our own recursive-descent parser → 4️⃣ tree-sitter, last resort, only with the reason written in the spec. This repository ships example generators, not a product per language
 - 🧩 **One model.** [docs/models/mutation.td](docs/models/mutation.td) is the only definition of every type that crosses a role boundary ([MODEL-SOURCE]); code is generated from it
 
 ## 🏗️ Workspace

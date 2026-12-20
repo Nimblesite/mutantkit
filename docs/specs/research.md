@@ -2,7 +2,7 @@
 
 What is known about mutation testing, and which decision in the [framework spec](framework.md) each finding drives. Every paper below has a DOI that resolves; cite a paper elsewhere by its key (`[Offutt1996]`).
 
-This file began as [dart_mutant's research note](https://github.com/Nimblesite/dart_mutant/blob/main/docs/specs/mutation-testing-research.md), which surveyed tools and chose AST-based mutation in Rust for one language. It keeps that note's tool survey, drops what was specific to Dart, and adds the scholarly work the note did not have.
+The published work decides the design. No tool is the exemplar, [dart_mutant](https://github.com/Nimblesite/dart_mutant) included: a tool's choice is kept only where a finding below supports it.
 
 ## The idea [RESEARCH-IDEA]
 
@@ -86,6 +86,23 @@ Checked in December 2026. The [mutation-testing digest](https://mutating.tech/bl
 | Hu2026 | Hu, Yao, Wei, Gong, Sun. *RIP-Guided Graph Evidence for LLM-Based Equivalent Mutant Detection.* ACM TOSEM, 2026. [doi:10.1145/3827622](https://doi.org/10.1145/3827622) | Giving the model reach, infect and propagate evidence from control and data flow improves its verdicts | [EQUIV-ADVICE] takes evidence a generator supplies |
 | Tandon2026 | Tandon, Dündar, Gebru, Marinov, Lou, Wang. *Re-evaluating Detection of Equivalent Mutants Using LLMs: We Should Properly Measure How Far We Are.* Proc. ACM Softw. Eng. (ISSTA), 2026. [doi:10.1145/3832250](https://doi.org/10.1145/3832250) | On new datasets every studied model-based detector degrades substantially | [EQUIV-ADVICE]: a model's equivalence verdict never changes the score |
 
+## How to read the code: level and parser [RESEARCH-PARSING]
+
+Where a mutant is made (text, syntax tree, typed tree, compiler output) and which parser reads the code. Drives [GENERATOR-PARSER].
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Hariri2019 | Hariri, Shi, Fernando, Mahmood, Marinov. *Comparing Mutation Testing at the Levels of Source Code and Compiler Intermediate Representation.* ICST 2019. [doi:10.1109/ICST.2019.00021](https://doi.org/10.1109/ICST.2019.00021) | The same operators at the source level and at the compiler's intermediate level: the source level makes far fewer mutants for the same useful ones, with closely correlated scores | A mutant is a source edit ([MODEL-MUTANT]); no generator works on compiler output |
+| Just2011 | Just, Schweiggert, Kapfhammer. *MAJOR: An Efficient and Extensible Tool for Mutation Analysis in a Java Compiler.* ASE 2011. [doi:10.1109/ASE.2011.6100138](https://doi.org/10.1109/ASE.2011.6100138) | Mutating the tree inside the language's own compiler is fast to generate and scaled to 373,000 lines and 406,000 mutants | The language's own front end comes first ([GENERATOR-PARSER]) |
+| Vercammen2023 | Vercammen, Demeyer, Borg, Pettersson, Hedin. *Mutation Testing Optimisations Using the Clang Front-End.* STVR 34(1), 2023. [doi:10.1002/stvr.1865](https://doi.org/10.1002/stvr.1865) | Built on the official C and C++ front end, the cost of compiling and running each mutant apart is engineered away, for a speedup of 2 to 30 | The official front end is also the route to [EXEC-SCHEMATA] |
+| Groce2018 | Groce, Holmes, Marinov, Shi, Zhang. *An Extensible, Regular-Expression-Based Tool for Multi-Language Mutant Generation.* ICSE Companion 2018. [doi:10.1145/3183440.3183485](https://doi.org/10.1145/3183440.3183485) | Rules over text reach any language cheaply, and pay for it: mutants that do not compile, mutants a parser would have found and missed, and no route to the faster execution strategies | No generator matches text without a tree |
+| Deb2024 | Deb, Jain, van Tonder, Le Goues, Groce. *Syntax Is All You Need: A Universal-Language Approach to Mutant Generation.* Proc. ACM Softw. Eng. 1 (FSE), 2024. [doi:10.1145/3643756](https://doi.org/10.1145/3643756) | Single-language tools are hard to write and maintain and are often abandoned; a syntax-only tool shared by many languages is better than text rules and works even for a language it has no rules for | What generators share is written once ([GENERATOR-SHARED]); the one honest case for a syntax-only parser ([GENERATOR-PARSER]) |
+| Pratt1973 | Pratt. *Top Down Operator Precedence.* POPL 1973. [doi:10.1145/512927.512931](https://doi.org/10.1145/512927.512931) | Expression parsing by precedence inside a hand-written top-down parser: small, linear time, easy to change | How MutantKit writes a parser when it must |
+| Ford2004 | Ford. *Parsing Expression Grammars: A Recognition-Based Syntactic Foundation.* POPL 2004. [doi:10.1145/964001.964011](https://doi.org/10.1145/964001.964011) | The formal model of a recursive-descent parser: ordered choice, never ambiguous, tokens and syntax in one description | The same |
+| Wagner1998 | Wagner, Graham. *Efficient and Flexible Incremental Parsing.* ACM TOPLAS 20(5), 1998. [doi:10.1145/293677.293678](https://doi.org/10.1145/293677.293678) | Reparsing after an edit by reusing the unchanged subtrees: the basis of editor parsers such as tree-sitter | Solves a problem a generator does not have (each file is parsed once), so it earns no rank ([GENERATOR-PARSER]) |
+
+[Petrovic2018] and [Petrovic2022] are the same finding in production: one service, a mutator per language, each on that language's own syntax tree.
+
 ## Tools surveyed [RESEARCH-TOOLS]
 
 | Tool | Languages | What MutantKit takes from it |
@@ -94,9 +111,9 @@ Checked in December 2026. The [mutation-testing digest](https://mutating.tech/bl
 | [Stryker](https://stryker-mutator.io/) | JS/TS, C#, Scala | The [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) report schema and its status names; mutant switching; incremental runs |
 | [cargo-mutants](https://mutants.rs/) | Rust | Never mutate the user's tree: work in copies; a baseline run before anything else |
 | [go-mutesting](https://github.com/zimmski/go-mutesting) | Go | Mutators as a small pluggable interface |
-| [universalmutator](https://github.com/agroce/universalmutator) | Any, by regular expression | One tool for many languages is wanted; rules over text produce invalid and misplaced mutants, so MutantKit's packs match syntax trees |
-| [mutation_test](https://pub.dev/packages/mutation_test) | Any, by XML text rules | The same lesson, and the starting point dart_mutant replaced |
-| [dart_mutant](https://github.com/Nimblesite/dart_mutant) | Dart | The tree-sitter generator, the operator list and the reports that MutantKit generalizes ([MIGRATE-DART-MUTANT]) |
+| [universalmutator](https://github.com/agroce/universalmutator) | Any, by regular expression | One tool for many languages is wanted; rules over text produce invalid and misplaced mutants ([Groce2018]), so every MutantKit generator works on a tree ([GENERATOR-PARSER]) |
+| [mutation_test](https://pub.dev/packages/mutation_test) | Any, by XML text rules | The same lesson |
+| [dart_mutant](https://github.com/Nimblesite/dart_mutant) | Dart | A starting point, not a model: its Dart operator list and report layout are kept where the research supports them; its community syntax-only parser is not, because a parser without types cannot tell which edits compile ([MIGRATE-DART-MUTANT]) |
 
 ## What the research does not settle [RESEARCH-OPEN]
 

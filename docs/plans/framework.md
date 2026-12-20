@@ -4,12 +4,11 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase R: remove Rust [ARCH-OSPREY-ONLY]
 
-Rust is banned. Nothing is added to `src/toolchain/`; each crate is ported to Osprey, proved by the same end-to-end tests and fixtures, and deleted in the same commit as its port lands.
+Rust is banned. Nothing is added to `src/toolchain/`; each crate is replaced in Osprey, proved by the same end-to-end tests and fixtures, and deleted in the same commit as its replacement lands.
 
 - [x] `mutantkit-ospreyast` → an Osprey program over `osprey --ast-json` (`src/osprey/packages/generator-osprey`); its e2e tests and the Osprey conformance fixture pass unchanged against the port, and the legacy Rust crate is deleted ([GENERATOR-OSPREY]) (8d98ad1, fa636d9)
-- [ ] Osprey parser that interprets a tree-sitter `grammar.json` (no C, no FFI) and builds the named-node tree; the Python and Dart grammars parse every corpus file to the same tree the Rust generator sees; scanner tokens become pack data ([GENERATOR-TREESITTER])
-- [ ] Osprey matcher for the packs' `.scm` queries (kinds, fields, captures, `#eq?`, `#match?`) with byte spans ([GENERATOR-TREESITTER])
-- [ ] `mutantkit-treesitter` → an Osprey program; the Python and Dart packs, corpora, the Dart compile test and every list and conformance fixture pass unchanged ([GENERATOR-TREESITTER])
+- [ ] The `python` example generator in Osprey over the project interpreter's `ast` (rank 2), on the shared generator library; `tests/fixtures/conform/python` and every list and run step of the round trip pass on it with the same survivors ([GENERATOR-EXAMPLES], [GENERATOR-SHARED], [CONFORM-SUITE])
+- [ ] `mutantkit-treesitter`, `packs/` and every Dart fixture that needs them deleted, in the commit after the `python` generator lands; nothing in this repository parses Dart ([GENERATOR-PARSER], [GENERATOR-EXAMPLES])
 - [ ] `mutantkit-exec` → Osprey's process builtins when osprey#786, #787 and #788 ship; its e2e cases become engine tests ([RUNNER-COMMAND-EXEC])
 - [ ] `mutantkit-model` deleted with the last Rust program; the round trip becomes Osprey against the shared conformance corpus ([MODEL-SOURCE])
 - [ ] `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor deleted; the version moves to the Osprey package manifest ([RELEASE-VERSION]); `make _lint` fails on any `.rs` or `Cargo.toml` in the tree
@@ -40,7 +39,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (1c2a2ca)
 - [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
 - [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
-- [x] `mutantkit list` from arguments, proved in CI on the real tree-sitter generator's reply ([CLI-COMMANDS], [CLI-EXIT]): cli.ospml (c6be9d4)
+- [x] `mutantkit list` from arguments, proved in CI on a real generator's reply ([CLI-COMMANDS], [CLI-EXIT]): cli.ospml (c6be9d4)
 - [x] The `events` reporter writes the run folder; `mutantkit report` rebuilds the elements and terminal reports from it ([REPORT-EVENTS], [REPORT-FORMATS]): run_folder.ospml (0ffe3bc)
 - [x] `mutantkit run` ([CLI-COMMANDS]): run.ospml, run_args.ospml (b26f1fb, 15c41b1)
 - [ ] `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
@@ -50,12 +49,12 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE]). Waits for [osprey#775](https://github.com/Nimblesite/osprey/issues/775): no theorem can name a package's functions yet
 - [x] The first end-to-end fixture: a project tested by a plain shell command, with a known set of survivors ([CONFORM-SUITE]): `tests/fixtures/conform/python` (36ed5eb); `mutantkit run` reports exactly its survivors in CI (15c41b1)
 
-## Phase 3: the tree-sitter generator and the Dart pack [GENERATOR-TREESITTER]
+## Phase 3: generators on first-party parsers [GENERATOR-PARSER]
 
-- [x] The `dart` pack: every operator dart_mutant has today, each under a stable id, `core/` where it is generic and `dart/` where it is not ([OPERATOR-DEFAULT-SET]): `packs/dart/` (73283de)
-- [x] dart_mutant's Rust is ported here, not rewritten: its MIT licence and authorship are kept in `NOTICE.md` ([MIGRATE-DART-MUTANT]): `NOTICE.md` (73283de)
-- [x] Generator conformance over a Dart corpus ([CONFORM-SUITE]): `packs/dart/conformance/` + `dart_conformance_e2e.rs` (55d4d39)
-- [x] A second pack in an unrelated language (`packs/dart` beside `packs/python`), written only as data; `generator_source_names_no_language_outside_grammar_table` proves no language name exists in the generator outside the one compiled-in `grammar_by_name` table (grammars stay compiled in rather than loaded from pack data so a pack cannot execute native code, [SAFETY-INPUT]) ([GOALS-SCOPE], [GENERATOR-TREESITTER], [ARCH-AXES]) (73283de, 0187750)
+- [ ] The shared generator library: contract and framing, mutant ids, `core/` operator tables, suppression comments, the span check and the input checks, lifted out of `generator-osprey` so a generator is a parser binding and a walk ([GENERATOR-SHARED])
+- [ ] The `python` example generator (Phase R) ([GENERATOR-EXAMPLES])
+- [ ] One example generator over a first-party C interface, in process (rank 1): candidates Prism for Ruby and libclang for C; its corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
+- [ ] Generator conformance reports, per generator, the share of default mutants that did not compile; a typed generator's share is zero or pinned by name ([GENERATOR-PARSER], [OPERATOR-DEFAULT-SET])
 
 ## Phase 4: fast [SCHED-SELECT]
 
@@ -85,18 +84,19 @@ Done in the dart_mutant repository, by its own pull requests.
 
 - [ ] dart_mutant's end-to-end fixtures pass against MutantKit's `dart` preset with identical survivors ([CONFORM-SUITE])
 - [ ] `dart_mutant` becomes the preset under its own name: its flags map to MutantKit's, and a retired flag is rejected with its replacement ([CONFIG-PRESET])
+- [ ] A Dart generator written in Dart on the SDK's analyzer, speaking the contract, applying an operator only where Dart's types allow it; every default mutant of its corpus compiles ([GENERATOR-PARSER], [CONFORM-SUITE])
 - [ ] Delete dart_mutant's `parser`, `mutators`, `mutation`, `runner`, `report` and `ai` modules ([MIGRATE-DART-MUTANT])
 - [ ] `dart_mutant --runner osprey-test` on a Dart-flavor Osprey project, with [osprey-flutter](https://github.com/Nimblesite/osprey-flutter)'s `go_router` port as the first real target ([MIGRATE-DART-OSPREY])
-- [ ] Homebrew, Scoop and the website keep working; the website's operator page is generated from the pack ([OPERATOR-DEFAULT-SET])
+- [ ] Homebrew, Scoop and the website keep working; the website's operator page is generated from the generator's operator list ([OPERATOR-DEFAULT-SET])
 
 ## Phase 7: Osprey on MutantKit [MIGRATE-OSPREY]
 
-The interim generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
+The generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
 
-- [x] Interim Osprey AST generator program plugin (`mutantkit-ospreyast`, now in Osprey under `src/osprey/packages/generator-osprey`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
+- [x] Osprey AST generator program plugin (`mutantkit-ospreyast`, now in Osprey under `src/osprey/packages/generator-osprey`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
 - [ ] The type-aware Osprey generator in the Osprey repository over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
 - [ ] `osprey mutate` as the `osprey` preset ([MIGRATE-OSPREY], [CONFIG-PRESET])
-- [ ] Generator conformance per flavor, and the Dart flavor compared with the tree-sitter `dart` pack on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])
+- [ ] Generator conformance per flavor, and the Dart flavor compared with dart_mutant's `dart` generator on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])
 - [ ] A mutation score beside coverage for every package under `src/osprey/packages`, with a floor that only goes up ([MIGRATE-OSPREY], [SCORE-THRESHOLD])
 
 ## Later

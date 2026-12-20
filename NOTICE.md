@@ -5,7 +5,8 @@ projects ([MIGRATE-DART-MUTANT]).
 
 ## dart_mutant
 
-The tree-sitter generator architecture and the `packs/dart` operator pack originate from
+The legacy tree-sitter generator and the `packs/dart` operator pack (both being deleted,
+[GENERATOR-PARSER]) and the Dart operator list originate from
 [dart_mutant](https://github.com/Nimblesite/dart_mutant).
 
 ```text
