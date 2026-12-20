@@ -213,9 +213,12 @@ projectLinks project =
     Success(value = Links(root = real, paths = parseLinksFrom(found, 0, byteLength found, Map ())))
 
 prepareScratchDir path =
-    match makeDir path
-        Success _ => Success(value = "")
-        Error why => Error(message = "scratch workspace `${path}` is not a plain folder (${why}), so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
+    mapUnitErr(makeDir path, \why => "scratch workspace `${path}` is not a plain folder (${why}), so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
+
+joinParent(parent, name) =
+    match parent == "/"
+        true => "/${name}"
+        false => "${parent}/${name}"
 
 // Ensure `scratch` is a real directory, never a symlink: create it if absent, then require its canonical path to
 // match `<canonical parent>/<name>` so a worker copy is never created outside the run folder [SAFETY-SOURCE-UNTOUCHED]
@@ -224,9 +227,7 @@ plainScratchDir scratch =
     s = trimSlash scratch
     use _ <- andThen (prepareScratchDir s)
     use realParent <- andThen (canonical (parentOf s))
-    expected = match realParent == "/"
-        true => "/${lastSegment s}"
-        false => "${realParent}/${lastSegment s}"
+    expected = joinParent(realParent, lastSegment s)
     match (canonical s ?: "") == expected
         true => Success(value = expected)
         false => Error(message = "scratch workspace `${scratch}` is a link, so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")

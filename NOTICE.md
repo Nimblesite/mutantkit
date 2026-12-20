@@ -5,9 +5,8 @@ projects ([MIGRATE-DART-MUTANT]).
 
 ## dart_mutant
 
-The legacy tree-sitter generator and the `packs/dart` operator pack (both being deleted,
-[GENERATOR-PARSER]) and the Dart operator list originate from
-[dart_mutant](https://github.com/Nimblesite/dart_mutant).
+MutantKit's HTML report layout and the migrated Dart operator list ([MIGRATE-DART-MUTANT])
+originate from [dart_mutant](https://github.com/Nimblesite/dart_mutant).
 
 ```text
 MIT License
@@ -32,9 +31,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## tree-sitter-dart
-
-Dart syntax parsing in `mutantkit-treesitter` uses
-[tree-sitter-dart](https://github.com/nielsenko/tree-sitter-dart) by Kasper Overgård Nielsen,
-licensed under the MIT License.

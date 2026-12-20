@@ -51,30 +51,40 @@ isCont b = b >= 128 && b <= 191
 
 isContAt(bytes, i) = isCont (byteOr(bytes, i))
 
-validUtf82(bytes, i, n, b0) =
-    b0 >= 194 && b0 <= 223 && wrapAdd i 1 < n && isContAt(bytes, wrapAdd i 1)
+contRangeOk(bytes, pos, end) =
+    match pos >= end
+        true => true
+        false => isContAt(bytes, pos) && contRangeOk(bytes, wrapAdd pos 1, end)
 
-validUtf83(bytes, i, n, b0) =
-    b1 = byteOr(bytes, wrapAdd i 1)
-    b0 >= 224 && b0 <= 239 && wrapAdd i 2 < n && isCont b1 && isContAt(bytes, wrapAdd i 2) && (b0 != 224 || b1 >= 160) && (b0 != 237 || b1 <= 159)
+utf8TailOk(bytes, i, n, width) =
+    end = wrapAdd i width
+    end <= n && contRangeOk(bytes, wrapAdd i 1, end)
 
-validUtf84(bytes, i, n, b0) =
-    b1 = byteOr(bytes, wrapAdd i 1)
-    b0 >= 240 && b0 <= 244 && wrapAdd i 3 < n && isCont b1 && isContAt(bytes, wrapAdd i 2) && isContAt(bytes, wrapAdd i 3) && (b0 != 240 || b1 >= 144) && (b0 != 244 || b1 <= 143)
+utf8SecondOk(b0, b1) =
+    (b0 != 224 || b1 >= 160) && (b0 != 237 || b1 <= 159) && (b0 != 240 || b1 >= 144) && (b0 != 244 || b1 <= 143)
+
+utf8LeadWidth b0 =
+    match b0 < 128
+        true => 1
+        false =>
+            match b0 >= 194 && b0 <= 223
+                true => 2
+                false =>
+                    match b0 >= 224 && b0 <= 239
+                        true => 3
+                        false =>
+                            match b0 >= 240 && b0 <= 244
+                                true => 4
+                                false => 0
 
 utf8Next(bytes, i, n, b0) =
-    match b0 < 128
+    w = utf8LeadWidth b0
+    match w == 1
         true => wrapAdd i 1
         false =>
-            match validUtf82(bytes, i, n, b0)
-                true => wrapAdd i 2
-                false =>
-                    match validUtf83(bytes, i, n, b0)
-                        true => wrapAdd i 3
-                        false =>
-                            match validUtf84(bytes, i, n, b0)
-                                true => wrapAdd i 4
-                                false => -1
+            match w >= 2 && utf8TailOk(bytes, i, n, w) && utf8SecondOk(b0, byteOr(bytes, wrapAdd i 1))
+                true => wrapAdd i w
+                false => -1
 
 // Single-pass validation of selected source bytes: 0 = valid UTF-8 without NUL, -1 = invalid UTF-8, -2 = valid UTF-8
 // containing a NUL byte (`readFile` cannot splice NUL-containing files) [SAFETY-INPUT] [REPORT-ELEMENTS].

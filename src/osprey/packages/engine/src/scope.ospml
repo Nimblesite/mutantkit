@@ -51,27 +51,19 @@ starMatch(pLen, sLen, isStar, matchOne, pi, si, starP, starS) =
         true => starMatch(pLen, sLen, isStar, matchOne, wrapAdd pi 1, si, wrapAdd pi 1, si)
         false => starStep(pLen, sLen, isStar, matchOne, pi, si, starP, starS)
 
-segMatchChar(patChars, segChars, pi, si) =
-    pc = listGet patChars pi ?: ""
-    sc = listGet segChars si ?: ""
-    match pc == "?" || pc == sc
+stepWild(pats, items, eq, pi, si) =
+    match eq(listGet pats pi ?: "", listGet items si ?: "")
         true => wrapAdd si 1
         false => -1
+
+matchByWild(pats, items, wild, eq) =
+    starMatch(listLength pats, listLength items, \pi => (listGet pats pi ?: "") == wild, \(pi, si) => stepWild(pats, items, eq, pi, si), 0, 0, -1, 0)
 
 // Match one path segment against a segment pattern (`*` and `?`) over UTF-8 characters.
-segMatch(pat, seg) =
-    pChars = utf8Chars pat
-    sChars = utf8Chars seg
-    starMatch(listLength pChars, listLength sChars, \pi => (listGet pChars pi ?: "") == "*", \(pi, si) => segMatchChar(pChars, sChars, pi, si), 0, 0, -1, 0)
-
-segsMatchAt(patSegs, pathSegs, pi, si) =
-    match segMatch(listGet patSegs pi ?: "", listGet pathSegs si ?: "")
-        true => wrapAdd si 1
-        false => -1
+segMatch(pat, seg) = matchByWild(utf8Chars pat, utf8Chars seg, "*", \(pc, sc) => pc == "?" || pc == sc)
 
 // Match `/`-separated path segments against a glob pattern (`**`, `*`, `?`).
-segsMatch(patSegs, pathSegs) =
-    starMatch(listLength patSegs, listLength pathSegs, \pi => (listGet patSegs pi ?: "") == "**", \(pi, si) => segsMatchAt(patSegs, pathSegs, pi, si), 0, 0, -1, 0)
+segsMatch(patSegs, pathSegs) = matchByWild(patSegs, pathSegs, "**", segMatch)
 
 plainMatches(pat, path) = path == pat || startsWith(path, "${pat}/")
 

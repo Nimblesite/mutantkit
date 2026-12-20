@@ -46,7 +46,7 @@ fails pair.td 'type TreeSitterNode { x: Int }'
 fails upper.td 'union Lang { PYTHON {} }'
 fails ext.md 'neutral'
 fails code.ospml 'let runner = "pytest" // neutral'
-passes note.ospml 'let x = 1 // the dart pack'
+passes note.ospml 'let x = 1 // the dart generator'
 passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
 passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
 
@@ -109,7 +109,6 @@ head -2 "$cases/deslop.txt"
 
 echo "==> Pins that cannot source scripts/pins match it"
 grep -q "tag = \"v$TYPEDIAGRAM_VERSION\"" src/toolchain/crates/mutantkit-model/Cargo.toml || { echo "Cargo.toml's tdbin tag is not v$TYPEDIAGRAM_VERSION (scripts/pins)"; exit 1; }
-[ "$(grep -c "sdk: $DART_VERSION\$" .github/workflows/ci.yml)" = 2 ] || { echo "ci.yml's Dart SDK is not $DART_VERSION in both jobs (scripts/pins)"; exit 1; }
 
 echo "==> Pinned mutation-testing-elements schema matches its SHA-256 and rejects invalid reports [REPORT-ELEMENTS]"
 elements_schema=tests/conformance/mutation-testing-report-schema.json

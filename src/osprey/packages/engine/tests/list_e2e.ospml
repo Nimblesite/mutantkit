@@ -12,6 +12,8 @@ oneListLine () = "m1 a.src:1:8 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 
 
 expectOneList(project, reply) = expect ((listSrc(project, reply)).text) (oneListLine ())
 
+expectListCode(project, reply, code) = expect ((listSrc(project, reply)).code) code
+
 testCliList () =
     project = freshProject ()
     m1 = plusAt("m1", "a.src", 8)
@@ -34,8 +36,8 @@ testCliList () =
     // M5 + N4: non-UTF-8 and NUL-containing source files are refused at discovery naming the file [SAFETY-INPUT].
     failsWith(listWith(project, "alpha", ".bin", reply), "source file `sub/blob.bin` is not valid UTF-8 [SAFETY-INPUT]")
     checkBadSourceBytes(project, reply)
-    expect ((listSrc("${project}/gone", reply)).code) 2
-    expect ((listSrc(project, "${project}/absent.json")).code) 2
+    expectListCode("${project}/gone", reply, 2)
+    expectListCode(project, "${project}/absent.json", 2)
     usage = "2|${usageText ()}"
     forEachList [[], ["list"], ["list", project, "alpha"], ["run", project, "alpha", ".src"], ["LIST", project, "alpha", ".src"], ["report"], ["report", "a", "b"]] (\a => expect (outcomeText (cliMain a)) usage)
     cleanBase ()
@@ -75,12 +77,12 @@ testLinkedSources () =
     linkEach(project, [["${base}/secret.src", "notes.txt"], ["${base}/secret.src", "other\nlink.txt"]])
     expect ((listSrc(project, reply)).code) 0
     targets = [["${base}/secret.src", "sub/out.src"], ["${project}/a.src", "again.src"], ["${project}/sub", "folder.src"], ["${base}/nothing", "dangling.src"], ["${base}/secret.src", "evil\n.src"], ["${base}/secret.src", "a:b\nü.src"]]
-    forEachList targets (\t => linkRefused(project, reply, listGet t 0 ?: "", listGet t 1 ?: ""))
+    forEachList targets (\t => linkRefused(project, reply, at(t, 0), at(t, 1)))
     expectOneList(project, reply)
-    expect ((listSrc("${base}/gone", reply)).code) 2
+    expectListCode("${base}/gone", reply, 2)
     succeeds (makeDir "${project}/.git/locked")
     chmodPath("000", "${project}/.git/locked", project)
-    expect ((listSrc(project, reply)).code) 0
+    expectListCode(project, reply, 0)
     chmodPath("700", "${project}/.git/locked", project)
     linkedReport project
     cleanBase ()
@@ -144,7 +146,7 @@ checkDuplicateReplies project =
     skSameId = skipOut (plusAt("dup1", "sub/b.src", 14))
     skSameEdit = skipOut m2
     cases = [["dup-id.json", generatedJson([m1, skSameId.mutant, m3], []), "duplicate mutant id `dup1`"], ["dup-edit.json", generatedJson([m1, m2, m3], []), "duplicate edit on `a.src` at 8..9 (`dup2`)"], ["dup-both-id.json", generatedJson([m1], [skSameId]), "duplicate mutant id `dup1`"], ["dup-both-edit.json", generatedJson([m1], [skSameEdit]), "duplicate edit on `a.src` at 8..9 (`dup2`)"], ["dup-skip.json", generatedJson([], [skSameEdit, skipOut m1]), "duplicate edit on `a.src` at 8..9 (`dup1`)"]]
-    forEachList cases (\c => failsWith(listOf(project, listGet c 0 ?: "", listGet c 1 ?: ""), listGet c 2 ?: ""))
+    forEachList cases (\c => failsWith(listOf(project, at(c, 0), at(c, 1)), at(c, 2)))
     runOut = runCat(project, "${wsBase ()}/dup-run", "${wsBase ()}/dup-edit.json", thenTest ["true"])
     failsWith(runOut, "duplicate edit on `a.src` at 8..9 (`dup2`)")
     noDir "${wsBase ()}/dup-run"

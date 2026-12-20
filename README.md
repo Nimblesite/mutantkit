@@ -35,26 +35,28 @@
 
 <h2>Status</h2>
 
-<p><b>Mutants are generated, run and reported.</b> The Osprey generator mutates Osprey through the compiler's own syntax tree. A legacy tree-sitter generator in Rust still mutates Python and Dart and is being deleted: generators use each language's own parser (<a href="docs/specs/framework.md">the specification</a>, <i>How a generator reads code</i>) (legacy packs: <code>packs/python</code> and <code>packs/dart</code>, covering every operator <code>dart_mutant</code> ships plus arid, equivalence and comment-suppression filters). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs a build and test command per mutant (<code>mutantkit run</code>), scores the outcomes, and writes and rebuilds the self-contained HTML report (<code>mutation-report.html</code>), the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (<code>mutation-report.json</code>, validated in CI against the pinned schema) and the terminal report from a run's event log (<code>mutantkit report</code>). Until the Osprey runtime can kill a process tree (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>) and children die with a killed parent (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>), every command runs under the <code>mutantkit-exec</code> helper, which kills it at its deadline and when the engine dies. Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
+<p><b>Mutants are generated, run and reported — all in Osprey.</b> Two example generators in Osprey prove the contract on unrelated languages using each language's own parser (<a href="docs/specs/framework.md">the specification</a>, <i>How a generator reads code</i>): <code>mutantkit-ospreyast</code> mutates Osprey through <code>osprey --ast-json</code>, and <code>mutantkit-python</code> mutates Python through the project interpreter's <code>ast</code> module. Nothing in this repository parses Dart (Dart's generator moves to <code>dart_mutant</code> on the Dart SDK's analyzer). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs a build and test command per mutant across parallel workers (<code>mutantkit run</code>), scores the outcomes, and writes and rebuilds the self-contained HTML report (<code>mutation-report.html</code>), the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (<code>mutation-report.json</code>, validated in CI against the pinned schema) and the terminal report from a run's event log (<code>mutantkit report</code>). Osprey 0.47.0 shipped process-group kill (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>) and parent-death cleanup (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>), and until <a href="https://github.com/Nimblesite/osprey/issues/786">osprey#786</a>, <a href="https://github.com/Nimblesite/osprey/issues/787">#787</a> and <a href="https://github.com/Nimblesite/osprey/issues/788">#788</a> ship, every command runs under the legacy <code>mutantkit-exec</code> helper, which kills it at its deadline and when the engine dies. Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
 
 <h2>Use it</h2>
 
-<p>One command: the engine starts the generator, copies the project, proves the tests pass side by side, runs every mutant across the workers and prints the survivors. This is a real Dart package (41 mutants, 24 seconds on 8 workers):</p>
+<p>One command: the engine starts the generator, copies the project, proves the tests pass side by side, runs every mutant across the workers and prints the survivors. Here it runs on the repository's Python conformance fixture (<code>tests/fixtures/conform/python/project</code>) with the Osprey Python generator (built from <code>src/osprey/packages/generator-python/cli</code>):</p>
 
-<pre><code>mutantkit run path/to/package run-folder dart .dart --source lib --jobs 8 \
+<pre><code>mutantkit run tests/fixtures/conform/python/project run-folder python .py \
+  --exclude 'test_*.py' \
   --exec mutantkit-exec \
-  --generator mutantkit-treesitter --pack packs/dart \
-  --build dart compile kernel test/all_test.dart -o /dev/null \
-  --test dart test
+  --generator mutantkit-python \
+  --build python3 -I -m py_compile calc.py test_calc.py \
+  --test sh test.sh
 
-Survivors (8):
-  SURVIVED lib/logging.dart:142:20 dart/null.coalesce-right: `minimumLogLevel ?? LogLevel.info` -> `LogLevel.info`
-  ...
-MutantKit: 41 mutants in 3 files: 24 killed, 0 timeout, 8 survived, 0 no coverage, 1 compile error, 0 runtime error, 8 ignored
-Mutation score 75.0% (covered 75.0%)
+Survivors (3):
+  SURVIVED calc.py:2:14 core/relational.boundary: `&lt;` -&gt; `&lt;=`
+  SURVIVED calc.py:4:14 core/relational.boundary: `&gt;` -&gt; `&gt;=`
+  SURVIVED calc.py:10:16 core/relational.boundary: `&gt;=` -&gt; `&gt;`
+MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored
+Mutation score 72.7% (covered 72.7%)
 Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code></pre>
 
-<p>Open <code>run-folder/mutation-report.html</code> in any browser for the offline self-contained HTML report (survivors first, both scores, per-file totals, and every file's source with every mutant at its line). <code>--build</code> must be the real compiler, so a mutant that does not compile is a compile error and never a kill. For Osprey code the generator is <code>mutantkit-ospreyast --compiler osprey</code> (built from <code>src/osprey/packages/generator-osprey/cli</code>). <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> rebuilds both reports and prints a finished run again.</p>
+<p>Open <code>run-folder/mutation-report.html</code> in any browser for the offline self-contained HTML report (survivors first, both scores, per-file totals, and every file's source with every mutant at its line). <code>--build</code> must be the real compiler or syntax check, so a mutant that does not compile is a compile error and never a kill. For Osprey code the generator is <code>mutantkit-ospreyast --compiler osprey</code> (built from <code>src/osprey/packages/generator-osprey/cli</code>). <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> rebuilds both reports and prints a finished run again.</p>
 
 <h2>Where it is going</h2>
 
@@ -65,7 +67,7 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
   <tr><td>Your language</td><td>A generator over your language's own parser and, if you want speed, a runner. Until then the <code>command</code> runner works with any test command</td></tr>
 </table>
 
-<p><b>MutantKit is written in Osprey. Rust is banned.</b> The Rust still under <code>src/toolchain/</code> (the tree-sitter generator, the model crate and the process helper) is legacy from before that rule: nothing is added to it, and each crate is being replaced in Osprey and deleted. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
+<p><b>MutantKit is written in Osprey. Rust is banned.</b> Two legacy Rust crates remain under <code>src/toolchain/</code> from before that rule (<code>mutantkit-model</code> and <code>mutantkit-exec</code>): nothing is added to them, and both will be deleted once <a href="https://github.com/Nimblesite/osprey/issues/786">osprey#786</a>, <a href="https://github.com/Nimblesite/osprey/issues/787">#787</a> and <a href="https://github.com/Nimblesite/osprey/issues/788">#788</a> ship. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
 
 <h2>What it promises</h2>
 
@@ -91,7 +93,7 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
 
 <h2>Licence</h2>
 
-<p>MutantKit is an independent project. Portions of the legacy tree-sitter generator and Dart pack are migrated from <a href="https://github.com/Nimblesite/dart_mutant">dart_mutant</a>; see <a href="NOTICE.md">NOTICE.md</a> for third-party and migrated attributions. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
+<p>MutantKit is an independent project. Portions of the HTML report and migrated design originate from <a href="https://github.com/Nimblesite/dart_mutant">dart_mutant</a>; see <a href="NOTICE.md">NOTICE.md</a> for attributions. Stryker, PIT, cargo-mutants and the other tools named in the research are the work of their own authors and are cited, not copied.</p>
 
 <hr>
 <p align="center">

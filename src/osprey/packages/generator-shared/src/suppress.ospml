@@ -105,9 +105,7 @@ nextCodeLineAt(sourceLines, idx, total, fallback, marker, ranges) =
                 true => nextCodeLineAt(sourceLines, wrapAdd idx 1, total, fallback, marker, ranges)
                 false => wrapAdd idx 1
 
-resolveTargetLine(sourceLines, idx, pos, marker, ranges) =
-    sl = sourceLineAt(sourceLines, idx)
-    lineNo = wrapAdd idx 1
+resolveTargetLine(sourceLines, sl, idx, lineNo, pos, marker, ranges) =
     before = trim (substring(sl.text, 0, pos) ?: "")
     match before == ""
         true => nextCodeLineAt(sourceLines, wrapAdd idx 1, listLength sourceLines, lineNo, marker, ranges)
@@ -123,7 +121,7 @@ parseSuppressionsAcc(sourceLines, idx, total, marker, ranges, acc) =
             nextAcc = match found
                 None => acc
                 Some pd =>
-                    tLine = resolveTargetLine(sourceLines, idx, pd.markerPos, marker, ranges)
+                    tLine = resolveTargetLine(sourceLines, sl, idx, lineNo, pd.markerPos, marker, ranges)
                     listAppend acc (Directive(commentLine = lineNo, targetLine = tLine, target = pd.parsedTarget, reason = pd.parsedReason, matched = false))
             parseSuppressionsAcc(sourceLines, wrapAdd idx 1, total, marker, ranges, nextAcc)
 

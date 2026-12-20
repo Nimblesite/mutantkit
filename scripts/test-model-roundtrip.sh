@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # [PROTOCOL-MESSAGES] Cross-language round-trip test: Rust emits every message in mutation.td
 # (after a tdbin cycle), Osprey decodes every message into typed values and re-encodes them,
-# and Rust decodes Osprey's output and asserts exact structural equality + tdbin round-trip. Then the real
-# tree-sitter generator answers a Generate request per language and `mutantkit list` prints exactly
-# tests/fixtures/list/<language>/expected.txt.
+# and Rust decodes Osprey's output and asserts exact structural equality + tdbin round-trip. Then the Osprey
+# Python generator answers a Generate request and `mutantkit list` prints exactly
+# tests/fixtures/list/python/expected.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
@@ -39,19 +39,15 @@ echo "==> Step 4: Osprey re-reads its own JSON and Rust verifies stability"
 "$osprey_rt" "$from_osprey" "$from_osprey_2"
 cargo run --quiet --manifest-path src/toolchain/Cargo.toml --example roundtrip_cli -- verify "$from_rust" "$from_osprey_2"
 
-echo "==> Step 5: \`mutantkit list\` drives the Osprey Python generator and legacy Dart generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
-cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-treesitter -p mutantkit-exec
+echo "==> Step 5: \`mutantkit list\` drives the Osprey Python generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
+cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-exec
 exec_bin="$PWD/src/toolchain/target/debug/mutantkit-exec${exe}"
-treesitter_bin="$PWD/src/toolchain/target/debug/mutantkit-treesitter${exe}"
 "$osprey_bin" build src/osprey/packages/engine/cli --warnings-as-errors -o "$work/mutantkit${exe}"
 "$osprey_bin" build src/osprey/packages/generator-python/cli --warnings-as-errors -o "$work/mutantkit-python${exe}"
 python_gen_bin="$PWD/$work/mutantkit-python${exe}"
 "$work/mutantkit${exe}" list tests/fixtures/list/python/project python .py \
   --source main.py --source pkg --exec "$exec_bin" --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
 diff -u tests/fixtures/list/python/expected.txt "$work/python-list.txt"
-"$work/mutantkit${exe}" list tests/fixtures/list/dart/project dart .dart \
-  --source lib --exec "$exec_bin" --generator "$treesitter_bin" --pack packs/dart | tr -d '\r' > "$work/dart-list.txt"
-diff -u tests/fixtures/list/dart/expected.txt "$work/dart-list.txt"
 
 echo "==> Step 6: \`mutantkit report\` emits elements-json validated against pinned schema [REPORT-ELEMENTS]"
 schema="tests/conformance/mutation-testing-report-schema.json"

@@ -23,12 +23,7 @@ repeat(n, x) =
         true => []
         false => listConcat [x] (repeat(wrapSub n 1, x))
 
-keepUnder(n, acc, x) =
-    match listLength acc < n
-        true => listAppend acc x
-        false => acc
-
-firstOf(items, n) = foldList items [] (\(acc, x) => keepUnder(n, acc, x))
+firstOf(items, n) = takeFirst(items, n)
 
 // The start of a run by `gen-a` 1.2.3 with `ops`, judged by `run-b` 0.9, in `root`.
 runStartWith(root, ops) =
@@ -64,11 +59,16 @@ copiedFiles () = ["a.src", "ü é.src", "sub/b.src", "sub/deep/c.src"]
 
 skippedFiles () = [".git/HEAD", ".hg/x"]
 
-// A fresh base folder holding a project with nested, unicode, binary and version-control files.
-freshProject () =
+// Clean test base and return the fresh project path inside it.
+resetProjectDir () =
     base = wsBase ()
     succeeds (removeTree base)
-    project = "${base}/project"
+    "${base}/project"
+
+// A fresh base folder holding a project with nested, unicode, binary and version-control files.
+freshProject () =
+    project = resetProjectDir ()
+    base = wsBase ()
     forEachList [base, project, "${project}/sub", "${project}/sub/deep", "${project}/.git", "${project}/.hg"] (\d => succeeds (makeDir d))
     forEachList (listConcat (copiedFiles ()) (skippedFiles ())) (\f => succeeds (writeFile("${project}/${f}", "${f} = a + b\n")))
     expect (writeFileBytes("${project}/sub/blob.bin", [0, 255, 10, 13, 0, 128])) (Success(value = 6))
@@ -186,6 +186,18 @@ alphaFile(path, hash) = SourceFile(path = path, contentHash = hash, language = "
 
 listExec(project, flags, genCmd) =
     cliMain (listConcat (listConcat ["list", project, "alpha", ".src"] flags) (listConcat ["--generator"] genCmd))
+
+at(xs, i) = listGet xs i ?: ""
+
+scriptFile(dir, name, body) =
+    path = "${dir}/${name}"
+    succeeds (writeFile(path, body))
+    path
+
+seedSubFile(folder, sub, name, body) =
+    succeeds (makeDir folder)
+    succeeds (makeDir "${folder}/${sub}")
+    succeeds (writeFile("${folder}/${sub}/${name}", body))
 
 // Both `list` and `run` fail with `needle` and leave no run folder behind.
 checkListAndRunFail(project, base, name, flags, genCmd, needle) =

@@ -34,18 +34,17 @@ aloneOutcome(ctx, index, r) =
         false => Success(value = JobOutcome(result = r, ran = true, crashed = false))
         true => judgeInWorkspace(ctx, ctx.workspace, "alone", IndexedMutant(index = index, mutant = r.mutant))
 
+judgeHeldOne(f, crashes, r) =
+    use out <- andThen (aloneOutcome(f.ctx, f.nextIndex, r))
+    use next <- andThen (recordNext(f, out.result))
+    nextCrashes = nextCrashCount(false, crashes, out)
+    match nextCrashes >= 2 && mapContains(next.pending, "${next.nextIndex}")
+        true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
+        false => judgeHeld(next, nextCrashes)
+
 // Record every held result in mutant order, each slow-shaped one judged alone first [REPORT-EVENTS] [EXEC-LOAD].
 // Two consecutive runner crashes when judged alone retire the alone worker and stop the run [EXEC-WORKERS].
-judgeHeld(f, crashes) =
-    match mapGet(f.pending, "${f.nextIndex}")
-        Error _ => Success(value = f)
-        Success r =>
-            use out <- andThen (aloneOutcome(f.ctx, f.nextIndex, r))
-            use next <- andThen (recordNext(f, out.result))
-            nextCrashes = nextCrashCount(false, crashes, out)
-            match nextCrashes >= 2 && mapContains(next.pending, "${next.nextIndex}")
-                true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
-                false => judgeHeld(next, nextCrashes)
+judgeHeld(f, crashes) = withNextPending(f, \r => judgeHeldOne(f, crashes, r))
 
 // After every worker has stopped: nothing held means nothing to do.
 judgeAlone(a, f) =

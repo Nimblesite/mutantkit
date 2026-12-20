@@ -25,16 +25,13 @@ validateGeneratorReply reply =
     match reply
         GeneratorDescribed info => checkModelVersion(info.name, info.modelVersion)
         GeneratorRefused reason => peerRefusedErr("generator", reason)
-        Generated _ => Success(value = 0)
-        Woven _ => Success(value = 0)
+        _ => Success(value = 0)
 
 validateRunnerReply reply =
     match reply
         RunnerDescribed info => checkModelVersion(info.name, info.modelVersion)
         RunnerRefused reason => peerRefusedErr("runner", reason)
-        BaselineDone _ => Success(value = 0)
-        BaselineRed _ => Success(value = 0)
-        RunDone _ => Success(value = 0)
+        _ => Success(value = 0)
 
 decodeReplyChecked(context, text, decodeFn, validateFn) =
     match decodeFn text

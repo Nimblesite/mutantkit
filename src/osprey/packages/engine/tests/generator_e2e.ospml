@@ -18,8 +18,7 @@ testGeneratorProgram () =
     project = shellProject ()
     base = wsBase ()
     reply = replyFile("gen-reply.json", generatedJson([killer (), survivorEdit ()], []))
-    gen = "${base}/gen.sh"
-    succeeds (writeFile(gen, echoGenScript ()))
+    gen = scriptFile(base, "gen.sh", echoGenScript ())
     reqList = "${base}/req-list.json"
     listed = listExec(project, ["--exec", helperForTests ()], ["sh", gen, reqList, reply])
     expect listed.code 0
@@ -44,8 +43,7 @@ testGeneratorFailures () =
     base = wsBase ()
     h = ["--exec", helperForTests ()]
     reply = replyFile("partial.json", generatedJson([killer ()], []))
-    badExit = "${base}/partial.sh"
-    succeeds (writeFile(badExit, partialExitScript ()))
+    badExit = scriptFile(base, "partial.sh", partialExitScript ())
     checkGenFail(project, base, "g-exit", h, ["sh", "-c", "exit 5"], "the generator exited 5 [SCORE-HONEST]")
     checkGenFail(project, base, "g-partial", h, ["sh", badExit, reply], "the generator exited 7 [SCORE-HONEST]")
     checkGenFail(project, base, "g-timeout", listConcat h ["--generator-deadline", "300"], ["sleep", "30"], "the generator ran past its deadline of 300 ms [SCORE-HONEST]")

@@ -75,9 +75,8 @@ checkStaleArtifactBaseline(project, base) =
     expect (textOf mtimeLog) "1704067200\n1704153600\n"
 
 testWorkspaceFileTimes () =
-    project = shellProject ()
+    project = shellProjectWith("cache_build.sh", cacheBuildScript ())
     base = wsBase ()
-    succeeds (writeFile("${project}/cache_build.sh", cacheBuildScript ()))
     checkTimeAndSizeCache(project, base, "cache-past", "2024-01-02T00:00:00Z")
     checkTimeAndSizeCache(project, base, "cache-future", "2035-06-15T12:00:00Z")
     checkStaleArtifactBaseline(project, base)
@@ -134,10 +133,7 @@ checkPoolAndAloneDrift(project, base) =
     aloneCases = [["drift-alone-del", aloneDriftScript("${base}/alone-flag-1", "rm -f calc.src"), "is a link or missing"], ["drift-alone-mod", aloneDriftScript("${base}/alone-flag-2", "echo '# drift' >> 'data é.src'"), "data é.src"]]
     forEachList aloneCases (\row => checkJobsDrift(project, base, [swapKeep("d1", "drft"), killer ()], ["--deadline-factor", "100", "--deadline-slack", "300"], row))
 
-seedLeftoverWorkspace folder =
-    succeeds (makeDir "${folder}/workspace")
-    succeeds (makeDir "${folder}/workspace/worker-0")
-    succeeds (writeFile("${folder}/workspace/worker-0/stale.txt", "x"))
+seedLeftoverWorkspace folder = seedSubFile("${folder}/workspace", "worker-0", "stale.txt", "x")
 
 checkCleanupAfterRunAndReport(project, base) =
     // Read-only nested dir (including one starting with `-`) created by a test or failing baseline must be unlocked
@@ -149,6 +145,7 @@ checkCleanupAfterRunAndReport(project, base) =
     failsWith(roFail, "the unmutated project does not build")
     noWorkspace "${base}/ro-fail"
     expect (mapList ["-run/workspace", "./-run/workspace", "/abs/workspace", "rel/workspace"] safeToolPath) ["./-run/workspace", "./-run/workspace", "/abs/workspace", "./rel/workspace"]
+    expect [joinParent("/", "workspace"), joinParent("/a/b", "workspace")] ["/workspace", "/a/b/workspace"]
     // M2: a read-only source file (0444) is mutated in the copy with its mode restored before and after running [EXEC-WORKSPACE].
     roProj = freshDir "${base}/ro-src-proj"
     succeeds (writeFile("${roProj}/calc.src", calcText ()))

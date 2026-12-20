@@ -2,7 +2,7 @@
 
 Verified audit of the `dart_mutant` checkout (`2ceb58e`, read-only) against MutantKit (`factory-engine` at `a2e9916`), plus every formula cited in [the research](../specs/research.md) that the engine implements or must implement ([MIGRATE-DART-MUTANT]). Nothing is marked **Has** unless directly verified in both codebases.
 
-dart_mutant is a starting point, not the exemplar ([MIGRATE-DART-MUTANT]): this audit exists so its users lose nothing, not to copy its design. Rows about parsing Dart describe the legacy tree-sitter generator and `packs/dart`, which are being deleted; Dart's generator moves to dart_mutant, on the Dart SDK's analyzer ([GENERATOR-PARSER]).
+dart_mutant is a starting point, not the exemplar ([MIGRATE-DART-MUTANT]): this audit exists so its users lose nothing, not to copy its design. Rows below that cite the former tree-sitter generator and `packs/dart` are historical (both have been deleted); Dart's generator moves to dart_mutant, on the Dart SDK's analyzer ([GENERATOR-PARSER]).
 
 Status legend:
 - **Has**: implemented and verified in MutantKit.

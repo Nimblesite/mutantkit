@@ -97,16 +97,20 @@ runOneJob(ctx, beside, ws, doneCh, job, budget, crashes) =
     send doneCh reply
     0
 
+withNextPending(f, onReady) =
+    match mapGet(f.pending, "${f.nextIndex}")
+        Error _ => Success(value = f)
+        Success r => onReady r
+
+flushReadyOne(f, r) =
+    match f.beside && slowShaped r.status
+        true => Success(value = f)
+        false => flushNext(f, r)
+
 // Flush every contiguous ready mutant result starting at `f.nextIndex` into `events.jsonl` [REPORT-EVENTS]. A verdict
 // slowness or load can produce, reached beside other mutants, is held back with those after it until judged alone
 // [EXEC-LOAD].
-flushReady f =
-    match mapGet(f.pending, "${f.nextIndex}")
-        Error _ => Success(value = f)
-        Success r =>
-            match f.beside && slowShaped r.status
-                true => Success(value = f)
-                false => flushNext(f, r)
+flushReady f = withNextPending(f, \r => flushReadyOne(f, r))
 
 recordNext(f, r) =
     use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = r)))

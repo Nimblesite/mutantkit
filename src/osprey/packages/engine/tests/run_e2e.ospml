@@ -15,9 +15,8 @@ buildScript () = "grep -q BROKEN calc.src && exit 4\ngrep -q SLOW calc.src && sl
 
 // A project of two source files and the two scripts, in a fresh base folder.
 shellProject () =
+    project = resetProjectDir ()
     base = wsBase ()
-    succeeds (removeTree base)
-    project = "${base}/project"
     forEachList [base, project, "${project}/.git"] (\d => succeeds (makeDir d))
     succeeds (writeFile("${project}/.git/HEAD", "ref"))
     writeFiles(project, [["calc.src", calcText ()], ["data é.src", dataText ()], ["test.sh", testScript ()], ["build.sh", buildScript ()]])
@@ -32,8 +31,15 @@ finishCalcTest project =
     expect (textOf "${project}/calc.src") (calcText ())
     cleanBase ()
 
+swapPlus(id, repl) = calcEdit(id, 10, 11, "+", repl)
+
 // The mutant every test kills: `+` becomes `-` in `a + b`, and a harmless comment survivor.
-killer () = calcEdit("k", 10, 11, "+", "-")
+killer () = swapPlus("k", "-")
+
+shellProjectWith(name, body) =
+    project = shellProject ()
+    succeeds (writeFile("${project}/${name}", body))
+    project
 
 survivorEdit () = calcEdit("s", 27, 31, "keep", "kept")
 
@@ -178,9 +184,7 @@ testRunFolderRules () =
     expect (outcomeText (runInto(project, "${project}/runs"))) "2|${inside}"
     expect ((runInto(project, project)).code) 2
     expect ((runInto(project, "${project}/")).code) 2
-    succeeds (makeDir "${base}/old")
-    succeeds (makeDir "${base}/old/workspace")
-    succeeds (writeFile("${base}/old/workspace/keep", "mine"))
+    seedSubFile("${base}/old", "workspace", "keep", "mine")
     expect (outcomeText (runInto(project, "${base}/old"))) "2|mutantkit run: run folder `${base}/old` already exists; a run starts from a new folder"
     expect (textOf "${base}/old/workspace/keep") "mine"
     foreign = runCat(project, "${base}/foreign", replyFile("foreign.json", generatedJson([calcEdit("f", 0, 1, "t", "x"), edit("g", "nope.src", 0, 1, "a", "b")], [])), testOnly ())
@@ -200,9 +204,8 @@ badValues () =
 checkRunMaxCompileError project =
     broken = calcEdit("b", 14, 19, "limit", "BROKEN")
     half = runJobs(project, "mce50", [broken, killer ()], [], ["--jobs", "1", "--max-compile-error", "50"], testOnly ())
-    expect half.code 0
-    expect (outcomeText half) (outcomeText (cliMain ["report", "${wsBase ()}/mce50", "--max-compile-error", "50"]))
-    strict = runJobs(project, "mce24", [broken, killer (), calcEdit("k2", 10, 11, "+", "*"), calcEdit("k3", 10, 11, "+", "/")], [], ["--jobs", "1", "--max-compile-error", "24"], testOnly ())
+    expect [half.code == 0, outcomeText half == outcomeText (cliMain ["report", "${wsBase ()}/mce50", "--max-compile-error", "50"])] [true, true]
+    strict = runJobs(project, "mce24", [broken, killer (), swapPlus("k2", "*"), swapPlus("k3", "/")], [], ["--jobs", "1", "--max-compile-error", "24"], testOnly ())
     failsWith(strict, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%), so the score would be biased [SCORE-HONEST]")
     expect (outcomeText strict) (outcomeText (cliMain ["report", "${wsBase ()}/mce24", "--max-compile-error", "24"]))
 
@@ -339,6 +342,12 @@ checkPlantedRunFolderLinks(project, base) =
     outLeak = runPlanted(project, "plant-base-out", oneMutant (), ["rm -f ../baseline-build.out && ln -s \"$1\" ../baseline-build.out && echo real_err >&2 && exit 1", "_", "${base}/outside.txt"], ["true"])
     expect [outLeak.code == 2, has(outLeak.text, "theirs"), has(outLeak.text, "real_err")] [true, false, true]
 
+checkOneKilledScript(project, base, name, script) =
+    out = runWith(project, name, oneMutant (), [], listConcat ["--exec", helperForTests ()] (thenTest ["sh", "-c", "${script} && sh test.sh \"$0\"", logPath ()]))
+    expectOneKilled out
+    noWorkspace "${base}/${name}"
+    out
+
 // Every link in the project is a link in the copy, whatever it points to: a file or a folder of the project, a file
 // outside it, nothing at all. The test command sees them, and what they point to is never changed [SAFETY-INPUT].
 testLinksKept () =
@@ -347,16 +356,12 @@ testLinksKept () =
     succeeds (writeFile("${base}/outside.txt", "theirs"))
     succeeds (makeDir "${project}/tools")
     linkEach(project, [["calc.src", "mirror"], ["tools", "folder"], ["${base}/outside.txt", "tools/out.txt"], ["${base}/nothing", "dangling"], [base, "back"]])
-    check = "test -L mirror && test -L folder && test -L tools/out.txt && test -L dangling && test -L back && sh test.sh \"$0\""
-    out = runWith(project, "links", oneMutant (), [], listConcat ["--exec", helperForTests ()] (thenTest ["sh", "-c", check, logPath ()]))
-    expectOneKilled out
+    _ = checkOneKilledScript(project, base, "links", "test -L mirror && test -L folder && test -L tools/out.txt && test -L dangling && test -L back")
     expect [textOf "${base}/outside.txt", textOf "${project}/mirror", textOf "${project}/calc.src"] ["theirs", calcText (), calcText ()]
-    noWorkspace "${base}/links"
     checkPlantedLinks(project, base)
     checkSpecialFiles(project, base)
     checkPlantedWorkspaces(project, base)
-    expect (textOf "${project}/calc.src") (calcText ())
-    cleanBase ()
+    finishCalcTest project
 
 // Run `mutantkit run` with a generator that plants an entry in scratch before emitting a valid reply.
 runGenPlant(project, base, name, jobs, reply, plantCmd, target) =
@@ -365,15 +370,16 @@ runGenPlant(project, base, name, jobs, reply, plantCmd, target) =
     cliMain (listConcat ["run", project, "${base}/${name}", "alpha", ".src"] (listConcat opts (listConcat (listConcat ["--generator"] gen) (testOnly ()))))
 
 checkPlantCase(project, base, reply, victimDir, victimFile, c) =
-    name = listGet c 0 ?: ""
-    jobs = listGet c 1 ?: "1"
-    out = runGenPlant(project, base, name, jobs, reply, listGet c 2 ?: "", listGet c 3 ?: "")
+    out = runGenPlant(project, base, at(c, 0), at(c, 1), reply, at(c, 2), at(c, 3))
     failsWith(out, "[SAFETY-SOURCE-UNTOUCHED]")
     expect [textOf "${victimDir}/calc.src", textOf victimFile] ["VICTIM_DIR_ORIG\n", "VICTIM_FILE_ORIG\n"]
-    noWorkspace "${base}/${name}"
+    noWorkspace "${base}/${at(c, 0)}"
+
+plantedForWorker(victimDir, victimFile, tag, jobs, w) =
+    [["ws-${tag}-symdir", jobs, "ln -s \"$2\" \"$1/${w}\"", victimDir], ["ws-${tag}-symfile", jobs, "ln -s \"$2\" \"$1/${w}\"", victimFile], ["ws-${tag}-symfile-in", jobs, "mkdir \"$1/${w}\" && ln -s \"$2\" \"$1/${w}/calc.src\"", victimFile], ["ws-${tag}-fifo", jobs, "mkfifo \"$1/${w}\"", victimFile], ["ws-${tag}-fifo-in", jobs, "mkdir \"$1/${w}\" && mkfifo \"$1/${w}/calc.src\"", victimFile]]
 
 plantedWorkspaceCases(victimDir, victimFile) =
-    [["ws-w0-symdir", "1", "ln -s \"$2\" \"$1/worker-0\"", victimDir], ["ws-w0-symfile", "1", "ln -s \"$2\" \"$1/worker-0\"", victimFile], ["ws-w0-symfile-in", "1", "mkdir \"$1/worker-0\" && ln -s \"$2\" \"$1/worker-0/calc.src\"", victimFile], ["ws-w0-fifo", "1", "mkfifo \"$1/worker-0\"", victimFile], ["ws-w0-fifo-in", "1", "mkdir \"$1/worker-0\" && mkfifo \"$1/worker-0/calc.src\"", victimFile], ["ws-w1-symdir", "2", "ln -s \"$2\" \"$1/worker-1\"", victimDir], ["ws-w1-symfile", "2", "ln -s \"$2\" \"$1/worker-1\"", victimFile], ["ws-w1-symfile-in", "2", "mkdir \"$1/worker-1\" && ln -s \"$2\" \"$1/worker-1/calc.src\"", victimFile], ["ws-w1-fifo", "2", "mkfifo \"$1/worker-1\"", victimFile], ["ws-w1-fifo-in", "2", "mkdir \"$1/worker-1\" && mkfifo \"$1/worker-1/calc.src\"", victimFile]]
+    listConcat (plantedForWorker(victimDir, victimFile, "w0", "1", "worker-0")) (plantedForWorker(victimDir, victimFile, "w1", "2", "worker-1"))
 
 // A generator or baseline planting `worker-0`, a later worker (`worker-1`), or a symlinked `scratch` can never
 // redirect workspace creation outside the run folder or hang on a FIFO [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] [SAFETY-CLEANUP].
@@ -396,10 +402,7 @@ checkPlantedWorkspaces(project, base) =
 // source file that has become one is shown as no source by `report` [SAFETY-INPUT] [EXEC-WORKSPACE] [SAFETY-CLEANUP].
 checkSpecialFiles(project, base) =
     succeeds (toolOutput("mkfifo", ["${project}/tools/pipe"]))
-    check = "test ! -e tools/pipe && sh test.sh \"$0\""
-    out = runWith(project, "pipes", oneMutant (), [], listConcat ["--exec", helperForTests ()] (thenTest ["sh", "-c", check, logPath ()]))
-    expectOneKilled out
-    noWorkspace "${base}/pipes"
+    out = checkOneKilledScript(project, base, "pipes", "test ! -e tools/pipe")
     succeeds (toolOutput("rm", ["--", "${project}/calc.src"]))
     succeeds (toolOutput("mkfifo", ["${project}/calc.src"]))
     again = cliMain ["report", "${base}/pipes"]
@@ -416,9 +419,8 @@ sigEdit(id, sig) = calcEdit(id, 22, 24, "10", "SIG_${sig}:")
 // Without a platform-neutral fault field in CommandEnd, no signal number is hardcoded in the engine: every signal
 // death in tests, build or baseline is RuntimeError and never Killed [RUNNER-OUTCOME] [SCORE-HONEST].
 testSignalFaultVerdicts () =
-    project = shellProject ()
+    project = shellProjectWith("sig.sh", signalTestScript ())
     base = wsBase ()
-    succeeds (writeFile("${project}/sig.sh", signalTestScript ()))
     okMut = \id => calcEdit(id, 22, 24, "10", "OK_${id}")
     sigs = [sigEdit("s7", 7), okMut "o1", sigEdit("s10", 10), okMut "o2", sigEdit("s6", 6), okMut "o3", sigEdit("s11", 11), okMut "o4", sigEdit("s9", 9)]
     out = runJobs(project, "sig-tests", sigs, [], ["--jobs", "1", "--threshold", "80"], thenTest ["sh", "sig.sh"])

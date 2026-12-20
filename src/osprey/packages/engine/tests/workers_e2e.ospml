@@ -152,7 +152,7 @@ checkStreakJob(project, base, mix, wantSig, jobs) =
     noWorkspace "${base}/${name}"
 
 checkStreakReset(project, base) =
-    mix = [calcEdit("r0", 22, 24, "10", "CRASH"), killer (), calcEdit("r2", 22, 24, "10", "CRASH2"), calcEdit("r3", 10, 11, "+", "*")]
+    mix = [calcEdit("r0", 22, 24, "10", "CRASH"), killer (), calcEdit("r2", 22, 24, "10", "CRASH2"), swapPlus("r3", "*")]
     wantSig = ["r0:runtimeError", "k:killed", "r2:runtimeError", "r3:killed"]
     forEachList ["1", "2"] (\j => checkStreakJob(project, base, mix, wantSig, j))
 
@@ -163,7 +163,7 @@ lockEdit id = calcEdit(id, 14, 19, "limit", "LOCK_${id}")
 testRunParallelRestoreFailure () =
     project = shellProject ()
     base = wsBase ()
-    one = runJobs(project, "plock1", [lockEdit "l0", killer (), calcEdit("k2", 10, 11, "+", "*")], [], ["--jobs", "2"], testOnly ())
+    one = runJobs(project, "plock1", [lockEdit "l0", killer (), swapPlus("k2", "*")], [], ["--jobs", "2"], testOnly ())
     failsWith(one, "could not restore ${base}/plock1/workspace/worker-0/calc.src, so the workspace no longer matches the project")
     expectIncomplete("${base}/plock1", "0 of 3")
     both = runJobs(project, "plock2", [lockEdit "l0", lockEdit "l1", killer ()], [], ["--jobs", "2"], testOnly ())
@@ -219,14 +219,14 @@ conflictCmd(base, dir, limit, mode) =
     thenTest ["sh", "conflict.sh", "${base}/${dir}", limit, mode]
 
 checkDowngrade(project, base, mutants, aloneBody, wantSig, row) =
-    name = listGet row 0 ?: ""
-    jobs = listGet row 1 ?: ""
-    mode = listGet row 4 ?: ""
+    name = at(row, 0)
+    jobs = at(row, 1)
+    mode = at(row, 4)
     extra = match mode == "hang"
         true => ["--jobs", jobs, "--baseline-deadline", "800"]
         false => ["--jobs", jobs]
-    out = runJobs(project, name, mutants, [], extra, conflictCmd(base, listGet row 2 ?: "", listGet row 3 ?: "", mode))
-    note = "Ran ${listGet row 5 ?: ""}, not ${jobs}: the unmutated tests failed when ${jobs} copies ran at once"
+    out = runJobs(project, name, mutants, [], extra, conflictCmd(base, at(row, 2), at(row, 3), mode))
+    note = "Ran ${at(row, 5)}, not ${jobs}: the unmutated tests failed when ${jobs} copies ran at once"
     expect (reportBodyFor(out, "${base}/${name}")) "${aloneBody}\n${note}"
     expectRunClean("${base}/${name}", wantSig)
 
@@ -257,7 +257,7 @@ testRunLoadedBaselineAndHalving () =
     finishCalcTest project
 
 c2Mutants () =
-    [calcEdit("k1", 10, 11, "+", "-"), calcEdit("s1", 22, 24, "10", "20"), calcEdit("k2", 10, 11, "+", "*"), calcEdit("k3", 10, 11, "+", "/")]
+    [swapPlus("k1", "-"), calcEdit("s1", 22, 24, "10", "20"), swapPlus("k2", "*"), swapPlus("k3", "/")]
 
 checkBuildPair(project, base, mutants, wantSig, script, tag, suffix) =
     checkJobsPair(project, base, mutants, wantSig, 1, "95", tag, suffix, \d => ["--build", "sh", script, freshDir "${base}/${d}", "--test", "sh", "-c", "grep -q 'a + b' calc.src"])

@@ -141,10 +141,12 @@ nearbyInto(r, acc, other) =
         true => listAppend acc other
         false => acc
 
-keepNearest(acc, other) =
-    match listLength acc < maxNearbyKills
-        true => listAppend acc other
+takeUnder(n, acc, item) =
+    match listLength acc < n
+        true => listAppend acc item
         false => acc
+
+takeFirst(items, n) = foldList items [] (\(acc, x) => takeUnder(n, acc, x))
 
 // Nearest line first; at the same distance, earlier in the file first, so the order never depends on the sort.
 closer(r, a, b) =
@@ -156,7 +158,7 @@ closer(r, a, b) =
 nearestKills(results, r) =
     kills = foldList results [] (\(acc, o) => nearbyInto(r, acc, o))
     nearest = listSortBy kills (\(a, b) => closer(r, a, b))
-    foldList nearest [] (\(acc, o) => keepNearest(acc, o))
+    takeFirst(nearest, maxNearbyKills)
 
 survivorLines(results, r) =
     near = mapList (nearestKills(results, r)) (\o => "    killed nearby by the same tests: ${editText o.mutant}")

@@ -104,13 +104,16 @@ safeToolPath path =
         true => path
         false => "./${path}"
 
+mapUnitErr(res, onErr) =
+    match res
+        Success _ => Success(value = "")
+        Error why => Error(message = onErr why)
+
 // Make directories inside a leftover scratch workspace owner-writable (without following symlinks: `find` does not
 // follow links) and remove it; surface any failure so no run or report exits 0 with a copy on disk [SAFETY-CLEANUP].
 unlockAndRemove dir =
     _ = toolOutput("find", [safeToolPath dir, "-type", "d", "-exec", "chmod", "--", "u+rwx", "{}", ";"]) ?: ""
-    match removeTree dir
-        Success _ => Success(value = "")
-        Error why => Error(message = "could not remove scratch workspace `${dir}`: ${why} [SAFETY-CLEANUP]")
+    mapUnitErr(removeTree dir, \why => "could not remove scratch workspace `${dir}`: ${why} [SAFETY-CLEANUP]")
 
 // Remove a directory if it exists, unlocking read-only subdirectories first [SAFETY-CLEANUP].
 cleanDir dir =

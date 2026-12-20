@@ -44,11 +44,10 @@ flowchart LR
 
 Rust is banned from this repository, and so is any other compiled language in its place. The engine, every generator, every runner and every tool in this repository is written in Osprey. A generator that must be written in its own language to reach that language's parser ([GENERATOR-PARSER], rank 2) lives in that language's repository, not here. Scripts that only drive the build (shell, Python in `scripts/`) are not product code and ship nothing.
 
-Three Rust crates remain under `src/toolchain/` from before this rule (`mutantkit-ospreyast` has been ported to `src/osprey/packages/generator-osprey` and deleted). They are legacy. Nothing is added to them; each is replaced in Osprey and deleted, in this order:
+Two Rust crates remain under `src/toolchain/` from before this rule (`mutantkit-ospreyast` was ported to `src/osprey/packages/generator-osprey` and deleted; `mutantkit-treesitter` and `packs/` were deleted when `src/osprey/packages/generator-python` replaced them). They are legacy. Nothing is added to them; each is replaced in Osprey and deleted, in this order:
 
 | Legacy crate | Becomes |
 | --- | --- |
-| `mutantkit-treesitter` and `packs/` | Deleted, not ported ([GENERATOR-PARSER]): the `python` example generator replaces it for the fixtures here ([GENERATOR-EXAMPLES]), and Dart's generator is dart_mutant's |
 | `mutantkit-model` | Deleted with the last Rust program: the Osprey model code generated from [docs/models/mutation.td](../models/mutation.td) is the only one |
 | `mutantkit-exec` | Osprey's own process builtins, when [osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787) and [#788](https://github.com/Nimblesite/osprey/issues/788) ship ([RUNNER-COMMAND-EXEC]) |
 
