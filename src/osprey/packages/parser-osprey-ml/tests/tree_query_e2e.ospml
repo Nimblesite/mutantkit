@@ -1,0 +1,123 @@
+// Tree-sitter-like CST API, TreeCursor, declarative query engine, and error recovery E2E tests [GENERATOR-OSPREY].
+
+optOr(opt, fallback) =
+    match opt
+        Some v => v
+        None => fallback
+
+expectCursorStep(cur, wantNode, wantField) =
+    expect (cursorNode cur) wantNode
+    expect (cursorFieldId cur) wantField
+
+stepOnlyChild(cur, wantNode, wantField) =
+    expect (cursorGotoNextSibling cur) None
+    next = optOr(cursorGotoFirstChild cur, cur)
+    expectCursorStep(next, wantNode, wantField)
+    next
+
+expectQueryCap(matches, idx, patIdx, capName, wantText, tree) =
+    m = listGet matches idx ?: QueryMatch(qmPatternIdx = -1, qmRoot = -1, qmCaptures = [])
+    expect m.qmPatternIdx patIdx
+    expect (cstText(tree, optOr(queryCaptureNode(m, capName), -1))) wantText
+    m
+
+checkKindLoop k =
+    match k > 257
+        true => 0
+        false =>
+            nm = cstKindName k
+            expect (nm != "unknown" && nm != "") true
+            checkKindLoop (wrapAdd k 1)
+
+checkFieldLoop f =
+    match f > 22
+        true => 0
+        false =>
+            nm = cstFieldName f
+            match f == 0
+                true => expect nm ""
+                false => expect (cstFieldId nm) f
+            checkFieldLoop (wrapAdd f 1)
+
+testKindAndFieldTables () =
+    expect (checkKindLoop 200) 0
+    expect (checkFieldLoop 0) 0
+    expect (cstKindName 999) "unknown"
+    expect (cstFieldName 999) "unknown"
+    expect (cstFieldId "nonexistent") 0
+
+testCursorAndFields () =
+    src = "// lead comment\nadd (a, b) = a + b // trailing\n"
+    tree = parseClean src
+    root = cstRoot tree
+    expect [cstKindText(tree, root), toString (cstChildCount(tree, root)), toString (listLength (cstNamedChildren(tree, root)))] ["source_file", "1", "1"]
+    fnId = optOr(cstChild(tree, root, 0), -1)
+    expect (cstKind(tree, fnId)) (nkFnDecl ())
+    expect (listLength (cstChildrenByField(tree, fnId, fldParam ()))) 1
+    nmId = optOr(cstChildByFieldName(tree, fnId, "name"), -1)
+    expect (cstText(tree, nmId)) "add"
+    expect (cstChild(tree, nmId, 0)) None
+    expect [cstChildField(tree, root, 0), cstChildField(tree, nmId, 0)] [fldNone (), fldNone ()]
+    expect (cstChildByField(tree, nmId, fldBody ())) None
+    bodyId = optOr(cstChildByField(tree, fnId, fldBody ()), -1)
+    expect (cstKind(tree, bodyId)) (nkBinaryExpr ())
+    opId = optOr(cstChildByField(tree, bodyId, fldOp ()), -1)
+    expect (cstText(tree, opId)) "+"
+    expect [cstIsNamed(tree, opId), cstIsMissing(tree, opId)] [false, false]
+    expect (cstDescendantForByteRange(tree, cstStartByte(tree, opId), cstEndByte(tree, opId))) opId
+    nBytes = byteLength src
+    expect [listLength (cstCommentsInRange(tree, 0, nBytes)), listLength (cstCommentsInRange(tree, 0, 15)), listLength (cstCommentsInRange(tree, 16, nBytes))] [2, 1, 1]
+    c0 = cursorNew tree
+    expect (cursorNode c0) root
+    expect (cursorFieldId c0) (fldNone ())
+    expect (cursorGotoParent c0) None
+    c1 = stepOnlyChild(c0, fnId, fldNone ())
+    c2 = stepOnlyChild(c1, nmId, fldName ())
+    expect (cursorGotoFirstChild c2) None
+    c3 = optOr(cursorGotoNextSibling c2, c2)
+    expect (cursorNode c3 != nmId) true
+    expect (cursorNode (optOr(cursorGotoParent c3, c3))) fnId
+    expect (cursorWalkPre(tree, 0, (\(acc, _, _) => wrapAdd acc 1)) > 5) true
+    expect [cstKind(tree, 99999), cstStartByte(tree, 99999), cstEndByte(tree, 99999), cstChildCount(tree, 99999)] [0, 0, 0, 0]
+    expect [cstText(tree, 99999), cstSexp(tree, 99999)] ["", "()"]
+
+testDeclarativeQuery () =
+    tree = parseClean "calc (a, b) =\n    x = a + b\n    y = a * b\n    z = !true\n    x == y && z\n"
+    addOpSpec = QuerySpec(qsKind = nkToken (), qsField = fldOp (), qsCapture = "op", qsPred = QpTextEq(text = "+"), qsChildren = [])
+    addBinSpec = QuerySpec(qsKind = nkBinaryExpr (), qsField = -1, qsCapture = "", qsPred = QpNoError, qsChildren = [addOpSpec])
+    anyBoolSpec = QuerySpec(qsKind = nkBoolLit (), qsField = -1, qsCapture = "lit", qsPred = QpAny, qsChildren = [])
+    matches = cstQuery(tree, [addBinSpec, anyBoolSpec])
+    expect (listLength matches) 2
+    m0 = expectQueryCap(matches, 0, 0, "op", "+", tree)
+    expect (queryCaptureNode(m0, "missing")) None
+    _ = expectQueryCap(matches, 1, 1, "lit", "true", tree)
+
+testErrorRecovery () =
+    d = "$"
+    emptyTree = mlParse ""
+    expect (cstErrorCount emptyTree) 0
+    expect (cstChildCount(emptyTree, cstRoot emptyTree)) 0
+    bad1 = mlParse "f x = (a + )\ng y = y * 2\n"
+    expect (cstErrorCount bad1 > 0) true
+    expect (cstHasError(bad1, cstRoot bad1)) true
+    expect (listLength (cstNodesOfKind(bad1, nkFnDecl ()))) 2
+    badInputs = [
+    "match x\n    => 1\nif a\n",
+    "match x\n",
+    "x = [1, 2\ny = { a = 1\nz = \"${d}{a + }\"\n",
+    "z = \"${d}{a\n",
+    "x = @\nf : \ntype T = A ]\n",
+    "a<int",
+    "f (,) = 1\n",
+    "f x =\n    match x\n        { 1 } => 0\n",
+    "h = handle Log\n    => 1\nh2 = handle Log\ns = select\nk = kernel\nin 1\n",
+    ")\n]\n}\nvalid x = x + 1\n"
+    ]
+    forEachList badInputs (\src => expect (cstErrorCount (mlParse src) >= 0) true)
+    expect (listLength (cstNodesOfKind(mlParse ")\n]\n}\nvalid x = x + 1\n", nkFnDecl ()))) 1
+
+testTreeAndQueryApi () =
+    testKindAndFieldTables ()
+    testCursorAndFields ()
+    testDeclarativeQuery ()
+    testErrorRecovery ()

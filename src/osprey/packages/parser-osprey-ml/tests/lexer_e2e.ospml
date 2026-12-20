@@ -1,0 +1,51 @@
+// Lexer E2E tests: layout stack, comments, doc comments, interpolation, BOM, CRLF, errors [FLAVOR-ML-LAYOUT] [FLAVOR-ML-COMMENTS].
+
+tokKindsOf tokens = mapList tokens (\t => t.tkKind)
+
+expectHasAll(tokens, wantKinds) =
+    kinds = tokKindsOf tokens
+    forEachList wantKinds (\k => expect (listContains(kinds, k)) true)
+
+lexClean src =
+    out = mlLex src
+    expect (listLength out.lexErrors) 0
+    out
+
+testLexerCommentsAndLayout () =
+    out = lexClean "// line comment\n(* nested (* inner *) *)\n(** real doc *)\n(**)\n(***)\nf x =\n    y = x + 1\n    y\n"
+    expect (tokKindsOf out.lexComments) [tkLineComment (), tkBlockComment (), tkDocComment (), tkBlockComment (), tkBlockComment ()]
+    expectHasAll(out.lexTokens, [tkIndent (), tkDedent (), tkNewline (), tkEof ()])
+
+testLexerStringsAndInterpolation () =
+    d = "$"
+    out = lexClean "a = \"plain\\n\\t\\\"\\\\\"\nb = \"hi ${d}{x + 1} ${d}{\"nested ${d}{y}\"} ${d}{{ k = 2 }}\"\n"
+    expectHasAll(out.lexTokens, [tkString (), tkStrStart (), tkStrText (), tkInterpStart (), tkInterpEnd (), tkStrEnd (), tkLBrace (), tkRBrace ()])
+
+testLexerKeywordsAndPunct () =
+    out = lexClean "if in as do try mut use out type true else mask send recv false match spawn state await yield where effect export extern handle import module static select resume return kernel opaque handler perform finally control namespace signature spawnDaemon\n"
+    expectHasAll(out.lexTokens, [tkKwIf (), tkKwSpawnDaemon (), tkKwSignature (), tkKwNamespace (), tkKwControl ()])
+    punct = lexClean "( ) [ ] { } , . .. ... : :: ; | \\ = := -> => <- + - * / % ! == != < <= > >= && || |> ?:\n"
+    expectHasAll(punct.lexTokens, [tkEllipsis (), tkElvis (), tkPipeGt (), tkLArrow (), tkAssign (), tkColonColon ()])
+
+testLexerBomCrlfAndErrors () =
+    _ = lexClean "﻿x = 1\r\ny = 2.5\r"
+    cases = [
+    ["a = 1e-9\nb = 2.5E+3\nc = 1e2\n", "3"],
+    ["x = \"unterm\ny = \"eof", "2"],
+    ["(* unclosed\nline2", "1"],
+    ["x = ? & @\n", "3"],
+    ["f x =\n    a = 1\n  b = 2\n", "1"],
+    ["x = \"\\", "1"]
+    ]
+    forEachList cases (\c => expect (toString (listLength (mlLex (listGet c 0 ?: "")).lexErrors)) (listGet c 1 ?: "0"))
+
+testLexerBracketIfLayout () =
+    out = lexClean "x = (if\n    a => 1\n    else => 2)\ny = { k = (if\n    b => 3\n    else => 4) }\n"
+    expectHasAll(out.lexTokens, [tkIndent (), tkDedent ()])
+
+testLexerAll () =
+    testLexerCommentsAndLayout ()
+    testLexerStringsAndInterpolation ()
+    testLexerKeywordsAndPunct ()
+    testLexerBomCrlfAndErrors ()
+    testLexerBracketIfLayout ()

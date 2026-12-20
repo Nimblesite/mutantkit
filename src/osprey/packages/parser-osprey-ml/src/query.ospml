@@ -1,0 +1,80 @@
+// Fast flat-scan declarative CST query engine (tree-sitter style captures & predicates) [GENERATOR-OSPREY].
+
+nodesOfKindLoop(nodes, idx, n, kind, acc) =
+    match idx >= n
+        true => acc
+        false =>
+            nd = listGet nodes idx ?: emptyNode ()
+            nextAcc = match nd.ndKind == kind
+                true => listAppend acc idx
+                false => acc
+            nodesOfKindLoop(nodes, wrapAdd idx 1, n, kind, nextAcc)
+
+cstNodesOfKind(tree, kind) =
+    nodesOfKindLoop(tree.treeNodes, 0, listLength tree.treeNodes, kind, [])
+
+evalQueryPred(tree, nodeId, nd, pred) =
+    match pred
+        QpAny => true
+        QpTextEq expected => cstText(tree, nodeId) == expected
+        QpNoError => !hasFlag(nd.ndFlags, nfError ())
+
+matchChildSpecEdge(tree, pos, endPos, childSpec, caps) =
+    match pos >= endPos
+        true => None
+        false =>
+            edge = edgeAt(tree.treeEdges, pos)
+            fieldOk = childSpec.qsField < 0 || edge.edgeField == childSpec.qsField
+            hit = match fieldOk
+                true => matchQuerySpec(tree, edge.edgeChild, childSpec, caps)
+                false => None
+            match hit
+                Some nextCaps => Some(value = nextCaps)
+                None => matchChildSpecEdge(tree, wrapAdd pos 1, endPos, childSpec, caps)
+
+matchAllChildSpecs(tree, nd, childSpecs, caps) =
+    match childSpecs
+        [] => Some(value = caps)
+        [spec, ...rest] =>
+            match matchChildSpecEdge(tree, nd.ndChildStart, ndChildEnd nd, spec, caps)
+                Some nextCaps => matchAllChildSpecs(tree, nd, rest, nextCaps)
+                None => None
+
+matchQuerySpec(tree, nodeId, spec, caps) =
+    nd = cstNodeOrEmpty(tree, nodeId)
+    kindOk = spec.qsKind < 0 || nd.ndKind == spec.qsKind
+    match kindOk && evalQueryPred(tree, nodeId, nd, spec.qsPred)
+        false => None
+        true =>
+            withCap = match spec.qsCapture == ""
+                true => caps
+                false => listAppend caps (QueryCapture(qcName = spec.qsCapture, qcNode = nodeId))
+            matchAllChildSpecs(tree, nd, spec.qsChildren, withCap)
+
+querySpecsAtNode(tree, nodeId, specs, patIdx, acc) =
+    match specs
+        [] => acc
+        [spec, ...rest] =>
+            nextAcc = match matchQuerySpec(tree, nodeId, spec, [])
+                Some caps => listAppend acc (QueryMatch(qmPatternIdx = patIdx, qmRoot = nodeId, qmCaptures = caps))
+                None => acc
+            querySpecsAtNode(tree, nodeId, rest, wrapAdd patIdx 1, nextAcc)
+
+queryScanNodes(tree, idx, n, specs, acc) =
+    match idx >= n
+        true => acc
+        false => queryScanNodes(tree, wrapAdd idx 1, n, specs, querySpecsAtNode(tree, idx, specs, 0, acc))
+
+cstQuery(tree, specs) =
+    queryScanNodes(tree, 0, listLength tree.treeNodes, specs, [])
+
+queryCaptureNode(qm, name) =
+    findCaptureLoop(qm.qmCaptures, name)
+
+findCaptureLoop(caps, name) =
+    match caps
+        [] => None
+        [head, ...tail] =>
+            match head.qcName == name
+                true => Some(value = head.qcNode)
+                false => findCaptureLoop(tail, name)

@@ -1,0 +1,11 @@
+[project]
+name = "parser_osprey_ml_tests"
+source_roots = [".", "../src"]
+default_namespace = "mutantkit_parser_osprey_ml"
+entry = "parser_test.ospml"
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

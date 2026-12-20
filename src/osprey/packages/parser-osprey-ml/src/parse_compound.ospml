@@ -1,0 +1,140 @@
+// Compound expression parsers for Osprey ML: match, if, lambda, handlers, try, concurrency [FLAVOR-ML-MATCH] [FLAVOR-ML-IF] [FLAVOR-ML-EFFECT].
+
+parseBlockOrExpr ps =
+    match psKind ps == tkIndent ()
+        true => parseIndentedBlock ps
+        false =>
+            match isIdentLikeKind (psKind ps) && psKindAt(ps, 1) == tkAssign ()
+                true => parseAssignStmt ps
+                false => parseExpr ps
+
+finishArrowBody(nodeKind, startTok, er, bodyField, msg) =
+    finishChild(nodeKind, startTok, erExpect(er, tkFatArrow (), msg), bodyField, (\p => parseBlockOrExpr p))
+
+parseMatchArm ps =
+    startTok = ps.psPos
+    finishArrowBody(nkMatchArm (), startTok, erFrom(parsePattern ps, fldPattern ()), fldBody (), "expected '=>' in match arm")
+
+parseMatchExpr ps =
+    startTok = ps.psPos
+    scrut = erPushExpr(erKw ps, fldScrutinee ())
+    ps1 = psSkipNewlines scrut.erState
+    match psKind ps1 == tkIndent ()
+        true => finishEdges(nkMatchExpr (), startTok, parseIndentedSection(ps1, scrut.erEdges, fldArm (), (\p => parseMatchArm p)))
+        false => finishWithChild(nkMatchExpr (), startTok, scrut.erEdges, fldNone (), emitMissing(ps1, nkError (), "expected indented match arms"))
+
+parseMultiIfArm ps =
+    startTok = ps.psPos
+    match psKind ps == tkKwElse ()
+        true => finishArrowBody(nkIfBranch (), startTok, erKw ps, fldAlternative (), "expected '=>' after else")
+        false => finishArrowBody(nkIfBranch (), startTok, erFrom(parseExpr ps, fldCondition ()), fldConsequence (), "expected '=>' in if branch")
+
+parseInlineIfRest(startTok, kw) =
+    cons = erPush(erExpect(erPush(kw, fldCondition (), (\p => parseExpr p)), tkFatArrow (), "expected '=>' after if condition"), fldConsequence (), (\p => parseBlockOrExpr p))
+    ps1 = match psKind cons.erState == tkNewline () && psKindAt(cons.erState, 1) == tkKwElse ()
+        true => psAdvance cons.erState
+        false => cons.erState
+    el = expectKind(ps1, tkKwElse (), cons.erEdges, "expected 'else' in if expression")
+    alt = match psKind el.erState == tkKwIf ()
+        true => parseIfExpr el.erState
+        false => parseBlockOrExpr el.erState
+    finishWithChild(nkIfExpr (), startTok, el.erEdges, fldAlternative (), alt)
+
+parseIfExpr ps =
+    startTok = ps.psPos
+    kw = erKw ps
+    match psKind kw.erState == tkIndent ()
+        true => finishIndented(nkIfExpr (), startTok, kw, fldArm (), (\p => parseMultiIfArm p))
+        false => parseInlineIfRest(startTok, kw)
+
+parseParamAtoms(ps, stopKind, edges) =
+    k = psKind ps
+    match k == stopKind || k == tkEof () || k == tkNewline () || k == tkDedent ()
+        true => EdgeListRes(erState = ps, erEdges = edges)
+        false =>
+            before = ps.psPos
+            pat = parsePatAtom ps
+            parseParamAtoms(ensureAdvance(before, pat.nrState), stopKind, pushEdge(edges, fldParam (), pat.nrNode))
+
+parseLambdaExpr ps =
+    startTok = ps.psPos
+    bs = erKw ps
+    finishArrowBody(nkLambdaExpr (), startTok, parseParamAtoms(bs.erState, tkFatArrow (), bs.erEdges), fldBody (), "expected '=>' in lambda")
+
+parseHandlerArmParams er =
+    match isLabelKind (psKind er.erState)
+        true => parseHandlerArmParams (erIdent(er, fldParam ()))
+        false => er
+
+parseHandlerArm ps =
+    startTok = ps.psPos
+    head = match isLabelKind (psKind ps)
+        true => consumeIdentEdge(ps, [], fldName ())
+        false => erFrom(emitMissing(ps, nkError (), "expected handler arm name"), fldNone ())
+    finishArrowBody(nkHandlerArm (), startTok, parseHandlerArmParams head, fldBody (), "expected '=>' in handler arm")
+
+parseHandleOrHandler(ps, isValue) =
+    startTok = ps.psPos
+    kw = erKw ps
+    st1 = match psKind kw.erState == tkKwStatic ()
+        true => erSkip kw
+        false => kw
+    eff = erPush(st1, fldEffect (), (\p => parseTypeAtom p))
+    withAs = match !isValue && psKind eff.erState == tkKwAs ()
+        true => erIdent(erSkip eff, fldName ())
+        false => eff
+    kind = match isValue
+        true => nkHandlerExpr ()
+        false => nkHandleExpr ()
+    finishIndented(kind, startTok, withAs, fldArm (), (\p => parseHandlerArm p))
+
+parseTryExpr ps =
+    startTok = ps.psPos
+    kw = erKw ps
+    match psKind kw.erState == tkIndent ()
+        true =>
+            body = erPush(kw, fldBody (), (\p => parseIndentedBlock p))
+            ps1 = psSkipNewlines body.erState
+            match psKind ps1 == tkKwFinally ()
+                true => finishChild(nkTryExpr (), startTok, consumeTokEdge(ps1, body.erEdges, fldNone ()), fldAlternative (), (\p => parseBlockOrExpr p))
+                false => makeNode(ps1, nkTryExpr (), startTok, body.erEdges, 0)
+        false => finishChild(nkTryExpr (), startTok, kw, fldBody (), (\p => parsePratt(p, 3)))
+
+parsePerformExpr ps =
+    finishChild(nkPerformExpr (), ps.psPos, erKw ps, fldTarget (), (\p => parseAppExpr p))
+
+parseMaskExpr ps =
+    finishBody(nkMaskExpr (), ps.psPos, erKwPush(ps, fldEffect (), (\p => parseTypeAtom p)))
+
+parseSpawnOpt ps =
+    finishEdges(nkNamedArg (), ps.psPos, erPushExpr(erSkip (consumeIdentEdge(ps, [], fldField ())), fldValue ()))
+
+parseSpawnExpr ps =
+    startTok = ps.psPos
+    kw = erKw ps
+    withOpt = match psKind kw.erState == tkLParen ()
+        true =>
+            o = erSkip kw
+            optFn = match isLabelKind (psKind o.erState) && (psKindAt(o.erState, 1) == tkColon () || psKindAt(o.erState, 1) == tkEq ())
+                true => (\p => parseSpawnOpt p)
+                false => (\p => parseExpr p)
+            erExpect(erPush(o, fldArg (), optFn), tkRParen (), "expected ')' in spawn options")
+        false => kw
+    finishBody(nkSpawnExpr (), startTok, withOpt)
+
+parseSelectArm ps =
+    startTok = ps.psPos
+    first = parseExpr ps
+    e1 = match psKind first.nrState == tkEq ()
+        true => erPushExpr(erSkip (erFrom(first, fldName ())), fldValue ())
+        false => erFrom(first, fldValue ())
+    finishArrowBody(nkMatchArm (), startTok, e1, fldBody (), "expected '=>' in select arm")
+
+parseSelectExpr ps =
+    finishIndented(nkSelectExpr (), ps.psPos, erKw ps, fldArm (), (\p => parseSelectArm p))
+
+parseKernelExpr ps =
+    startTok = ps.psPos
+    arms = erIndented(erKw ps, fldArm (), (\p => parseHandlerArm p))
+    inKw = expectKind(psSkipNewlines arms.erState, tkKwIn (), arms.erEdges, "expected 'in' in kernel expression")
+    finishBody(nkKernelExpr (), startTok, inKw)

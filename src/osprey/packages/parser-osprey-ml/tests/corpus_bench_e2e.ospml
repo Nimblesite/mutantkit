@@ -1,0 +1,58 @@
+// Full-repository corpus test (parses every .ospml file in MutantKit with 0 errors) + throughput benchmark [GENERATOR-OSPREY].
+
+type CorpusStats =
+    csFiles : int
+    csBytes : int
+    csNodes : int
+    csErrors : int
+    csFirstErr : string
+
+visitOspmlEntry(entry, acc) =
+    match endsWith(entry, "/")
+        true =>
+            clean = substring(entry, 0, wrapSub (byteLength entry) 1) ?: entry
+            collectOspmlFiles(clean, acc)
+        false =>
+            match endsWith(entry, ".ospml")
+                true => listAppend acc entry
+                false => acc
+
+collectOspmlFiles(dir, acc) =
+    match listDir dir
+        Error _ => acc
+        Success entries =>
+            foldList entries acc (\(st, entry) => visitOspmlEntry(entry, st))
+
+packagesRoot () =
+    match listDir "src/osprey/packages"
+        Success _ => "src/osprey/packages"
+        Error _ => "../.."
+
+fmtCorpusErr(path, e) = "${path}:${e.errLine} (${e.errStart}..${e.errEnd}): ${e.errMessage}"
+
+formatFirstErr(path, errs) =
+    match errs
+        [e, ..._] => fmtCorpusErr(path, e)
+        [] => ""
+
+parseCorpusFile(st, path) =
+    src = readFile path ?: ""
+    tree = mlParse src
+    errs = cstErrorCount tree
+    forEachList tree.treeErrors (\e => print "  CORPUS ERR ${fmtCorpusErr(path, e)}")
+    firstErr = match st.csFirstErr == "" && errs > 0
+        true => formatFirstErr(path, tree.treeErrors)
+        false => st.csFirstErr
+    CorpusStats(csFiles = wrapAdd st.csFiles 1, csBytes = wrapAdd st.csBytes (byteLength src), csNodes = wrapAdd st.csNodes (listLength tree.treeNodes), csErrors = wrapAdd st.csErrors errs, csFirstErr = firstErr)
+
+testRepoCorpusAndPerf () =
+    files = listSort (collectOspmlFiles(packagesRoot (), []))
+    expect (listLength files >= 70) true
+    t0 = monotonicMillis ()
+    stats = foldList files (CorpusStats(csFiles = 0, csBytes = 0, csNodes = 0, csErrors = 0, csFirstErr = "")) parseCorpusFile
+    elapsedMs = max 1 (wrapSub (monotonicMillis ()) t0)
+    print "parser-osprey-ml corpus: ${stats.csFiles} files, ${stats.csBytes} bytes, ${stats.csNodes} CST nodes, ${stats.csErrors} errors in ${elapsedMs} ms (firstErr=${stats.csFirstErr})"
+    expect stats.csFirstErr ""
+    expect stats.csErrors 0
+    expect (stats.csNodes > 10000) true
+    expect (elapsedMs < 30000) true

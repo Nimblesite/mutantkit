@@ -1,0 +1,312 @@
+// Append-only flat arena CST builder, combinators, token lookahead, and error recovery [GENERATOR-OSPREY].
+
+type ParseState =
+    psBytes : List<int>
+    psSrcLen : int
+    psTokens : List<MlToken>
+    psTokLen : int
+    psPos : int
+    psNodes : List<CstNode>
+    psEdges : List<CstEdge>
+    psErrors : List<MlParseError>
+
+type NodeRes =
+    nrState : ParseState
+    nrNode : int
+
+type EdgeListRes =
+    erState : ParseState
+    erEdges : List<CstEdge>
+
+emptyNode () =
+    CstNode(ndKind = 0, ndFlags = 0, ndStart = 0, ndEnd = 0, ndTokStart = 0, ndTokEnd = 0, ndChildStart = 0, ndChildCount = 0)
+
+psTokAt(ps, idx) =
+    listGet ps.psTokens idx ?: MlToken(tkKind = tkEof (), tkStart = ps.psSrcLen, tkEnd = ps.psSrcLen, tkLine = 1)
+
+psCur ps = psTokAt(ps, ps.psPos)
+
+psKind ps = (psCur ps).tkKind
+
+psKindAt(ps, offset) = (psTokAt(ps, wrapAdd ps.psPos offset)).tkKind
+
+psAdvance ps =
+    ps(psPos = min ps.psTokLen (wrapAdd ps.psPos 1))
+
+ensureAdvance(before, ps) =
+    match ps.psPos == before
+        true => psAdvance ps
+        false => ps
+
+consumeOptional(ps, kind) =
+    match psKind ps == kind
+        true => psAdvance ps
+        false => ps
+
+psIsAdjacent(ps, idxA, idxB) =
+    (psTokAt(ps, idxA)).tkEnd == (psTokAt(ps, idxB)).tkStart
+
+psIsAdjPrev ps = ps.psPos > 0 && psIsAdjacent(ps, wrapSub ps.psPos 1, ps.psPos)
+
+psEndedBlock ps =
+    ps.psPos > 0 && (psTokAt(ps, wrapSub ps.psPos 1)).tkKind == tkDedent ()
+
+skipIf(ps, cond) =
+    match cond
+        true => psAdvance ps
+        false => ps
+
+psSkipNewlines : ParseState -> ParseState
+psSkipNewlines ps =
+    k = psKind ps
+    match k == 1 || k == 37
+        true => psSkipNewlines (psAdvance ps)
+        false => ps
+
+appendParseErr(errs, start, endPos, line, msg) =
+    listAppend errs (MlParseError(errStart = start, errEnd = endPos, errLine = line, errMessage = msg))
+
+psErrorHere(ps, msg) =
+    tok = psCur ps
+    ps(psErrors = appendParseErr(ps.psErrors, tok.tkStart, tok.tkEnd, tok.tkLine, msg))
+
+hasFlag(flags, bit) = bitAnd flags bit != 0
+
+appendEdgesLoop(dst, edges) =
+    match edges
+        [] => dst
+        [head, ...tail] => appendEdgesLoop(listAppend dst head, tail)
+
+edgeListHasError(nodes, edges) =
+    match edges
+        [] => false
+        [edge, ...tail] =>
+            nd = listGet nodes edge.edgeChild ?: emptyNode ()
+            hasFlag(nd.ndFlags, nfError ()) || edgeListHasError(nodes, tail)
+
+edgesSpanStart(ps, startTok, edges) =
+    match edges
+        [first, ..._] => (listGet ps.psNodes first.edgeChild ?: emptyNode ()).ndStart
+        [] => (psTokAt(ps, startTok)).tkStart
+
+edgeAt(edges, idx) = listGet edges idx ?: CstEdge(edgeField = 0, edgeChild = 0)
+
+isLabelBefore(ps, sepKind) = isLabelKind (psKind ps) && psKindAt(ps, 1) == sepKind
+
+erOptKw(ps, flag) =
+    match flag
+        true => erKw ps
+        false => EdgeListRes(erState = ps, erEdges = [])
+
+edgesSpanEnd(ps, edges, fallback) =
+    n = listLength edges
+    match n > 0
+        true => (listGet ps.psNodes (edgeAt(edges, wrapSub n 1)).edgeChild ?: emptyNode ()).ndEnd
+        false => fallback
+
+makeNode(ps, kind, startTok, edges, extraFlags) =
+    childStart = listLength ps.psEdges
+    childCount = listLength edges
+    nextEdges = appendEdgesLoop(ps.psEdges, edges)
+    anyErr = kind == nkError () || edgeListHasError(ps.psNodes, edges)
+    errBit = match anyErr
+        true => nfError ()
+        false => 0
+    flags = bitOr (bitOr (nfNamed ()) extraFlags) errBit
+    lo = edgesSpanStart(ps, startTok, edges)
+    hi = max lo (edgesSpanEnd(ps, edges, lo))
+    node = CstNode(ndKind = kind, ndFlags = flags, ndStart = lo, ndEnd = hi, ndTokStart = startTok, ndTokEnd = ps.psPos, ndChildStart = childStart, ndChildCount = childCount)
+    nodeId = listLength ps.psNodes
+    NodeRes(nrState = ps(psNodes = listAppend ps.psNodes node, psEdges = nextEdges), nrNode = nodeId)
+
+finishEdges(kind, startTok, res) =
+    makeNode(res.erState, kind, startTok, res.erEdges, 0)
+
+finishWithChild(kind, startTok, edges, fieldId, childRes) =
+    makeNode(childRes.nrState, kind, startTok, pushEdge(edges, fieldId, childRes.nrNode), 0)
+
+finishDelimited(ps, closeKind, nodeKind, fieldId, parseOneFn, errMsg) =
+    startTok = ps.psPos
+    finishEdges(nodeKind, startTok, parseDelimitedList(ps, closeKind, [], fieldId, parseOneFn, errMsg))
+
+parseOptionalIndented(ps, edges, fieldId, parseOneFn) =
+    match psKind ps == tkIndent ()
+        true => parseIndentedSection(ps, edges, fieldId, parseOneFn)
+        false => EdgeListRes(erState = ps, erEdges = edges)
+
+emitLeaf(ps, kind, isNamed) =
+    tokIdx = ps.psPos
+    tok = psCur ps
+    nameBit = match isNamed
+        true => nfNamed ()
+        false => 0
+    errBit = match kind == nkError () || tok.tkKind == tkError ()
+        true => nfError ()
+        false => 0
+    node = CstNode(ndKind = kind, ndFlags = bitOr nameBit errBit, ndStart = tok.tkStart, ndEnd = tok.tkEnd, ndTokStart = tokIdx, ndTokEnd = wrapAdd tokIdx 1, ndChildStart = 0, ndChildCount = 0)
+    nodeId = listLength ps.psNodes
+    NodeRes(nrState = ps(psPos = min ps.psTokLen (wrapAdd tokIdx 1), psNodes = listAppend ps.psNodes node), nrNode = nodeId)
+
+emitMissing(ps, kind, msg) =
+    tok = psCur ps
+    withErr = psErrorHere(ps, msg)
+    flags = bitOr (bitOr (nfNamed ()) (nfError ())) (nfMissing ())
+    node = CstNode(ndKind = kind, ndFlags = flags, ndStart = tok.tkStart, ndEnd = tok.tkStart, ndTokStart = ps.psPos, ndTokEnd = ps.psPos, ndChildStart = 0, ndChildCount = 0)
+    nodeId = listLength withErr.psNodes
+    NodeRes(nrState = withErr(psNodes = listAppend withErr.psNodes node), nrNode = nodeId)
+
+scalarKind k =
+    match k
+        12 | 13 => nkLiteral ()
+        20 | 21 => nkBoolLit ()
+        14 => nkStringLit ()
+        _ => 0
+
+emitScalarOpt(ps, k) =
+    sk = scalarKind k
+    match sk > 0
+        true => Some(value = emitLeaf(ps, sk, true))
+        false => None
+
+mkEdge(fieldId, nodeId) = CstEdge(edgeField = fieldId, edgeChild = nodeId)
+
+pushEdge(edges, fieldId, nodeId) = listAppend edges (mkEdge(fieldId, nodeId))
+
+consumeLeafEdge(ps, edges, nodeKind, isNamed, fieldId) =
+    res = emitLeaf(ps, nodeKind, isNamed)
+    EdgeListRes(erState = res.nrState, erEdges = pushEdge(edges, fieldId, res.nrNode))
+
+consumeTokEdge(ps, edges, fieldId) = consumeLeafEdge(ps, edges, nkToken (), false, fieldId)
+
+consumeIdentEdge(ps, edges, fieldId) = consumeLeafEdge(ps, edges, nkIdent (), true, fieldId)
+
+erNameStart ps = consumeIdentEdge(ps, [], fldName ())
+
+erKwNamed ps = erIdent(erKw ps, fldName ())
+
+erKw ps = consumeTokEdge(ps, [], fldNone ())
+
+erSkip er = consumeTokEdge(er.erState, er.erEdges, fldNone ())
+
+erFrom(nr, fieldId) = EdgeListRes(erState = nr.nrState, erEdges = [mkEdge(fieldId, nr.nrNode)])
+
+erIdent(er, fieldId) = consumeIdentEdge(er.erState, er.erEdges, fieldId)
+
+erExpect(er, kind, msg) = expectKind(er.erState, kind, er.erEdges, msg)
+
+erPush(er, fieldId, parseFn) =
+    r = parseFn er.erState
+    EdgeListRes(erState = r.nrState, erEdges = pushEdge(er.erEdges, fieldId, r.nrNode))
+
+erPushExpr(er, fieldId) = erPush(er, fieldId, (\p => parseExpr p))
+
+erPushType er = erPush(er, fldType (), (\p => parseTypeExpr p))
+
+erKwPush(ps, fieldId, parseFn) = erPush(erKw ps, fieldId, parseFn)
+
+erParenFields(er, itemFn, msg) =
+    parseDelimitedList(er.erState, tkRParen (), er.erEdges, fldField (), itemFn, msg)
+
+erOptPush(er, kwKind, fieldId, parseFn) =
+    match psKind er.erState == kwKind
+        true => erPush(erSkip er, fieldId, parseFn)
+        false => er
+
+erBinOp(ps, lhsNode) = consumeTokEdge(ps, [mkEdge(fldLeft (), lhsNode)], fldOp ())
+
+finishChild(kind, startTok, er, fieldId, parseFn) =
+    finishEdges(kind, startTok, erPush(er, fieldId, parseFn))
+
+finishBody(kind, startTok, er) =
+    finishChild(kind, startTok, er, fldBody (), (\p => parseBlockOrExpr p))
+
+finishTyped(kind, startTok, er) =
+    finishEdges(kind, startTok, erPushType er)
+
+finishErWith(kind, startTok, er, extendFn) =
+    finishEdges(kind, startTok, extendFn(er.erState, er.erEdges))
+
+finishNrIf(kind, startTok, nr, fieldId, triggerKind, extendFn) =
+    match psKind nr.nrState == triggerKind
+        true => finishErWith(kind, startTok, erFrom(nr, fieldId), extendFn)
+        false => nr
+
+erIndented(er, fieldId, parseOneFn) =
+    parseOptionalIndented(er.erState, er.erEdges, fieldId, parseOneFn)
+
+erIndentedOr(er, fieldId, indentFn, fallbackFn) =
+    match psKind er.erState == tkIndent ()
+        true => erIndented(er, fieldId, indentFn)
+        false => fallbackFn er
+
+finishIndented(kind, startTok, er, fieldId, parseOneFn) =
+    finishEdges(kind, startTok, erIndented(er, fieldId, parseOneFn))
+
+psLabelOr(ps, sepKind, labeledFn, fallbackFn) =
+    match isLabelBefore(ps, sepKind)
+        true => labeledFn ps
+        false => fallbackFn ps
+
+finishNamedOp(ps, sepKind, nodeKind, keyField, valField, msg, valFn) =
+    startTok = ps.psPos
+    sep = erExpect(consumeIdentEdge(ps, [], keyField), sepKind, msg)
+    finishChild(nodeKind, startTok, sep, valField, valFn)
+
+expectKind(ps, expectedKind, edges, msg) =
+    match psKind ps == expectedKind
+        true => consumeTokEdge(ps, edges, fldNone ())
+        false =>
+            miss = emitMissing(ps, nkError (), msg)
+            EdgeListRes(erState = miss.nrState, erEdges = pushEdge(edges, fldNone (), miss.nrNode))
+
+parseIndentedItems(ps, edges, fieldId, parseOneFn) =
+    ps1 = psSkipNewlines ps
+    k = psKind ps1
+    match k == tkDedent () || k == tkEof ()
+        true => EdgeListRes(erState = ps1, erEdges = edges)
+        false =>
+            before = ps1.psPos
+            item = parseOneFn ps1
+            parseIndentedItems(ensureAdvance(before, item.nrState), pushEdge(edges, fieldId, item.nrNode), fieldId, parseOneFn)
+
+parseIndentedSection(ps, edges, fieldId, parseOneFn) =
+    res = parseIndentedItems(psAdvance ps, edges, fieldId, parseOneFn)
+    EdgeListRes(erState = consumeOptional(res.erState, tkDedent ()), erEdges = res.erEdges)
+
+parseCommaList(ps, closeKind, edges, fieldId, parseOneFn) =
+    k = psKind ps
+    match k == closeKind || k == tkEof ()
+        true => EdgeListRes(erState = ps, erEdges = edges)
+        false =>
+            before = ps.psPos
+            item = parseOneFn ps
+            e1 = pushEdge(edges, fieldId, item.nrNode)
+            nextPs = ensureAdvance(before, item.nrState)
+            match psKind nextPs == tkComma ()
+                true =>
+                    cm = consumeTokEdge(nextPs, e1, fldNone ())
+                    parseCommaList(cm.erState, closeKind, cm.erEdges, fieldId, parseOneFn)
+                false => EdgeListRes(erState = nextPs, erEdges = e1)
+
+parseDelimitedList(ps, closeKind, edges, fieldId, parseOneFn, errMsg) =
+    o = consumeTokEdge(ps, edges, fldNone ())
+    items = parseCommaList(o.erState, closeKind, o.erEdges, fieldId, parseOneFn)
+    expectKind(items.erState, closeKind, items.erEdges, errMsg)
+
+isContextualIdentKind k =
+    k == tkKwOut () || k == tkKwIn () || k == tkKwAs () || k == tkKwWhere () || k == tkKwStatic () || k == tkKwOpaque () || k == tkKwExport () || k == tkKwState () || k == tkKwModule () || k == tkKwSignature () || k == tkKwControl () || k == tkKwFinally () || k == tkKwReturn () || k == tkKwDo ()
+
+isIdentLikeKind k = k == 10 || isContextualIdentKind k
+
+isLabelKind k = k == 10 || k == 11 || k >= 70
+
+syncToStmtEnd er =
+    k = psKind er.erState
+    match k == 0 || k == 1 || k == 3
+        true => er
+        false => syncToStmtEnd (erSkip er)
+
+recoverErrorNode(ps, msg) =
+    startTok = ps.psPos
+    r = erKw (psErrorHere(ps, msg))
+    finishEdges(nkError (), startTok, syncToStmtEnd r)

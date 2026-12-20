@@ -22,33 +22,22 @@ effectiveFlavor(cliFlavor, file) =
                 "osprey-ml" => Success(value = "ml")
                 other => Error(message = "unsupported language '${other}' (mutantkit-ospreyast supports osprey and osprey-ml; other flavors await osprey#790)")
 
-appendSpecCandidates(site, start, endPos, enabled, acc, spec) =
+appendSpecCandidates(site, enabled, acc, spec) =
     match isOperatorEnabled(spec, enabled)
-        true => listConcat acc (tokenCandidatesFor(start, endPos, site.op, spec))
+        true => listConcat acc (tokenCandidatesFor(site.startByte, site.endByte, site.op, spec))
         false => acc
 
-candidatesForSite(site, start, endPos, enabled) =
-    foldList (allOperatorSpecs ()) [] (\(acc, spec) => appendSpecCandidates(site, start, endPos, enabled, acc, spec))
+candidatesForSite(site, enabled) =
+    foldList (allOperatorSpecs ()) [] (\(acc, spec) => appendSpecCandidates(site, enabled, acc, spec))
 
-collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
-    match binaries
-        [] => Success(value = acc)
-        [site, ...tail] =>
-            match positionToByte(source, lineStarts, site.line, site.column, useChars)
-                None => Error(message = "invalid operator position ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                Some start =>
-                    endPos = wrapAdd start (byteLength site.op)
-                    match verifySpanBytes(source, start, endPos, site.op)
-                        false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                        true =>
-                            added = candidatesForSite(site, start, endPos, enabled)
-                            collectCandidatesAcc(relPath, source, lineStarts, useChars, tail, enabled, listConcat acc added)
+collectCandidates(binaries, enabled) =
+    foldList binaries [] (\(acc, site) => listConcat acc (candidatesForSite(site, enabled)))
 
 processPreparedFile(cfg, jf, enabled, acc) =
     file = jf.sourceFile
     use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
     use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
-    use candidates <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
+    candidates = collectCandidates(parsed.binaries, enabled)
     use emitted <- andThen (emitFileMutants(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc.mutants, acc.skipped))
     Success(value = OspreyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
 

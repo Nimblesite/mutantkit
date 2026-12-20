@@ -98,7 +98,8 @@ Done in the dart_mutant repository, by its own pull requests.
 
 The generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
 
-- [x] Osprey AST generator program plugin (`mutantkit-ospreyast`, now in Osprey under `src/osprey/packages/generator-osprey`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
+- [x] Osprey AST generator program plugin (`mutantkit-ospreyast`, now in Osprey under `src/osprey/packages/generator-osprey`) over in-process `@mutantkit/parser-osprey-ml` CST for `osprey-ml` and `osprey --ast-json` for default `.osp`, verifying exact byte spans, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
+- [x] Standalone zero-dependency tree-sitter-style Osprey ML CST parser (`src/osprey/packages/parser-osprey-ml`, `@mutantkit/parser-osprey-ml`): flat-arena zero-copy CST, named fields, `TreeCursor`, declarative query engine, error recovery, O(N) byte-list lexer/Pratt parser, Lean-proved invariants (`proofs/MutantKit.lean`), wired in process into `generator-osprey` for `osprey-ml` ([GENERATOR-OSPREY], [PROOF-ENGINE])
 - [ ] The type-aware Osprey generator in the Osprey repository over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
 - [ ] `osprey mutate` as the `osprey` preset ([MIGRATE-OSPREY], [CONFIG-PRESET])
 - [ ] Generator conformance per flavor, and the Dart flavor compared with dart_mutant's `dart` generator on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])

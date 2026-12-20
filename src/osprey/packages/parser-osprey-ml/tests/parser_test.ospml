@@ -1,0 +1,6 @@
+// End-to-end tests for @mutantkit/parser-osprey-ml [GENERATOR-OSPREY] [GENERATOR-PARSER].
+
+test "lexer: layout, comments, doc comments, strings, interpolation, BOM, CRLF, and errors" testLexerAll
+test "syntax: ML declarations, Pratt precedence, types, patterns, compounds, and S-expressions" testSyntaxAll
+test "tree-sitter API: fields, TreeCursor, byte-range lookup, comments, queries, and recovery" testTreeAndQueryApi
+test "corpus & benchmark: zero-error parse of every .ospml file in MutantKit with throughput check" testRepoCorpusAndPerf

@@ -1,0 +1,73 @@
+// Flat indexed Concrete Syntax Tree (CST), token, error, cursor, and query types [GENERATOR-OSPREY].
+// Zero-copy spans: every token and CST node stores integer byte offsets into SyntaxTree.treeSource.
+
+type MlToken =
+    tkKind : int
+    tkStart : int
+    tkEnd : int
+    tkLine : int
+
+type CstEdge =
+    edgeField : int
+    edgeChild : int
+
+type CstNode =
+    ndKind : int
+    ndFlags : int
+    ndStart : int
+    ndEnd : int
+    ndTokStart : int
+    ndTokEnd : int
+    ndChildStart : int
+    ndChildCount : int
+
+type MlParseError =
+    errStart : int
+    errEnd : int
+    errLine : int
+    errMessage : string
+
+type SyntaxTree =
+    treeSource : string
+    treeTokens : List<MlToken>
+    treeComments : List<MlToken>
+    treeNodes : List<CstNode>
+    treeEdges : List<CstEdge>
+    treeErrors : List<MlParseError>
+    treeRoot : int
+
+type LexOutput =
+    lexTokens : List<MlToken>
+    lexComments : List<MlToken>
+    lexErrors : List<MlParseError>
+
+type CursorFrame =
+    cfNode : int
+    cfChildIdx : int
+    cfField : int
+
+type TreeCursor =
+    curTree : SyntaxTree
+    curFrames : List<CursorFrame>
+
+type QueryPred =
+    QpAny
+    QpTextEq
+        text : string
+    QpNoError
+
+type QuerySpec =
+    qsKind : int
+    qsField : int
+    qsCapture : string
+    qsPred : QueryPred
+    qsChildren : List<QuerySpec>
+
+type QueryCapture =
+    qcName : string
+    qcNode : int
+
+type QueryMatch =
+    qmPatternIdx : int
+    qmRoot : int
+    qmCaptures : List<QueryCapture>

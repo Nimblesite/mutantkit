@@ -1,0 +1,233 @@
+// Token kinds, CST node kinds, field IDs, and O(1) name tables for Osprey ML [GENERATOR-OSPREY] [GENERATOR-PARSER].
+
+// Node flags (bitmask stored in CstNode.ndFlags).
+nfNamed () = 1
+nfError () = 2
+nfMissing () = 4
+
+// Layout & structural tokens (0..9).
+tkEof () = 0
+tkNewline () = 1
+tkIndent () = 2
+tkDedent () = 3
+tkError () = 4
+tkLineComment () = 5
+tkBlockComment () = 6
+tkDocComment () = 7
+
+// Identifiers & literals (10..24).
+tkIdent () = 10
+tkUpperIdent () = 11
+tkInt () = 12
+tkFloat () = 13
+tkString () = 14
+tkStrStart () = 15
+tkStrText () = 16
+tkStrEnd () = 17
+tkInterpStart () = 18
+tkInterpEnd () = 19
+tkTrue () = 20
+tkFalse () = 21
+
+// Delimiters & punctuation (25..44).
+tkLParen () = 25
+tkRParen () = 26
+tkLBracket () = 27
+tkRBracket () = 28
+tkLBrace () = 29
+tkRBrace () = 30
+tkComma () = 31
+tkDot () = 32
+tkDotDot () = 33
+tkEllipsis () = 34
+tkColon () = 35
+tkColonColon () = 36
+tkSemi () = 37
+tkPipe () = 38
+tkBackslash () = 39
+tkEq () = 40
+tkAssign () = 41
+tkArrow () = 42
+tkFatArrow () = 43
+tkLArrow () = 44
+
+// Operators (45..64).
+tkPlus () = 45
+tkMinus () = 46
+tkStar () = 47
+tkSlash () = 48
+tkPercent () = 49
+tkBang () = 50
+tkEqEq () = 51
+tkNotEq () = 52
+tkLt () = 53
+tkLtEq () = 54
+tkGt () = 55
+tkGtEq () = 56
+tkAndAnd () = 57
+tkOrOr () = 58
+tkPipeGt () = 59
+tkElvis () = 60
+
+// Keywords (70..109).
+tkKwType () = 70
+tkKwEffect () = 71
+tkKwStatic () = 72
+tkKwHandle () = 73
+tkKwHandler () = 74
+tkKwPerform () = 75
+tkKwMask () = 76
+tkKwResume () = 77
+tkKwMatch () = 78
+tkKwIf () = 79
+tkKwElse () = 80
+tkKwTry () = 81
+tkKwFinally () = 82
+tkKwMut () = 83
+tkKwUse () = 84
+tkKwImport () = 85
+tkKwNamespace () = 86
+tkKwModule () = 87
+tkKwSignature () = 88
+tkKwState () = 89
+tkKwExport () = 90
+tkKwOpaque () = 91
+tkKwExtern () = 92
+tkKwSpawn () = 93
+tkKwSpawnDaemon () = 94
+tkKwAwait () = 95
+tkKwYield () = 96
+tkKwSend () = 97
+tkKwRecv () = 98
+tkKwSelect () = 99
+tkKwKernel () = 100
+tkKwWhere () = 101
+tkKwAs () = 102
+tkKwIn () = 103
+tkKwOut () = 104
+tkKwDo () = 105
+tkKwControl () = 106
+tkKwReturn () = 107
+
+// CST Node Kinds (200..257).
+nkSourceFile () = 200
+nkToken () = 201
+nkError () = 202
+nkIdent () = 203
+nkLiteral () = 204
+nkBoolLit () = 205
+nkStringLit () = 206
+nkInterpString () = 207
+nkListLit () = 208
+nkMapLit () = 209
+nkRecordLit () = 210
+nkTupleExpr () = 211
+nkParenExpr () = 212
+nkBlock () = 213
+nkBinaryExpr () = 214
+nkUnaryExpr () = 215
+nkPipeExpr () = 216
+nkElvisExpr () = 217
+nkTryExpr () = 218
+nkCallExpr () = 219
+nkFieldAccess () = 220
+nkIndexExpr () = 221
+nkPathExpr () = 222
+nkRecordUpdate () = 223
+nkRecordCtor () = 224
+nkLambdaExpr () = 225
+nkMatchExpr () = 226
+nkMatchArm () = 227
+nkIfExpr () = 228
+nkIfBranch () = 229
+nkHandleExpr () = 230
+nkHandlerExpr () = 231
+nkHandlerArm () = 232
+nkPerformExpr () = 233
+nkMaskExpr () = 234
+nkResumeExpr () = 235
+nkSpawnExpr () = 236
+nkSelectExpr () = 237
+nkKernelExpr () = 238
+nkFnDecl () = 239
+nkValDecl () = 240
+nkAssignStmt () = 241
+nkUseStmt () = 242
+nkSigDecl () = 243
+nkTypeDecl () = 244
+nkTypeVariant () = 245
+nkFieldDecl () = 246
+nkEffectDecl () = 247
+nkEffectOp () = 248
+nkExternDecl () = 249
+nkImportDecl () = 250
+nkNamespaceDecl () = 251
+nkModuleDecl () = 252
+nkSignatureDecl () = 253
+nkParam () = 254
+nkNamedArg () = 255
+nkPattern () = 256
+nkTypeExpr () = 257
+
+// Field IDs on CstEdge (0 = unnamed positional child).
+fldNone () = 0
+fldName () = 1
+fldLeft () = 2
+fldOp () = 3
+fldRight () = 4
+fldOperand () = 5
+fldCallee () = 6
+fldArg () = 7
+fldReceiver () = 8
+fldField () = 9
+fldIndex () = 10
+fldParam () = 11
+fldBody () = 12
+fldCondition () = 13
+fldConsequence () = 14
+fldAlternative () = 15
+fldScrutinee () = 16
+fldArm () = 17
+fldPattern () = 18
+fldValue () = 19
+fldType () = 20
+fldEffect () = 21
+fldTarget () = 22
+
+kindNameTable () = [
+"source_file", "token", "ERROR", "identifier", "literal", "boolean_literal", "string_literal", "interpolated_string",
+"list_literal", "map_literal", "record_literal", "tuple_expression", "parenthesized_expression", "block",
+"binary_expression", "unary_expression", "pipe_expression", "result_default_expression", "try_expression",
+"call_expression", "field_access", "index_expression", "qualified_path", "record_update", "type_constructor",
+"lambda_expression", "match_expression", "match_arm", "if_expression", "if_branch", "handle_expression",
+"handler_expression", "handler_arm", "perform_expression", "mask_expression", "resume_expression",
+"spawn_expression", "select_expression", "kernel_expression", "function_declaration", "value_declaration",
+"assignment_statement", "use_statement", "type_signature", "type_declaration", "type_variant",
+"field_declaration", "effect_declaration", "effect_operation", "extern_declaration", "import_declaration",
+"namespace_declaration", "module_declaration", "signature_declaration", "parameter", "named_argument",
+"pattern", "type_expression"
+]
+
+fieldNameTable () = [
+"", "name", "left", "operator", "right", "operand", "callee", "argument", "receiver", "field", "index",
+"parameter", "body", "condition", "consequence", "alternative", "scrutinee", "arm", "pattern", "value",
+"type", "effect", "target"
+]
+
+cstKindName kind =
+    listGet (kindNameTable ()) (wrapSub kind 200) ?: "unknown"
+
+cstFieldName fieldId =
+    listGet (fieldNameTable ()) fieldId ?: "unknown"
+
+findStrIndex(items, target, idx, n) =
+    match idx >= n
+        true => 0
+        false =>
+            match (listGet items idx ?: "") == target
+                true => idx
+                false => findStrIndex(items, target, wrapAdd idx 1, n)
+
+cstFieldId name =
+    tbl = fieldNameTable ()
+    findStrIndex(tbl, name, 1, listLength tbl)
