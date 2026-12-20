@@ -51,12 +51,12 @@ has(text, needle) =
         Success _ => true
         Error _ => false
 
+afterMatch(text, i, needle) = substring(text, wrapAdd i (byteLength needle), byteLength text) ?: ""
+
 count(text, needle) =
     match indexOf(text, needle)
         Error _ => 0
-        Success i =>
-            rest = substring(text, wrapAdd i (byteLength needle), byteLength text) ?: ""
-            wrapAdd 1 (count(rest, needle))
+        Success i => wrapAdd 1 (count(afterMatch(text, i, needle), needle))
 
 outcomeText o = "${o.code}|${o.text}"
 
@@ -135,6 +135,13 @@ thenTest argv = listConcat ["--build", "true", "--test"] argv
 // Every file pair `[name, content]` written into `dir`.
 writeFiles(dir, files) =
     forEachList files (\f => succeeds (writeFile("${dir}/${listGet f 0 ?: ""}", listGet f 1 ?: "")))
+
+// Fresh project with `src/` created and each `[rel, content]` written into it.
+projectWithSrc files =
+    project = freshProject ()
+    succeeds (makeDir "${project}/src")
+    writeFiles(project, files)
+    project
 
 // `path` does not exist as a directory.
 noDir path = expect (isError (listDir path)) true

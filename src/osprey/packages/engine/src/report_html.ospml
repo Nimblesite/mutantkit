@@ -65,15 +65,12 @@ escapeHtmlChunked(text, i, n, acc) =
 // Escape HTML specials, C0 controls (except tab and line feed), DEL and C1 controls; keep UTF-8 [SAFETY-INPUT].
 escapeHtml text = joinBalanced(escapeHtmlChunked(text, 0, byteLength text, []), "")
 
-statusLabel status =
-    match status
-        Killed _ => "Killed"
-        Survived _ => "Survived"
-        NoCoverage => "No coverage"
-        Timeout _ => "Timeout"
-        CompileError _ => "Compile error"
-        RuntimeError _ => "Runtime error"
-        Ignored _ => "Ignored"
+statusLabel name =
+    match name
+        "NoCoverage" => "No coverage"
+        "CompileError" => "Compile error"
+        "RuntimeError" => "Runtime error"
+        _ => name
 
 joinPrefixed(prefix, ids) =
     match ids
@@ -90,8 +87,10 @@ htmlStatusDetail status =
         RuntimeError why => why
         Ignored reason => skipText reason
 
-badgeHtml status =
-    "<span class=\"mk-badge\" data-status=\"${statusName status}\">${statusLabel status}</span>"
+badgeTag name =
+    "<span class=\"mk-badge\" data-status=\"${name}\">${statusLabel name}</span>"
+
+badgeHtml status = badgeTag (statusName status)
 
 detailSpan text =
     match text == ""
@@ -147,16 +146,23 @@ scoreMeter p =
         Some v => "<progress class=\"mk-meter\" aria-label=\"Mutation score\" max=\"100\" value=\"${percentNum v}\">${percentNum v}%</progress>"
         _ => "<p class=\"mk-prose\">No scored mutants</p>"
 
-statCard(status, n) =
-    "<div class=\"mk-stat\"><span class=\"mk-stat-val mk-mono\">${n}</span>${badgeHtml status}</div>"
+type StatRow =
+    name : string
+    count : int
+
+statCard row =
+    "<div class=\"mk-stat\"><span class=\"mk-stat-val mk-mono\">${row.count}</span>${badgeTag row.name}</div>"
 
 summaryHtml(events, s) =
-    stats = [statCard(Killed(_0 = TestIds(ids = [])), s.killed), statCard(Timeout(_0 = Deadline(millis = 0)), s.timeout), statCard(Survived(_0 = TestIds(ids = [])), s.survived), statCard(NoCoverage, s.noCoverage), statCard(CompileError(_0 = ""), s.compileErrors), statCard(RuntimeError(_0 = ""), s.runtimeErrors), statCard(Ignored(_0 = OutOfScope), s.ignored)]
-    "<section class=\"mk-panel mk-summary\" aria-label=\"Mutation summary\"><div class=\"mk-scores\"><div class=\"mk-score-main\"><div class=\"mk-label\">Mutation score</div><div class=\"mk-score-val mk-mono\">${percentText s.mutationScore}</div>${scoreMeter s.mutationScore}<div class=\"mk-score-sub mk-mono\">Covered score: <strong>${percentText s.coveredScore}</strong> · ${totalOf s} mutants${filesNote events}</div></div><div class=\"mk-stats\">${joinWith(stats, "")}</div></div></section>"
+    rows = [StatRow(name = "Killed", count = s.killed), StatRow(name = "Timeout", count = s.timeout), StatRow(name = "Survived", count = s.survived), StatRow(name = "NoCoverage", count = s.noCoverage), StatRow(name = "CompileError", count = s.compileErrors), StatRow(name = "RuntimeError", count = s.runtimeErrors), StatRow(name = "Ignored", count = s.ignored)]
+    stats = joinWith(mapList rows statCard, "")
+    "<section class=\"mk-panel mk-summary\" aria-label=\"Mutation summary\"><div class=\"mk-scores\"><div class=\"mk-score-main\"><div class=\"mk-label\">Mutation score</div><div class=\"mk-score-val mk-mono\">${percentText s.mutationScore}</div>${scoreMeter s.mutationScore}<div class=\"mk-score-sub mk-mono\">Covered score: <strong>${percentText s.coveredScore}</strong> · ${totalOf s} mutants${filesNote events}</div></div><div class=\"mk-stats\">${stats}</div></div></section>"
+
+spanLoc m = "${atLeastOne m.span.startLine}:${atLeastOne m.span.startColumn}"
 
 nearbyItemHtml o =
     m = o.mutant
-    "<li>killed nearby by the same tests: <span class=\"mk-mono\">${escapeHtml m.file}:${atLeastOne m.span.startLine}:${atLeastOne m.span.startColumn}</span> <code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code> ${diffHtml m}</li>"
+    "<li>killed nearby by the same tests: <span class=\"mk-mono\">${escapeHtml m.file}:${spanLoc m}</span> <code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code> ${diffHtml m}</li>"
 
 nearbyListHtml(results, r) =
     match nearestKills(results, r)
@@ -166,13 +172,11 @@ nearbyListHtml(results, r) =
 survivorItemHtml(files, results, r) =
     m = r.mutant
     idx = fileIndex(files, m.file)
-    line = atLeastOne m.span.startLine
-    col = atLeastOne m.span.startColumn
     detail = htmlStatusDetail r.status
     meta = match detail == ""
         true => ""
         false => "<div class=\"mk-meta mk-mono\">${escapeHtml detail}</div>"
-    "<li class=\"mk-survivor\" data-status=\"${statusName r.status}\"><div class=\"mk-row\">${badgeHtml r.status}<a class=\"mk-mono mk-loc\" href=\"#file-${idx}-line-${line}\">${escapeHtml m.file}:${line}:${col}</a><code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code></div><div class=\"mk-diff mk-mono\">${diffHtml m}</div>${meta}${nearbyListHtml(results, r)}</li>"
+    "<li class=\"mk-survivor\" data-status=\"${statusName r.status}\"><div class=\"mk-row\">${badgeHtml r.status}<a class=\"mk-mono mk-loc\" href=\"#file-${idx}-line-${atLeastOne m.span.startLine}\">${escapeHtml m.file}:${spanLoc m}</a><code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code></div><div class=\"mk-diff mk-mono\">${diffHtml m}</div>${meta}${nearbyListHtml(results, r)}</li>"
 
 survivorsSectionHtml(events, files, results) =
     ordered = survivorsOrdered(defaultOps (runStartOfEvents events), results)
@@ -211,17 +215,15 @@ splitSourceLines src =
 
 mutantRowHtml(r, idAttr) =
     m = r.mutant
-    line = atLeastOne m.span.startLine
-    col = atLeastOne m.span.startColumn
-    "<tr class=\"mk-mut-row\"${idAttr} data-status=\"${statusName r.status}\"><td class=\"mk-ln\"></td><td class=\"mk-mut\">${badgeHtml r.status} <code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code> <span class=\"mk-mono mk-loc\">L${line}:${col}</span> ${diffHtml m}${detailSpan (htmlStatusDetail r.status)}</td></tr>"
+    "<tr class=\"mk-mut-row\"${idAttr} data-status=\"${statusName r.status}\"><td class=\"mk-ln\"></td><td class=\"mk-mut\">${badgeHtml r.status} <code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code> <span class=\"mk-mono mk-loc\">L${spanLoc m}</span> ${diffHtml m}${detailSpan (htmlStatusDetail r.status)}</td></tr>"
+
+hasStatusKey(ms, key) = foldList ms false (\(acc, r) => acc || statusKey r.status == key)
 
 lineHighlightClass ms =
-    hasSurv = foldList ms false (\(acc, r) => acc || statusKey r.status == "survived")
-    hasNoCov = foldList ms false (\(acc, r) => acc || statusKey r.status == "noCoverage")
-    match hasSurv
+    match hasStatusKey(ms, "survived")
         true => " mk-line-survived"
         false =>
-            match hasNoCov
+            match hasStatusKey(ms, "noCoverage")
                 true => " mk-line-nocov"
                 false => ""
 

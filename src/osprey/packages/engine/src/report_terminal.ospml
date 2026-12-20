@@ -16,9 +16,11 @@ escapeByte(text, i) =
                 true => "\\x${hexByte b}"
                 false => substring(text, i, wrapAdd i 1) ?: ""
 
+nextByte(text, i) = byteAt text (wrapAdd i 1) ?: 0
+
 // U+0080 to U+009F, the C1 controls, are 0xC2 then 0x80 to 0x9F in UTF-8; U+009B starts a terminal sequence.
 isC1(text, i) =
-    next = byteAt text (wrapAdd i 1) ?: 0
+    next = nextByte(text, i)
     (byteAt text i ?: 0) == 194 && next >= 128 && next < 160
 
 c1Escape next = "\\u00${hexByte next}"
@@ -31,7 +33,7 @@ type EscapedStep =
 // and valid multi-byte UTF-8 characters stay intact as one unit so truncation never splits them [SAFETY-INPUT].
 escapedStepWith(text, i, n, onAscii) =
     match isC1(text, i)
-        true => EscapedStep(piece = c1Escape (byteAt text (wrapAdd i 1) ?: 0), next = wrapAdd i 2)
+        true => EscapedStep(piece = c1Escape (nextByte(text, i)), next = wrapAdd i 2)
         false =>
             b = byteAt text i ?: 0
             match b < 128
@@ -91,19 +93,15 @@ survivorRank(ops, r) =
         true => wrapAdd uncovered other
         false => -1
 
-// The tests that ran and passed for a survivor, and the tests that killed a mutant.
-passingIds status =
+// Test ids attached to a `Survived` or `Killed` status.
+statusTestIds status =
     match status
         Survived t => t.ids
-        _ => []
-
-killerIds status =
-    match status
         Killed t => t.ids
         _ => []
 
 passedBy status =
-    match passingIds status
+    match statusTestIds status
         [] => ""
         ids => " (passed: ${escapeTerminal (joinWith(ids, ", "))})"
 
@@ -130,7 +128,7 @@ sharesTest(passing, killers) =
     foldList killers false (\(acc, k) => acc || foldList passing false (\(found, p) => found || p == k))
 
 killedNearby(r, other) =
-    other.mutant.file == r.mutant.file && sharesTest(passingIds r.status, killerIds other.status)
+    other.mutant.file == r.mutant.file && statusKey other.status == "killed" && sharesTest(statusTestIds r.status, statusTestIds other.status)
 
 lineDistance(r, other) =
     gap = wrapSub other.mutant.span.startLine r.mutant.span.startLine

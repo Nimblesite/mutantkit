@@ -68,12 +68,16 @@ expectedLog () =
 mainMutants () =
     [killer (), survivorEdit (), calcEdit("h", 22, 24, "10", "HANG"), calcEdit("b", 14, 19, "limit", "BROKEN"), calcEdit("w", 0, 5, "total", "SLOW"), edit("mb", "data é.src", 3, 4, "+", "*"), edit("ins", "data é.src", 0, 0, "", "x"), calcEdit("del", 31, 32, "\n", "")]
 
+aridSkip () = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
+
+runMainSingle(project, name) =
+    runJobs(project, name, mainMutants (), [aridSkip ()], ["--jobs", "1", "--threshold", "50"], testOnly ())
+
 // Each mutant is spliced byte for byte into the copy only, judged by how its build and tests ended, and the
 // project never changes; the run folder keeps the events and the elements report, never the copy.
 testRunJudgesEveryMutant () =
     project = shellProject ()
-    skip = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
-    out = runJobs(project, "main", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], testOnly ())
+    out = runMainSingle(project, "main")
     lines = split(out.text, "\n") ?: []
     expect (firstOf(lines, 4)) ["Survivors (3):", "  SURVIVED calc.src:1:27 core/arithmetic.add-sub: `keep` -> `kept`", "  SURVIVED data é.src:1:0 core/arithmetic.add-sub: `` -> `x`", "  SURVIVED calc.src:1:31 core/arithmetic.add-sub: `...` -> ``"]
     expect (listGet lines 4 ?: "") "MutantKit: 9 mutants in 2 files: 2 killed, 1 timeout, 3 survived, 0 no coverage, 2 compile error, 0 runtime error, 1 ignored"
@@ -122,7 +126,7 @@ testRedBaseline () =
     expect (baselineStop(project, 3, listConcat h (listConcat ["--baseline-deadline", "300"] (thenTest ["sleep", "30"])))) "mutantkit run: the unmutated project ran past the baseline deadline of 300 ms [EXEC-PIPELINE]"
     expect (startsWith(baselineStop(project, 4, listConcat h (thenTest ["/no/such/test"])), "mutantkit run: the test command could not run on the unmutated project (")) true
     expect (startsWith(baselineStop(project, 5, listConcat h ["--build", "/no/such/build", "--test", "true"]), "mutantkit run: the test command could not run on the unmutated project (")) true
-    expect (endsWith((cliMain ["report", "${wsBase ()}/red0"]).text, "${incomplete "0 of 1"}\n${reportPathsLine "${wsBase ()}/red0"}")) true
+    expectIncomplete("${wsBase ()}/red0", "0 of 1")
     finishCalcTest project
 
 buildFail(project, n, extra, script) =

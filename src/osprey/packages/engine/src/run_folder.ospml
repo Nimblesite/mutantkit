@@ -30,11 +30,14 @@ decodeEach(lines, n, acc) =
                         Success e => decodeEach(tail, wrapAdd n 1, listAppend acc e)
                         Error why => Error(message = "${eventsFileName ()} line ${n}: ${why}")
 
+expectedInDir(dir, rel) =
+    use realDir <- andThen (canonical dir)
+    Success(value = "${realDir}/${rel}")
+
 // Refuse a link (including a dangling link) or non-regular file inside `dir`: only a plain file whose canonical
 // path stays at `<canonical dir>/<rel>` may be read or written [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
 plainExistingAt(dir, rel, onError) =
-    use realDir <- andThen (canonical dir)
-    expected = "${realDir}/${rel}"
+    use expected <- andThen (expectedInDir(dir, rel))
     match fileSize expected
         Success _ =>
             match (canonical expected ?: "") == expected
@@ -50,11 +53,10 @@ plainExistingInFolder(dir, name) = plainExistingAt(dir, name, notPlainInFolder)
 // An absent path (checked by `fileMode`, which does not follow links) is safe to create; an existing entry must be
 // a plain regular file at its own canonical path [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
 plainWritableInFolder(dir, name) =
-    use realDir <- andThen (canonical dir)
-    expected = "${realDir}/${name}"
+    use expected <- andThen (expectedInDir(dir, name))
     match fileMode expected
         Error _ => Success(value = expected)
-        Success _ => plainExistingInFolder(realDir, name)
+        Success _ => plainExistingInFolder(dir, name)
 
 writePlainInFolder(dir, name, text) =
     use path <- andThen (plainWritableInFolder(dir, name))

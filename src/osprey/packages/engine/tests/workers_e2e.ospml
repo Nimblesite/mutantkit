@@ -63,7 +63,7 @@ sixMutants () =
 testRunParallelWorkers () =
     project = workerProject ()
     base = wsBase ()
-    skip = Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))
+    skip = aridSkip ()
     cmd = ["--build", "sh", "build.sh", "--test", "sh", "-c", "grep -q HANG calc.src && sleep 30; grep -q 'a + b' calc.src && grep -q 'é + c' \"data é.src\""]
     r1 = runJobs(project, "j1", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], cmd)
     expect r1.code 0

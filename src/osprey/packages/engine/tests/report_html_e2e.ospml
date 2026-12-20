@@ -9,6 +9,9 @@ expectReportEnds(out, code, folder) =
     expect out.code code
     expect (endsWith(out.text, "\n${reportPathsLine folder}")) true
 
+expectBefore(text, first, second) =
+    expect ((indexOf(text, first) ?: 999999) < (indexOf(text, second) ?: 0)) true
+
 // Locate tests/fixtures/report from either the repository root or the engine tests folder.
 reportFixtureDir () =
     match fileSize "tests/fixtures/report/events.jsonl"
@@ -25,8 +28,7 @@ fixtureEventsWithRoot dir =
     patched = match indexOf(first, needle)
         Success i =>
             pre = substring(first, 0, i) ?: ""
-            post = substring(first, wrapAdd i (byteLength needle), byteLength first) ?: ""
-            "${pre}\"${realProj}\"${post}"
+            "${pre}\"${realProj}\"${afterMatch(first, i, needle)}"
         Error _ => first
     joinWith(listConcat [patched] (listDrop lines 1), "\n")
 
@@ -47,8 +49,8 @@ testHtmlFixtureGolden () =
     hasAll(html, ["<!DOCTYPE html>", "<style>", "#203cff", "#006644", "#af2636", "#885000", "#7c27ae", "#0c0e15", "#63dfb3", "#ff919d"])
     // Both score percentages, counts, survivors first, per-file totals, and source lines with every mutant.
     hasAll(html, ["50.0%", "66.6%", "src/calc.src", "fn add(a, b) = a + b", "fn lt(a, b) = a &lt; b", "fn flag() = true", "core/arithmetic.swap", "core/relational.boundary", "core/literal.boolean", "core/relational.negate", "core/relational.flip", "suppressed by comment: sentinel", "arid: logging-call", "equivalent", "deadline 5000 ms", "type error on line 1", "killed by: test/add", "passed: test/lt"])
-    expect ((indexOf(html, "id=\"survivors\"") ?: 999999) < (indexOf(html, "id=\"files-summary\"") ?: 0)) true
-    expect ((indexOf(html, "id=\"files-summary\"") ?: 999999) < (indexOf(html, "id=\"source-files\"") ?: 0)) true
+    expectBefore(html, "id=\"survivors\"", "id=\"files-summary\"")
+    expectBefore(html, "id=\"files-summary\"", "id=\"source-files\"")
     cleanBase ()
 
 // Build a hostile MutantResult with XSS tags, quotes, ampersands, C0/DEL/C1 controls and Unicode in every field.
@@ -84,14 +86,13 @@ testHtmlEscapingAttacks () =
     hasAll(html, ["src/a&lt;b&gt;&amp;&quot;&#39;ü.a", "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;", "&lt;script&gt;alert(1)&lt;/script&gt;\\x07\\x1b[31m\\x0d\\u009b31m\\u0085", "&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39; &amp;amp; \\x7f ü é 🧬", "core/x.&lt;script&gt;&amp;&quot;&#39;", "t&lt;script&gt;&amp;&quot;&#39;", "k&lt;img onerror=1&gt;", "&lt;b&gt;err&lt;/b&gt;\n&amp; &#39;q&#39;", "suppressed by comment: &lt;script&gt;r&lt;/script&gt;", "é 🧬 日本語", "${pad1023}🧬tail"])
     cleanBase ()
 
+lineSpan(line, col) = Span(startByte = 0, endByte = 1, startLine = line, startColumn = col, endLine = line, endColumn = wrapAdd col 1)
+
 // Incomplete runs show RUN INCOMPLETE, empty runs omit the meter and say No scored mutants, honesty failures
 // surface RUN FAILED, files with survivors sort first and open by default, nearby kills show on survivors, and
 // missing/out-of-range/escaping source paths never leak outside files or drop mutants.
 testHtmlIncompleteEmptyAndEdgeCases () =
-    project = freshProject ()
-    succeeds (makeDir "${project}/src")
-    succeeds (writeFile("${project}/src/clean.a", "ok = 1 + 2"))
-    succeeds (writeFile("${project}/src/leaky.a", "bad = 3 < 4\nnext = 5 + 6\n"))
+    project = projectWithSrc [["src/clean.a", "ok = 1 + 2"], ["src/leaky.a", "bad = 3 < 4\nnext = 5 + 6\n"]]
     // Empty incomplete run.
     emptyDir = writeRunFolder("html-empty", "")
     expectReportEnds(cliMain ["report", emptyDir], 2, emptyDir)
@@ -100,19 +101,15 @@ testHtmlIncompleteEmptyAndEdgeCases () =
     expect (has(emptyHtml, "<progress")) false
     // Multi-file incomplete run with survivor, nearby kill, past-EOF mutant, clamped line 0, empty listed file, and escaping path.
     files = [alphaFile("src/clean.a", "h1"), alphaFile("src/leaky.a", "h2"), alphaFile("src/empty.a", "h0"), alphaFile("../outside.a", "h3")]
-    sp0 = Span(startByte = 0, endByte = 1, startLine = 0, startColumn = 0, endLine = 0, endColumn = 1)
-    sp99 = Span(startByte = 0, endByte = 1, startLine = 99, startColumn = 1, endLine = 99, endColumn = 2)
-    sp1 = Span(startByte = 6, endByte = 7, startLine = 1, startColumn = 7, endLine = 1, endColumn = 8)
-    sp2 = Span(startByte = 19, endByte = 20, startLine = 2, startColumn = 9, endLine = 2, endColumn = 10)
-    results = [MutantFinished(_0 = resultFor(editAt("c1", "src/clean.a", sp1, "+", "-"), killedBy ["t0"])), MutantFinished(_0 = resultFor(editAt("s1", "src/leaky.a", sp1, "<", "<="), survivedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("k2", "src/leaky.a", sp2, "+", "-"), killedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("eof", "src/leaky.a", sp99, "+", "*"), RuntimeError(_0 = "crashed"))), MutantFinished(_0 = resultFor(editAt("nc1", "src/clean.a", sp1, "+", "*"), NoCoverage)), MutantFinished(_0 = resultFor(editAt("esc", "../outside.a", sp0, "a", "b"), Ignored(_0 = OutOfScope)))]
+    results = [MutantFinished(_0 = resultFor(editAt("c1", "src/clean.a", lineSpan(1, 7), "+", "-"), killedBy ["t0"])), MutantFinished(_0 = resultFor(editAt("s1", "src/leaky.a", lineSpan(1, 7), "<", "<="), survivedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("k2", "src/leaky.a", lineSpan(2, 9), "+", "-"), killedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("eof", "src/leaky.a", lineSpan(99, 1), "+", "*"), RuntimeError(_0 = "crashed"))), MutantFinished(_0 = resultFor(editAt("nc1", "src/clean.a", lineSpan(1, 7), "+", "*"), NoCoverage)), MutantFinished(_0 = resultFor(editAt("esc", "../outside.a", lineSpan(0, 0), "a", "b"), Ignored(_0 = OutOfScope)))]
     incEvents = listConcat (startAndListing(project, 7, 6, files)) results
     incOut = reportOf("html-inc", incEvents, [])
     expect incOut.code 2
     incHtml = htmlOf "${wsBase ()}/html-inc"
     hasAll(incHtml, ["RUN INCOMPLETE", "RUN FAILED", "killed nearby by the same tests", "Source unavailable", "out of scope", "crashed", "src/leaky.a", "src/clean.a", "src/empty.a", "../outside.a"])
     // File with survivors appears before file with fewer/tied survivors and opens by default.
-    expect ((indexOf(incHtml, "id=\"file-0\" open") ?: 999999) < (indexOf(incHtml, "id=\"file-1\"") ?: 0)) true
-    expect ((indexOf(incHtml, ">src/leaky.a<") ?: 999999) < (indexOf(incHtml, ">src/clean.a<") ?: 0)) true
+    expectBefore(incHtml, "id=\"file-0\" open", "id=\"file-1\"")
+    expectBefore(incHtml, ">src/leaky.a<", ">src/clean.a<")
     cleanBase ()
 
 // `mutantkit run` writes mutation-report.html, `mutantkit report` rebuilds the exact same HTML and JSON from
@@ -120,10 +117,8 @@ testHtmlIncompleteEmptyAndEdgeCases () =
 // [REPORT-EVENTS] [SAFETY-SOURCE-UNTOUCHED].
 testHtmlRunAndReportRebuildIdentical () =
     project = shellProject ()
-    base = wsBase ()
-    folder = "${base}/html-run"
-    out = runWith(project, "html-run", mainMutants (), [Skipped(mutant = calcEdit("i", 0, 5, "total", "sum"), reason = Arid(_0 = "logging"))], listConcat (fast ()) (listConcat ["--jobs", "1", "--threshold", "50"] (testOnly ())))
-    expectReportEnds(out, 0, folder)
+    folder = "${wsBase ()}/html-run"
+    expectReportEnds(runMainSingle(project, "html-run"), 0, folder)
     runHtml = htmlOf folder
     runJson = elementsOf folder
     hasAll(runHtml, ["<!DOCTYPE html>", "50.0%", "calc.src", "data é.src", "arid: logging"])
