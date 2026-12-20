@@ -1,0 +1,107 @@
+// Embedded Python `ast` + `tokenize` extractor run under `python3 -I` on verified file paths as data [GENERATOR-PARSER] [GENERATOR-EXAMPLES].
+
+pyScriptHeader () = [
+"import ast, hashlib, io, json, re, sys, tokenize",
+"BIN_OPS = {ast.Add: '+', ast.Sub: '-', ast.Mult: '*', ast.Div: '/', ast.Mod: '%'}",
+"CMP_OPS = {ast.Lt: '<', ast.LtE: '<=', ast.Gt: '>', ast.GtE: '>=', ast.Eq: '==', ast.NotEq: '!='}",
+"TRIVIA = {tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER}",
+"SCOPE_NODES = (ast.Yield, ast.YieldFrom, ast.NamedExpr, ast.Global, ast.Nonlocal)",
+"def line_index(raw):",
+"    starts, str_lines = [0], []",
+"    for m in re.finditer(rb'[^\\r\\n]*(?:\\r\\n|\\n|\\r)|[^\\r\\n]+', raw):",
+"        str_lines.append(m.group(0).decode('utf-8'))",
+"        starts.append(m.end())",
+"    return starts, str_lines",
+"def scan_tokens(src, starts, str_lines):",
+"    toks, comments = [], []",
+"    tbyte = lambda ln, col: starts[ln - 1] + len(str_lines[ln - 1][:col].encode('utf-8'))",
+"    for tok in tokenize.generate_tokens(io.StringIO(src).readline):",
+"        if tok.type == tokenize.COMMENT: comments.append([tbyte(*tok.start), tbyte(*tok.end)])",
+"        elif tok.type not in TRIVIA: toks.append((tok.type, tok.string, tbyte(*tok.start), tbyte(*tok.end)))",
+"    return toks, comments"
+]
+
+pyScriptWalk () = [
+"def find_tok(toks, ttype, text, lo, hi):",
+"    for tt, ts, s, e in toks:",
+"        if s >= lo and e <= hi and tt == ttype and ts == text: return s, e",
+"    return None",
+"def has_scope_effect(body):",
+"    return any(isinstance(sub, SCOPE_NODES) or (isinstance(sub, ast.Name) and sub.id in ('super', '__class__')) for st in body for sub in ast.walk(st))",
+"def is_logging_call(call):",
+"    fn = call.func",
+"    return (isinstance(fn, ast.Name) and fn.id == 'print') or (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == 'logging')",
+"def cond_span(toks, s_if, e_test):",
+"    cs = None",
+"    for idx, (tt, ts, s, e) in enumerate(toks):",
+"        if cs is None and s > s_if: cs = s",
+"        if s >= e_test and tt == tokenize.OP and ts == ':': return cs, toks[idx - 1][3]",
+"    return None, None"
+]
+
+pyScriptVisit () = [
+"def visit_node(n, nspan, toks, sites, enclosing, arid, equiv):",
+"    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)): enclosing.append(list(nspan(n)))",
+"    elif isinstance(n, ast.BinOp) and type(n.op) in BIN_OPS:",
+"        sym = BIN_OPS[type(n.op)]",
+"        hit = find_tok(toks, tokenize.OP, sym, nspan(n.left)[1], nspan(n.right)[0])",
+"        if hit: sites.append({'k': 'bin', 's': hit[0], 'e': hit[1], 't': sym})",
+"    elif isinstance(n, ast.Compare):",
+"        ops_n = [n.left] + list(n.comparators)",
+"        for i, op in enumerate(n.ops):",
+"            sym = CMP_OPS.get(type(op))",
+"            if sym:",
+"                hit = find_tok(toks, tokenize.OP, sym, nspan(ops_n[i])[1], nspan(ops_n[i + 1])[0])",
+"                if hit: sites.append({'k': 'cmp', 's': hit[0], 'e': hit[1], 't': sym})",
+"    elif isinstance(n, ast.BoolOp):",
+"        sym = 'and' if isinstance(n.op, ast.And) else 'or'",
+"        for i in range(len(n.values) - 1):",
+"            hit = find_tok(toks, tokenize.NAME, sym, nspan(n.values[i])[1], nspan(n.values[i + 1])[0])",
+"            if hit: sites.append({'k': 'bool', 's': hit[0], 'e': hit[1], 't': sym})",
+"    elif isinstance(n, ast.Constant) and isinstance(n.value, bool):",
+"        ns, ne = nspan(n)",
+"        sites.append({'k': 'lit', 's': ns, 'e': ne, 't': 'True' if n.value else 'False'})"
+]
+
+pyScriptVisitRest () = [
+"    elif isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.Not, ast.USub)):",
+"        us, ue = nspan(n)",
+"        sym = 'not' if isinstance(n.op, ast.Not) else '-'",
+"        for _, _, ts, _ in toks:",
+"            if ts >= us + len(sym):",
+"                sites.append({'k': 'un', 's': us, 'e': ue, 'is': ts, 'ie': ue, 't': sym})",
+"                break",
+"    elif isinstance(n, ast.If):",
+"        cs, ce = cond_span(toks, nspan(n)[0], nspan(n.test)[1])",
+"        if cs is not None and ce is not None: sites.append({'k': 'cond', 's': cs, 'e': ce})",
+"        if isinstance(n.test, ast.Constant) and n.test.value is False and n.body and not has_scope_effect(n.body):",
+"            equiv.append({'s': nspan(n.body[0])[0], 'e': nspan(n.body[-1])[1], 'n': 'unreachable-block'})",
+"    elif isinstance(n, ast.Expr) and isinstance(n.value, ast.Call):",
+"        s, e = nspan(n)",
+"        sites.append({'k': 'call', 's': s, 'e': e})",
+"        if is_logging_call(n.value): arid.append({'s': s, 'e': e, 'n': 'logging-call'})"
+]
+
+pyScriptMain () = [
+"def extract_file(path):",
+"    with open(path, 'rb') as f: raw = f.read()",
+"    src = raw.decode('utf-8')",
+"    starts, str_lines = line_index(raw)",
+"    nspan = lambda n: (starts[n.lineno - 1] + n.col_offset, starts[n.end_lineno - 1] + n.end_col_offset)",
+"    tree = ast.parse(src, filename=path)",
+"    toks, comments = scan_tokens(src, starts, str_lines)",
+"    sites, enclosing, arid, equiv = [], [list(nspan(st)) for st in tree.body], [], []",
+"    for n in ast.walk(tree): visit_node(n, nspan, toks, sites, enclosing, arid, equiv)",
+"    return {'sha256': hashlib.sha256(raw).hexdigest(), 'sites': sites, 'enclosing': enclosing, 'comments': comments, 'arid': arid, 'equiv': equiv}",
+"out = []",
+"for idx, p in enumerate(sys.argv[1:]):",
+"    try: out.append(extract_file(p))",
+"    except (SyntaxError, tokenize.TokenError) as err:",
+"        sys.stderr.write(f'SYNTAX:{idx}:{err}\\n')",
+"        sys.exit(2)",
+"sys.stdout.write(json.dumps({'files': out}, separators=(',', ':')))"
+]
+
+pyExtractorScript () =
+    parts = [pyScriptHeader (), pyScriptWalk (), pyScriptVisit (), pyScriptVisitRest (), pyScriptMain ()]
+    join(foldList parts [] (\(acc, xs) => listConcat acc xs), "\n")

@@ -1,0 +1,20 @@
+// CLI flag parsing for `mutantkit-python` [PROTOCOL-FRAMING] [GENERATOR-EXAMPLES].
+
+type PyGeneratorConfig =
+    python : string
+
+parsePyCliAcc(rest, pythonBin) =
+    match rest
+        [] => Success(value = PyGeneratorConfig(python = pythonBin))
+        ["--python"] => Error(message = "--python expects a path to python3")
+        ["--python", path, ...tail] => parsePyCliAcc(tail, path)
+        ["--protocol"] => Error(message = "--protocol expects json")
+        ["--protocol", val, ...tail] =>
+            use _ <- andThen (parseProtocol val)
+            parsePyCliAcc(tail, pythonBin)
+        [other, ..._] => Error(message = "unknown argument '${other}'")
+
+parsePyCliArgs argv = parsePyCliAcc(argv, "python3")
+
+servePythonBatch(cfg, inputLines) =
+    serveBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), inputLines)

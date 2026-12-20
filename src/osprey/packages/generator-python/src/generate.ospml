@@ -1,0 +1,90 @@
+// Python AST mutation generator engine [GENERATOR-EXAMPLES] [GENERATOR-CONTRACT] [MODEL-MUTANT-ID].
+
+type PyAcc =
+    mutants : List<Mutant>
+    skipped : List<Skipped>
+
+checkPythonLanguages files =
+    match files
+        [] => Success(value = 0)
+        [jf, ...tail] =>
+            match jf.sourceFile.language == "python"
+                true => checkPythonLanguages tail
+                false => Error(message = "unsupported language '${jf.sourceFile.language}' (mutantkit-python supports python)")
+
+tokenCandidatesFor(site, spec) =
+    mapList (replacementsFor(spec, site.token)) (\repl => CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = site.token, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${site.token}` becomes `${repl}`"))
+
+unaryCandidatesFor(source, site, spec) =
+    orig = substring(source, site.lo, site.hi) ?: ""
+    inner = substring(source, site.innerLo, site.innerHi) ?: ""
+    repl = separateTokenBoundaries(source, site.lo, site.hi, inner)
+    [CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = orig, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `${repl}`")]
+
+condCandidate(source, site, spec, orig, target) =
+    repl = separateTokenBoundaries(source, site.lo, site.hi, target)
+    CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = orig, editRepl = repl, editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `${repl}`")
+
+condCandidatesFor(source, site, spec) =
+    orig = substring(source, site.lo, site.hi) ?: ""
+    targets = filterList ["True", "False"] (\t => t != orig)
+    mapList targets (\t => condCandidate(source, site, spec, orig, t))
+
+callCandidatesFor(source, site, spec) =
+    orig = substring(source, site.lo, site.hi) ?: ""
+    [CandidateEdit(editStart = site.lo, editEnd = site.hi, editOrig = orig, editRepl = "pass", editOpId = spec.id, editCategory = spec.category, editDesc = "`${orig}` becomes `pass`")]
+
+kindForSpecId opId =
+    match opId
+        "core/arithmetic.swap" => "bin"
+        "core/relational.boundary" => "cmp"
+        "core/relational.negate" => "cmp"
+        "core/logical.swap" => "bool"
+        "core/literal.boolean" => "lit"
+        "core/unary.remove" => "un"
+        "core/conditional.force" => "cond"
+        _ => "call"
+
+siteCandidatesForSpec(source, spec, site) =
+    match site.kind == kindForSpecId spec.id
+        false => []
+        true =>
+            match site.kind
+                "un" => unaryCandidatesFor(source, site, spec)
+                "cond" => condCandidatesFor(source, site, spec)
+                "call" => callCandidatesFor(source, site, spec)
+                _ => tokenCandidatesFor(site, spec)
+
+collectForSpec(source, sites, enabled, acc, spec) =
+    match isOperatorEnabled(spec, enabled)
+        false => acc
+        true => foldList sites acc (\(cur, site) => listConcat cur (siteCandidatesForSpec(source, spec, site)))
+
+collectPythonCandidates(source, sites, enabled) =
+    foldList (allOperatorSpecs ()) [] (\(acc, spec) => collectForSpec(source, sites, enabled, acc, spec))
+
+emitOneFile(parsed, enabled, acc) =
+    jf = parsed.jobFile
+    use directives <- andThen (parseSuppressions(jf.source, jf.lineStarts, "#", parsed.comments))
+    candidates = collectPythonCandidates(jf.source, parsed.sites, enabled)
+    emitted = emitCandidates(generatorName (), jf.sourceFile.path, jf.source, jf.lineStarts, parsed.enclosing, directives, parsed.arid, parsed.equiv, candidates, acc.mutants, acc.skipped)
+    use _ <- andThen (ensureAllMatched(jf.sourceFile.path, emitted.directives))
+    Success(value = PyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
+
+emitParsedFiles(parsedList, enabled, acc) =
+    match parsedList
+        [] => Success(value = sortGeneration(acc.mutants, acc.skipped))
+        [parsed, ...parsedTail] =>
+            use next <- andThen (emitOneFile(parsed, enabled, acc))
+            emitParsedFiles(parsedTail, enabled, next)
+
+runPythonFiles(cfg, files, enabled) =
+    use _ <- andThen (checkPythonLanguages files)
+    match listLength files == 0
+        true => Success(value = Generation(mutants = [], skipped = []))
+        false =>
+            use parsedList <- andThen (parsePythonBatch(cfg.python, files))
+            emitParsedFiles(parsedList, enabled, PyAcc(mutants = [], skipped = []))
+
+generateJob(cfg, job) =
+    runGeneratorJob(job, (\(files, enabled) => runPythonFiles(cfg, files, enabled)))

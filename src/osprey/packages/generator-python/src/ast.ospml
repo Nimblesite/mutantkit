@@ -1,0 +1,149 @@
+// Invocation of `python3 -I` and strict JSON + byte-span validation [GENERATOR-PARSER] [GENERATOR-EXAMPLES] [SAFETY-INPUT].
+
+type PySite =
+    kind : string
+    lo : int
+    hi : int
+    innerLo : int
+    innerHi : int
+    token : string
+
+type PyParsedFile =
+    jobFile : JobFile
+    sites : List<PySite>
+    enclosing : List<ByteRange>
+    comments : List<ByteRange>
+    arid : List<RangeRule>
+    equiv : List<RangeRule>
+
+filePathAt(files, idxStr) =
+    idx = parseInt idxStr ?: -1
+    match listGet files idx
+        Success jf => jf.sourceFile.path
+        Error _ => "unknown"
+
+parseSyntaxErr(errText, files) =
+    first = firstErrorLine(errText, "failed")
+    match startsWith(first, "SYNTAX:")
+        false => "python interpreter error: ${first}"
+        true =>
+            rest = substring(first, 7, byteLength first) ?: ""
+            sep = indexOf(rest, ":") ?: 0
+            relPath = filePathAt(files, substring(rest, 0, sep) ?: "")
+            detail = substring(rest, wrapAdd sep 1, byteLength rest) ?: ""
+            "syntax error in '${relPath}': ${detail}"
+
+invokePythonBatch(pythonBin, files) =
+    argv = listConcat ["-I", "-c", pyExtractorScript ()] (mapList files (\jf => jf.absPath))
+    match runCapture(pythonBin, argv)
+        Error err => Error(message = "failed to run python '${pythonBin}': ${err}")
+        Success cap =>
+            match cap.exitCode == 0
+                true => Success(value = cap.outText)
+                false => Error(message = parseSyntaxErr(cap.errText, files))
+
+reqNonNegInt(obj, key, relPath) =
+    use n <- andThen (mapErr(jsonReqField(obj, key, jsonInt), \_ => "invalid '${key}' in python ast for '${relPath}'"))
+    match n >= 0
+        true => Success(value = n)
+        false => Error(message = "negative '${key}' in python ast for '${relPath}'")
+
+reqStrField(obj, key, relPath) =
+    mapErr(jsonReqField(obj, key, jsonText), \_ => "invalid '${key}' in python ast for '${relPath}'")
+
+checkBounds(source, lo, hi, allowEmpty, relPath, label) =
+    okLen = match allowEmpty
+        true => lo <= hi
+        false => lo < hi
+    ok = lo >= 0 && okLen && hi <= byteLength source && isCharBoundary(source, lo) && isCharBoundary(source, hi)
+    match ok
+        true => Success(value = ByteRange(lo = lo, hi = hi))
+        false => Error(message = "invalid ${label} span ${lo}..${hi} in python ast for '${relPath}'")
+
+decodeRangePair(item, source, relPath, allowEmpty, label) =
+    use pair <- andThen (mapErr(jsonReadList(item, jsonInt), \_ => "invalid ${label} pair in python ast for '${relPath}'"))
+    match listLength pair == 2
+        false => Error(message = "invalid ${label} pair length in python ast for '${relPath}'")
+        true => checkBounds(source, listGet pair 0 ?: -1, listGet pair 1 ?: -1, allowEmpty, relPath, label)
+
+decodeCommentRange(item, source, relPath) =
+    use r <- andThen (decodeRangePair(item, source, relPath, false, "comment"))
+    match verifySpanBytes(source, r.lo, wrapAdd r.lo 1, "#")
+        true => Success(value = r)
+        false => Error(message = "comment span mismatch at ${r.lo}..${r.hi} in python ast for '${relPath}'")
+
+decodeRuleItem(item, source, relPath, label) =
+    use lo <- andThen (reqNonNegInt(item, "s", relPath))
+    use hi <- andThen (reqNonNegInt(item, "e", relPath))
+    use name <- andThen (reqStrField(item, "n", relPath))
+    use r <- andThen (checkBounds(source, lo, hi, true, relPath, label))
+    match name != ""
+        true => Success(value = RangeRule(ruleLo = r.lo, ruleHi = r.hi, ruleName = name))
+        false => Error(message = "empty ${label} rule name in python ast for '${relPath}'")
+
+decodeTokenSite(item, kind, lo, hi, source, relPath) =
+    use tok <- andThen (reqStrField(item, "t", relPath))
+    match verifySpanBytes(source, lo, hi, tok)
+        true => Success(value = PySite(kind = kind, lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = tok))
+        false => Error(message = "token '${tok}' mismatch at ${lo}..${hi} in python ast for '${relPath}'")
+
+decodeUnarySite(item, lo, hi, source, relPath) =
+    use tok <- andThen (reqStrField(item, "t", relPath))
+    use inLo <- andThen (reqNonNegInt(item, "is", relPath))
+    use inHi <- andThen (reqNonNegInt(item, "ie", relPath))
+    use _ <- andThen (checkBounds(source, inLo, inHi, false, relPath, "unary inner"))
+    startsOk = verifySpanBytes(source, lo, wrapAdd lo (byteLength tok), tok)
+    nestedOk = lo <= inLo && inHi <= hi
+    match startsOk && nestedOk
+        true => Success(value = PySite(kind = "un", lo = lo, hi = hi, innerLo = inLo, innerHi = inHi, token = tok))
+        false => Error(message = "unary span mismatch at ${lo}..${hi} in python ast for '${relPath}'")
+
+decodeSiteItem(item, source, relPath) =
+    use kind <- andThen (reqStrField(item, "k", relPath))
+    use lo <- andThen (reqNonNegInt(item, "s", relPath))
+    use hi <- andThen (reqNonNegInt(item, "e", relPath))
+    use _ <- andThen (checkBounds(source, lo, hi, false, relPath, "site"))
+    match kind == "bin" || kind == "cmp" || kind == "bool" || kind == "lit"
+        true => decodeTokenSite(item, kind, lo, hi, source, relPath)
+        false =>
+            match kind
+                "un" => decodeUnarySite(item, lo, hi, source, relPath)
+                "cond" => Success(value = PySite(kind = "cond", lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = ""))
+                "call" => Success(value = PySite(kind = "call", lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = ""))
+                other => Error(message = "unknown site kind '${other}' in python ast for '${relPath}'")
+
+decodeArrayField(obj, key, relPath, itemFn) =
+    use raw <- andThen (mapErr(jsonField obj key, \_ => "missing '${key}' in python ast for '${relPath}'"))
+    mapErr(jsonReadList(raw, itemFn), \err => err)
+
+decodeParsedFile(obj, jf) =
+    rel = jf.sourceFile.path
+    use digest <- andThen (reqStrField(obj, "sha256", rel))
+    match digest == jf.sourceFile.contentHash
+        false => Error(message = "python ast hash mismatch for '${rel}'")
+        true =>
+            use sites <- andThen (decodeArrayField(obj, "sites", rel, \it => decodeSiteItem(it, jf.source, rel)))
+            use enclosing <- andThen (decodeArrayField(obj, "enclosing", rel, \it => decodeRangePair(it, jf.source, rel, true, "enclosing")))
+            use comments <- andThen (decodeArrayField(obj, "comments", rel, \it => decodeCommentRange(it, jf.source, rel)))
+            use arid <- andThen (decodeArrayField(obj, "arid", rel, \it => decodeRuleItem(it, jf.source, rel, "arid")))
+            use equiv <- andThen (decodeArrayField(obj, "equiv", rel, \it => decodeRuleItem(it, jf.source, rel, "equiv")))
+            Success(value = PyParsedFile(jobFile = jf, sites = sites, enclosing = enclosing, comments = comments, arid = arid, equiv = equiv))
+
+decodeBatchAcc(rawItems, files, acc) =
+    match rawItems
+        [] =>
+            match files
+                [] => Success(value = acc)
+                _ => Error(message = "python ast file count mismatch")
+        [raw, ...rawTail] =>
+            match files
+                [] => Error(message = "python ast file count mismatch")
+                [jf, ...fileTail] =>
+                    use parsed <- andThen (decodeParsedFile(raw, jf))
+                    decodeBatchAcc(rawTail, fileTail, listAppend acc parsed)
+
+parsePythonBatch(pythonBin, files) =
+    use stdout <- andThen (invokePythonBatch(pythonBin, files))
+    use root <- andThen (mapErr(jsonDecode stdout, \err => "invalid python ast JSON: ${err}"))
+    use rawFiles <- andThen (mapErr(jsonReqField(root, "files", (\v => jsonReadList(v, \x => Success(value = x)))), \_ => "missing 'files' array in python ast JSON"))
+    decodeBatchAcc(rawFiles, files, [])

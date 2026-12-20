@@ -1,0 +1,54 @@
+// Python-specific test harness helpers built on generator-shared/harness.
+
+pyCliPackageDir () =
+    match pathKind "../cli" ?: ""
+        "dir" => "../cli"
+        _ => "src/osprey/packages/generator-python/cli"
+
+runPyBatch(cfg, reqs) =
+    runHandlerBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), reqs)
+
+generatePyOne(pythonBin, root, sf) =
+    generatePyOps(pythonBin, root, sf, [])
+
+generatePyOps(pythonBin, root, sf, ops) =
+    cfg = PyGeneratorConfig(python = pythonBin)
+    replies = runPyBatch(cfg, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = ops)), StopGenerator])
+    listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
+
+writeMutantProbe(dir, src, idx, m) =
+    spliced = spliceMutant(src, m)
+    expect (byteLength m.id) 16
+    path = "${dir}/m_${idx}.py"
+    expectOk (writeFile(path, spliced))
+    path
+
+writeProbesAcc(dir, src, mutants, idx, acc) =
+    match mutants
+        [] => acc
+        [m, ...tail] => writeProbesAcc(dir, src, tail, wrapAdd idx 1, listAppend acc (writeMutantProbe(dir, src, idx, m)))
+
+checkPySpansAndParse(tag, src, mutants) =
+    dir = freshDir "py-parse-${tag}"
+    assertUniqueStrings (mapList mutants (\m => m.id))
+    assertUniqueStrings (mapList mutants (\m => "${m.span.startByte}:${m.span.endByte}:${m.replacement}"))
+    paths = writeProbesAcc(dir, src, mutants, 0, [])
+    checker = "import ast, sys\nfor p in sys.argv[1:]: ast.parse(open(p, 'rb').read().decode('utf-8'), filename=p)"
+    expect (runExitCode("python3", listConcat ["-I", "-c", checker] paths)) 0
+    dropResult (removeTree dir)
+
+hasAridRule(skipped, rule) =
+    foldList skipped false (\(ok, s) => ok || isAridRule(s, rule))
+
+isAridRule(s, rule) =
+    match s.reason
+        Arid r => r == rule
+        _ => false
+
+hasEquivSkip(skipped, orig, repl) =
+    foldList skipped false (\(ok, s) => ok || isEquivSkip(s, orig, repl))
+
+isEquivSkip(s, orig, repl) =
+    match s.reason
+        Equivalent _ => s.mutant.original == orig && s.mutant.replacement == repl
+        _ => false

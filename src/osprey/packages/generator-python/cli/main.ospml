@@ -1,0 +1,8 @@
+// Executable entry point for the `mutantkit-python` program plugin [ARCH-PLUGIN-FORMS] [GENERATOR-EXAMPLES].
+
+main () =
+    match parsePyCliArgs (args ())
+        Error msg =>
+            print "${generatorName ()}: ${msg}"
+            1
+        Success cfg => serveStdinLoop(generatorName (), describeGeneratorInfo, \job => generateJob(cfg, job))

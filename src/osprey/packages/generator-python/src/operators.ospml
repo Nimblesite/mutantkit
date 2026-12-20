@@ -1,0 +1,27 @@
+// Stable `core/` operator definitions for the Python AST generator [OPERATOR-DEFAULT-SET] [GENERATOR-EXAMPLES].
+
+generatorName () = "mutantkit-python"
+
+generatorVersion () = "0.3.0"
+
+allOperatorSpecs () = [
+arithSwapSpec (),
+relBoundarySpec (),
+relNegateSpec (),
+logicalSwapSpec("and", "or"),
+boolLiteralSpec("True", "False"),
+unaryRemoveSpec (),
+condForceSpec (),
+callRemoveSpec "Replace unused call statement with pass"
+]
+
+describeGeneratorInfo () =
+    GeneratorInfo(
+    name = generatorName (),
+    version = generatorVersion (),
+    modelVersion = modelVersion (),
+    languages = ["python"],
+    suffixes = [".py"],
+    operators = mapList (allOperatorSpecs ()) specToOperator,
+    schemata = false
+    )

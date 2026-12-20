@@ -1,0 +1,114 @@
+// End-to-end tests for python3 -I isolation, single-process batching, CLI binary, and hostile AST payloads.
+
+badPyCliCases () = [
+["--python"],
+["--protocol"],
+["--protocol", "tdbin"],
+["--protocol", "xml"],
+["--unknown"]
+]
+
+verifyCompiledPyBinary(bin, dir) =
+    src = "def f(x):\n    return x + 1\n"
+    writeEntry(dir, "sample.py", src)
+    reqGen = encodeGeneratorRequest (Generate(_0 = GenerateJob(root = dir, files = [fileEntryText("sample.py", src, "python")], operatorIds = []))) ?: ""
+    reqFile = "${dir}/reqs.jsonl"
+    writeEntry(dir, "reqs.jsonl", "\n\"DescribeGenerator\"\n{bad json\n${reqGen}\n\"StopGenerator\"\n\"DescribeGenerator\"\n")
+    outLines = lines (runAndCapture("sh", ["-c", "\"$1\" --python python3 --protocol json < \"$2\"", "_", bin, reqFile]))
+    expect (listLength outLines) 3
+    verifyPyDescribed (decodeGeneratorReply (listGet outLines 0 ?: "") ?: GeneratorRefused(_0 = ""))
+    expectRefusedContaining(decodeGeneratorReply (listGet outLines 1 ?: "") ?: GeneratorRefused(_0 = ""), "jsonDecode")
+    expect (listLength (unwrapGen (decodeGeneratorReply (listGet outLines 2 ?: "") ?: GeneratorRefused(_0 = ""))).mutants) 1
+
+verifyOneProcessIsolation dir =
+    logFile = "${dir}/calls.log"
+    wrapper = makeExecutable(dir, "pywrap.sh", "printf '%s\\n' \"$1\" >> '${logFile}'\nexec python3 \"$@\"")
+    aSrc = "raise SystemExit('NEVER_EXEC')\nx = 1 + 2\n"
+    bSrc = "y = 3 - 4\n"
+    cSrc = "z = True\n"
+    writeSpecs(dir, [FileSpec(fileName = "ast.py", body = "raise RuntimeError('SHADOWED_AST')\n"), FileSpec(fileName = "a.py", body = aSrc), FileSpec(fileName = "b.py", body = bSrc), FileSpec(fileName = "c.py", body = cSrc)])
+    files = [fileEntryText("a.py", aSrc, "python"), fileEntryText("b.py", bSrc, "python"), fileEntryText("c.py", cSrc, "python")]
+    replies = runPyBatch(PyGeneratorConfig(python = wrapper), [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
+    expect (listLength (unwrapGen (replyAt(replies, 0))).mutants) 3
+    expect (lines (stripLineBreak (readFile logFile ?: ""))) ["-I"]
+
+testIsolationOneProcessAndCli () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "py-iso"
+    verifyOneProcessIsolation dir
+    bin = "${dir}/mutantkit-python"
+    expect (runExitCode(compiler, ["build", pyCliPackageDir (), "--warnings-as-errors", "-o", bin])) 0
+    forEachList (badPyCliCases ()) (\argv => expectFail (parsePyCliArgs argv))
+    expectOk (parsePyCliArgs [])
+    expectOk (parsePyCliArgs ["--python", "python3", "--protocol", "json"])
+    forEachList (badPyCliCases ()) (\argv => expect (runExitCode(bin, argv) != 0) true)
+    verifyCompiledPyBinary(bin, dir)
+    batchOut = servePythonBatch(PyGeneratorConfig(python = "python3"), ["", "   ", "not-json", "\"DescribeGenerator\""])
+    expect (listLength batchOut) 2
+    dropResult (removeTree dir)
+
+type PyHostileCase =
+    hName : string
+    hPayload : string
+    hNeedle : string
+
+phc(name, payload, needle) = PyHostileCase(hName = name, hPayload = payload, hNeedle = needle)
+
+okFileObj(hash, sites, enc, cmt, arid, equiv) =
+    "{\"files\":[{\"sha256\":\"${hash}\",\"sites\":${sites},\"enclosing\":${enc},\"comments\":${cmt},\"arid\":${arid},\"equiv\":${equiv}}]}"
+
+hostilePyCasesA hash = [
+phc("bad_json", "not-json", "invalid python ast JSON"),
+phc("no_files", "{}", "missing 'files'"),
+phc("too_few", "{\"files\":[]}", "file count mismatch"),
+phc("too_many", "{\"files\":[{\"sha256\":\"${hash}\",\"sites\":[],\"enclosing\":[],\"comments\":[],\"arid\":[],\"equiv\":[]},{\"sha256\":\"${hash}\"}]}", "file count mismatch"),
+phc("bad_hash", okFileObj("0000", "[]", "[]", "[]", "[]", "[]"), "hash mismatch"),
+phc("no_sha", "{\"files\":[{}]}", "invalid 'sha256'"),
+phc("no_sites", "{\"files\":[{\"sha256\":\"${hash}\"}]}", "missing 'sites'"),
+phc("bad_kind", okFileObj(hash, "[{\"k\":\"bogus\",\"s\":0,\"e\":1}]", "[]", "[]", "[]", "[]"), "unknown site kind"),
+phc("neg_s", okFileObj(hash, "[{\"k\":\"bin\",\"s\":-1,\"e\":1,\"t\":\"+\"}]", "[]", "[]", "[]", "[]"), "negative 's'"),
+phc("str_s", okFileObj(hash, "[{\"k\":\"bin\",\"s\":\"x\",\"e\":1,\"t\":\"+\"}]", "[]", "[]", "[]", "[]"), "invalid 's'"),
+phc("oob_site", okFileObj(hash, "[{\"k\":\"bin\",\"s\":0,\"e\":999,\"t\":\"+\"}]", "[]", "[]", "[]", "[]"), "invalid site span"),
+phc("empty_site", okFileObj(hash, "[{\"k\":\"bin\",\"s\":1,\"e\":1,\"t\":\"\"}]", "[]", "[]", "[]", "[]"), "invalid site span")
+]
+
+hostilePyCasesB hash = [
+phc("tok_mismatch", okFileObj(hash, "[{\"k\":\"bin\",\"s\":0,\"e\":1,\"t\":\"+\"}]", "[]", "[]", "[]", "[]"), "mismatch"),
+phc("un_mismatch", okFileObj(hash, "[{\"k\":\"un\",\"s\":0,\"e\":2,\"is\":1,\"ie\":2,\"t\":\"-\"}]", "[]", "[]", "[]", "[]"), "unary span mismatch"),
+phc("un_bad_inner", okFileObj(hash, "[{\"k\":\"un\",\"s\":0,\"e\":2,\"is\":0,\"ie\":99,\"t\":\"x\"}]", "[]", "[]", "[]", "[]"), "invalid unary inner span"),
+phc("enc_not_list", okFileObj(hash, "[]", "[42]", "[]", "[]", "[]"), "invalid enclosing pair"),
+phc("enc_bad_len", okFileObj(hash, "[]", "[[0]]", "[]", "[]", "[]"), "pair length"),
+phc("enc_oob", okFileObj(hash, "[]", "[[0,999]]", "[]", "[]", "[]"), "invalid enclosing span"),
+phc("cmt_mismatch", okFileObj(hash, "[]", "[]", "[[0,2]]", "[]", "[]"), "comment span mismatch"),
+phc("arid_empty", okFileObj(hash, "[]", "[]", "[]", "[{\"s\":0,\"e\":1,\"n\":\"\"}]", "[]"), "empty arid rule"),
+phc("equiv_oob", okFileObj(hash, "[]", "[]", "[]", "[]", "[{\"s\":0,\"e\":999,\"n\":\"r\"}]"), "invalid equiv span")
+]
+
+runHostilePy(dir, okSf, hc) =
+    mock = makeExecutable(dir, "${hc.hName}.sh", "printf '%s' '${hc.hPayload}'")
+    expectRefusedContaining(generatePyOne(mock, dir, okSf), hc.hNeedle)
+
+checkBasicPyRefusals(dir, okSrc, okSf) =
+    broken = "def broken(:\n    pass\n"
+    unused = "# mutantkit: ignore logical -- never hits\nx = 1 + 2\n"
+    noReason = "x = 1 + 2  # mutantkit: ignore arithmetic\n"
+    writeSpecs(dir, [FileSpec(fileName = "broken.py", body = broken), FileSpec(fileName = "unused.py", body = unused), FileSpec(fileName = "noreason.py", body = noReason)])
+    expectRefusedContaining(generatePyOne("python3", dir, fileEntryText("ok.py", okSrc, "osprey")), "unsupported language")
+    expectRefusedContaining(generatePyOne("python3", dir, fileEntryText("broken.py", broken, "python")), "syntax error in 'broken.py'")
+    expectRefusedContaining(generatePyOne("python3", dir, fileEntryText("unused.py", unused, "python")), "unused suppression")
+    expectRefusedContaining(generatePyOne("python3", dir, fileEntryText("noreason.py", noReason, "python")), "missing mandatory")
+    expectRefusedContaining(generatePyOne("/nonexistent-python3-xyz", dir, okSf), "failed to run python")
+    errPlain = makeExecutable(dir, "err_plain.sh", "echo boom >&2\nexit 1")
+    expectRefusedContaining(generatePyOne(errPlain, dir, okSf), "python interpreter error: boom")
+    errBadIdx = makeExecutable(dir, "err_idx.sh", "echo 'SYNTAX:99:bad line' >&2\nexit 2")
+    expectRefusedContaining(generatePyOne(errBadIdx, dir, okSf), "syntax error in 'unknown'")
+
+testSafetyAndHostilePythonAst () =
+    dir = freshDir "py-safety"
+    okSrc = "x = 1 + 2\n"
+    writeEntry(dir, "ok.py", okSrc)
+    okSf = fileEntryText("ok.py", okSrc, "python")
+    hash = sha256Hex okSrc
+    checkBasicPyRefusals(dir, okSrc, okSf)
+    forEachList (listConcat (hostilePyCasesA hash) (hostilePyCasesB hash)) (\hc => runHostilePy(dir, okSf, hc))
+    dropResult (removeTree dir)

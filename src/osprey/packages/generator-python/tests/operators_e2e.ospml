@@ -1,0 +1,83 @@
+// End-to-end tests for Python operators, arid, equivalence, suppressions, UTF-8, and ID stability.
+
+richPythonFixture () =
+    "import logging\n\ndef calc(a, b, flag):\n    logging.info(\"checking\")\n    print(a + b)\n    v = (a + b) - a * b / 2 % 3\n    c = (a < b) and (a <= b) or (a > b) and (a >= b) and (a == b) and (a != b)\n    if a < b and not flag:\n        notify(v)\n        # mutantkit: ignore core/literal.boolean -- intentional sentinel\n        return True\n    elif a > b:\n        return -b if c else False\n    same = a == a\n    if False:\n        same = a - b\n    return same\n\ndef scope_effects(x):\n    if False:\n        notify((yield))\n        notify(x := 1)\n        super()\n    return 1\n"
+
+utf8AndBoundariesFixture () =
+    "def edges(a, b, s, whole):\n    e1 = \"🎉🎉==xy\" == s\n    e2 = \"# mutantkit: ignore all -- text inside string\"\n    # mutantkit: ignore arithmetic -- non-ascii é→🎉\n    n1 = len(\"é→🎉\") + a # trailing é→🎉\n    if(a < b):\n        return-a\n    if not-b:\n        return not {whole}\n    return -1if e1 else -len({whole})\n\nclass A:\n    def f(self, x):\n        return x + 1\n\nclass B:\n    class Inner:\n        def f(self, x):\n            return x + 1\n\nt1 = 1 + 2\nt2 = 1 +  2\nnotify(\n    a,\n    b,\n)  # mutantkit: ignore calldeletion -- multiline call\n"
+
+verifyPyDescribed reply =
+    match reply
+        GeneratorDescribed info =>
+            expect info.name "mutantkit-python"
+            expect info.modelVersion (modelVersion ())
+            expect info.schemata false
+            expect (listLength info.operators) 8
+            expect info.languages ["python"]
+            expect info.suffixes [".py"]
+        _ => expect "not-described" "GeneratorDescribed"
+
+verifyRichOperators(muts, skipped) =
+    expect (opPairsFor(muts, "core/arithmetic.swap")) ["%->*", "*->/", "+->-", "-->+", "/->*"]
+    expect (opPairsFor(muts, "core/relational.boundary")) ["<-><=", "<=-><", ">->>=", ">=->>"]
+    expect (opPairsFor(muts, "core/relational.negate")) ["!=->==", "<->>=", "<=->>", "==->!=", ">-><=", ">=-><"]
+    expect (opPairsFor(muts, "core/logical.swap")) ["and->or", "or->and"]
+    expect (opPairsFor(muts, "core/literal.boolean")) ["False->True"]
+    expect (opPairsFor(muts, "core/unary.remove")) ["-b->b", "not flag->flag"]
+    expect (opPairsFor(muts, "core/call.remove")) ["notify((yield))->pass", "notify(v)->pass", "notify(x := 1)->pass", "super()->pass"]
+    expect (hasAridRule(skipped, "logging-call")) true
+    expect (hasSuppressedReason(skipped, "rich.py", 11, "intentional sentinel")) true
+    expect (hasEquivSkip(skipped, "-", "+")) true
+
+checkBoundariesAndNestedIds(dir) =
+    src = utf8AndBoundariesFixture ()
+    writeEntry(dir, "edges.py", src)
+    gen = unwrapGen (generatePyOne("python3", dir, fileEntryText("edges.py", src, "python")))
+    muts = gen.mutants
+    _ = checkPySpansAndParse("edges", src, muts)
+    expect (hasSuppressedReason(gen.skipped, "edges.py", 5, "non-ascii é→🎉")) true
+    expect (hasSuppressedReason(gen.skipped, "edges.py", 23, "multiline call")) true
+    expect (foldList muts false (\(ok, m) => ok || (m.original == "(a < b)" && m.replacement == " True"))) true
+    expect (foldList muts false (\(ok, m) => ok || (m.original == "-a" && m.replacement == " a"))) true
+    expect (foldList muts false (\(ok, m) => ok || (m.original == "-1" && m.replacement == "1 "))) true
+    expect (foldList muts false (\(ok, m) => ok || (m.original == "not {whole}" && m.replacement == "{whole}"))) true
+    expect (foldList muts false (\(ok, m) => ok || (m.original == "-len({whole})" && m.replacement == "len({whole})"))) true
+    expect (foldList muts false (\(ok, m) => ok || (m.span.startLine == 2 && m.original == "==" && m.replacement == "!="))) true
+
+checkIdStabilityAndFilters(dir, origIds) =
+    shifted = "\n\nimport os\n\n${richPythonFixture ()}\n"
+    writeEntry(dir, "rich.py", shifted)
+    gShifted = unwrapGen (generatePyOne("python3", dir, fileEntryText("rich.py", shifted, "python")))
+    expect origIds (mapList gShifted.mutants (\m => m.id))
+    condSrc = "if False:\n    x = 1 + 2\n"
+    writeEntry(dir, "cond.py", condSrc)
+    onlyCond = unwrapGen (generatePyOps("python3", dir, fileEntryText("cond.py", condSrc, "python"), ["core/conditional.force"]))
+    expect (foldList onlyCond.mutants false (\(ok, m) => ok || (m.original == "False" && m.replacement == "True"))) true
+    emptySrc = ""
+    writeEntry(dir, "empty.py", emptySrc)
+    gEmpty = unwrapGen (generatePyOne("python3", dir, fileEntryText("empty.py", emptySrc, "python")))
+    expect (listLength gEmpty.mutants) 0
+    crlfSrc = "x = 1 + 2\r\ny = x - 3"
+    writeEntry(dir, "crlf.py", crlfSrc)
+    gCrlf = unwrapGen (generatePyOne("python3", dir, fileEntryText("crlf.py", crlfSrc, "python")))
+    expect (listLength gCrlf.mutants) 2
+    _ = checkPySpansAndParse("crlf", crlfSrc, gCrlf.mutants)
+
+testOperatorsFiltersAndStability () =
+    dir = freshDir "py-ops"
+    src = richPythonFixture ()
+    writeEntry(dir, "rich.py", src)
+    sf = fileEntryText("rich.py", src, "python")
+    job = GenerateJob(root = dir, files = [sf], operatorIds = [])
+    replies = runPyBatch(PyGeneratorConfig(python = "python3"), [DescribeGenerator, Generate(_0 = job), Generate(_0 = job), Generate(_0 = GenerateJob(root = dir, files = [], operatorIds = [])), Weave(_0 = WeaveJob(root = dir, file = sf, mutantIds = [])), StopGenerator])
+    expect (listLength replies) 5
+    verifyPyDescribed (replyAt(replies, 0))
+    expect (encodeGeneratorReply (replyAt(replies, 1)) ?: "a") (encodeGeneratorReply (replyAt(replies, 2)) ?: "b")
+    expect (listLength (unwrapGen (replyAt(replies, 3))).mutants) 0
+    expectRefusedContaining(replyAt(replies, 4), "mutantkit-python")
+    gen = unwrapGen (replyAt(replies, 1))
+    verifyRichOperators(gen.mutants, gen.skipped)
+    _ = checkPySpansAndParse("rich", src, gen.mutants)
+    checkBoundariesAndNestedIds dir
+    checkIdStabilityAndFilters(dir, mapList gen.mutants (\m => m.id))
+    dropResult (removeTree dir)
