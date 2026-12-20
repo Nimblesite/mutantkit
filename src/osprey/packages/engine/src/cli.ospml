@@ -52,7 +52,7 @@ reportExit(events, threshold, maxCompileErrorPercent) =
         false => exitCouldNotRun ()
 
 reportOutcomeWithNote(folder, threshold, maxCompileErrorPercent, note) =
-    match rebuildReports folder
+    match rebuildReports(folder, maxCompileErrorPercent)
         Success events => CliOutcome(code = reportExit(events, threshold, maxCompileErrorPercent), text = terminalReport(events, maxCompileErrorPercent, folder, note))
         Error why => cmdFailed("report", why)
 

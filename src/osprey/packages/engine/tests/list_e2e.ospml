@@ -218,6 +218,7 @@ testFileScopeDiscovery () =
     noDir "${base}/empty-sfx"
     badPats = ["..", "../lib", "lib/../test", "/etc", "C:/x", "lib\\a", "", "./lib", "lib//a", "lib/"]
     forEachList ["--source", "--exclude"] (\flag => checkBadScopeFlag(project, base, reply, flag, badPats))
+    checkBadUtf8ScopeEscaping(project, reply)
     outside = freshDir "${base}/outside"
     succeeds (writeFile("${outside}/out.src", "o = a + b\n"))
     linkEach(project, [[outside, "linked"], ["${outside}/out.src", "test/bad_link.src"], [outside, "lib/sublink"]])
@@ -235,3 +236,13 @@ testFileScopeDiscovery () =
     hasAll(ran.text, ["No survivors.", "MutantKit: 1 mutants in 1 file: 1 killed, 0 timeout, 0 survived"])
     noWorkspace "${base}/scoped-run"
     cleanBase ()
+
+// Live CLI `list --source` with invalid UTF-8 lead bytes before ANSI ESC must escape both bytes [SAFETY-INPUT].
+checkBadUtf8ScopeEscaping(project, reply) =
+    rawEsc = bytesFromList("cli-esc.bin", [27])
+    forEachList [194, 224, 240, 255] (\lead => checkBadUtf8ScopeLead(project, reply, rawEsc, lead))
+
+checkBadUtf8ScopeLead(project, reply, rawEsc, lead) =
+    badSrc = bytesFromList("cli-bad-${lead}.bin", [102, 111, 111, lead, 27, 91, 51, 49, 109, 73, 78, 74, 47, 46, 46])
+    out = listExec(project, ["--exec", helperForTests (), "--source", badSrc], ["cat", reply])
+    expect [out.code == 2, has(out.text, rawEsc), has(out.text, "foo\\x${hexByte lead}\\x1b[31mINJ/..")] [true, false, true]

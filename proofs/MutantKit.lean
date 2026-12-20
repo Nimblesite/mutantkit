@@ -932,7 +932,7 @@ theorem valid_ascii_non_nul_accepted (bs : List Nat) (h : ∀ b ∈ bs, 1 ≤ b 
       simp only [Bool.false_or, hne]
       exact ih (fun b hb => h b (List.mem_cons_of_mem b0 hb))
 
-/-! ## HTML reporter escaping and mutant-line placement [REPORT-FORMATS] [SAFETY-INPUT] [MODEL-SKIP] -/
+/-! ## HTML and terminal escaping and mutant-line placement [REPORT-FORMATS] [REPORT-TERMINAL] [SAFETY-INPUT] [MODEL-SKIP] -/
 
 /-- Hex digit ASCII byte (`'0'..'9'`, `'a'..'f'`) for `n < 16`, mirroring `hexDigit` in `report_terminal.ospml`. -/
 def hexDigitByte (n : Nat) : Nat :=
@@ -943,11 +943,197 @@ other than horizontal tab (`\t`) and line feed (`\n`) [SAFETY-INPUT]. -/
 def isHtmlSafeByte (b : Nat) : Prop :=
   b ≠ 60 ∧ b ≠ 62 ∧ b ≠ 34 ∧ b ≠ 39 ∧ (b ≥ 32 ∨ b = 9 ∨ b = 10) ∧ b ≠ 127
 
-private theorem hexDigitByte_safe (n : Nat) (hn : n < 16) : isHtmlSafeByte (hexDigitByte n) := by
-  unfold hexDigitByte isHtmlSafeByte
-  split <;> omega
+/-- Safe byte for terminal output: never a C0 control byte (`< 32`) or DEL (`127`) [SAFETY-INPUT]. -/
+def isTerminalSafeByte (b : Nat) : Prop :=
+  b ≥ 32 ∧ b ≠ 127
 
-/-- `escapeHtmlByte` in `report_html.ospml` for any ASCII byte `b < 128`. -/
+/-- `\xHH` escape for an invalid or control byte, mirroring `"\\x${hexByte b}"` in `report_terminal.ospml`. -/
+def escapeHexByte (b : Nat) : List Nat :=
+  [92, 120, hexDigitByte (b / 16), hexDigitByte (b % 16)]
+
+/-- `c1Escape` in `report_terminal.ospml` for the second byte of a C1 control (`U+0080..U+009F`). -/
+def escapeC1Bytes (next : Nat) : List Nat :=
+  [92, 117, 48, 48, hexDigitByte (next / 16), hexDigitByte (next % 16)]
+
+/-- `validUtf8Width` + `substring` in `report_terminal.ospml` for a byte `>= 128`: returns `(seq, tail)` only
+for a fully valid 2-, 3-, or 4-byte UTF-8 sequence (continuation bytes `0x80..0xBF`, no overlongs, no surrogates,
+max `U+10FFFF`); returns `none` otherwise [SAFETY-INPUT]. -/
+def validUtf8Multi : List Nat → Option (List Nat × List Nat)
+  | b0 :: rest =>
+    if 194 ≤ b0 && b0 ≤ 223 then
+      match rest with
+      | b1 :: tail => if isContByte b1 then some ([b0, b1], tail) else none
+      | _ => none
+    else if 224 ≤ b0 && b0 ≤ 239 then
+      match rest with
+      | b1 :: b2 :: tail =>
+        if isContByte b1 && isContByte b2 && (b0 != 224 || 160 ≤ b1) && (b0 != 237 || b1 ≤ 159) then
+          some ([b0, b1, b2], tail)
+        else none
+      | _ => none
+    else if 240 ≤ b0 && b0 ≤ 244 then
+      match rest with
+      | b1 :: b2 :: b3 :: tail =>
+        if isContByte b1 && isContByte b2 && isContByte b3 && (b0 != 240 || 144 ≤ b1) && (b0 != 244 || b1 ≤ 143) then
+          some ([b0, b1, b2, b3], tail)
+        else none
+      | _ => none
+    else none
+  | [] => none
+
+private theorem validUtf8Multi_shorter (bs seq tail : List Nat)
+    (h : validUtf8Multi bs = some (seq, tail)) : tail.length < bs.length := by
+  cases bs with
+  | nil => simp [validUtf8Multi] at h
+  | cons b0 rest =>
+    simp only [validUtf8Multi] at h
+    split at h
+    · cases rest with
+      | nil => cases h
+      | cons b1 tl =>
+        dsimp only at h; split at h
+        · cases h; simp; omega
+        · cases h
+    · split at h
+      · cases rest with
+        | nil => cases h
+        | cons b1 r1 =>
+          cases r1 with
+          | nil => cases h
+          | cons b2 tl =>
+            dsimp only at h; split at h
+            · cases h; simp; omega
+            · cases h
+      · split at h
+        · cases rest with
+          | nil => cases h
+          | cons b1 r1 =>
+            cases r1 with
+            | nil => cases h
+            | cons b2 r2 =>
+              cases r2 with
+              | nil => cases h
+              | cons b3 tl =>
+                dsimp only at h; split at h
+                · cases h; simp; omega
+                · cases h
+        · cases h
+
+private theorem validUtf8Multi_bytes_ge_128 (bs seq tail : List Nat)
+    (h : validUtf8Multi bs = some (seq, tail)) : ∀ c ∈ seq, 128 ≤ c := by
+  cases bs with
+  | nil => simp [validUtf8Multi] at h
+  | cons b0 rest =>
+    simp only [validUtf8Multi] at h
+    split at h
+    · rename_i h2
+      cases rest with
+      | nil => cases h
+      | cons b1 tl =>
+        dsimp only at h; split at h
+        · rename_i hc; cases h
+          intro c hc2
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hc2
+          simp only [Bool.and_eq_true, decide_eq_true_eq, isContByte] at h2 hc
+          rcases hc2 with rfl | rfl <;> omega
+        · cases h
+    · split at h
+      · rename_i h3
+        cases rest with
+        | nil => cases h
+        | cons b1 r1 =>
+          cases r1 with
+          | nil => cases h
+          | cons b2 tl =>
+            dsimp only at h; split at h
+            · rename_i hc; cases h
+              intro c hc3
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hc3
+              simp only [Bool.and_eq_true, decide_eq_true_eq, isContByte] at h3 hc
+              rcases hc3 with rfl | rfl | rfl <;> omega
+            · cases h
+      · split at h
+        · rename_i h4
+          cases rest with
+          | nil => cases h
+          | cons b1 r1 =>
+            cases r1 with
+            | nil => cases h
+            | cons b2 r2 =>
+              cases r2 with
+              | nil => cases h
+              | cons b3 tl =>
+                dsimp only at h; split at h
+                · rename_i hc; cases h
+                  intro c hc4
+                  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc4
+                  simp only [Bool.and_eq_true, decide_eq_true_eq, isContByte] at h4 hc
+                  rcases hc4 with rfl | rfl | rfl | rfl <;> omega
+                · cases h
+        · cases h
+
+private theorem validUtf8Multi_tail_mem (bs seq tail : List Nat)
+    (h : validUtf8Multi bs = some (seq, tail)) : ∀ x ∈ tail, x ∈ bs := by
+  cases bs with
+  | nil => simp [validUtf8Multi] at h
+  | cons b0 rest =>
+    simp only [validUtf8Multi] at h
+    split at h
+    · cases rest with
+      | nil => cases h
+      | cons b1 tl =>
+        dsimp only at h; split at h
+        · cases h; intro x hx; simp [hx]
+        · cases h
+    · split at h
+      · cases rest with
+        | nil => cases h
+        | cons b1 r1 =>
+          cases r1 with
+          | nil => cases h
+          | cons b2 tl =>
+            dsimp only at h; split at h
+            · cases h; intro x hx; simp [hx]
+            · cases h
+      · split at h
+        · cases rest with
+          | nil => cases h
+          | cons b1 r1 =>
+            cases r1 with
+            | nil => cases h
+            | cons b2 r2 =>
+              cases r2 with
+              | nil => cases h
+              | cons b3 tl =>
+                dsimp only at h; split at h
+                · cases h; intro x hx; simp [hx]
+                · cases h
+        · cases h
+
+/-- `escapeAllWith` + `escapedStepWith` in `report_terminal.ospml`: models the exact step widths (2 for C1
+controls, 1 for ASCII, 2/3/4 for fully valid multi-byte UTF-8, and 1 with `\xHH` for any invalid byte `>= 0x80`)
+[SAFETY-INPUT]. -/
+def escapeAllWithBytes (onAscii : Nat → List Nat) : List Nat → List Nat
+  | [] => []
+  | b :: rest =>
+    match rest with
+    | b1 :: tl =>
+      if b = 194 ∧ 128 ≤ b1 ∧ b1 < 160 then
+        escapeC1Bytes b1 ++ escapeAllWithBytes onAscii tl
+      else if b < 128 then
+        onAscii b ++ escapeAllWithBytes onAscii (b1 :: tl)
+      else
+        match h : validUtf8Multi (b :: b1 :: tl) with
+        | some (seq, tail) =>
+          have : tail.length < (b :: b1 :: tl).length := validUtf8Multi_shorter _ _ _ h
+          seq ++ escapeAllWithBytes onAscii tail
+        | none =>
+          escapeHexByte b ++ escapeAllWithBytes onAscii (b1 :: tl)
+    | [] =>
+      if b < 128 then onAscii b else escapeHexByte b
+termination_by bs => bs.length
+
+/-- `isPlainHtmlByte` + `escapeHtmlSpecial` in `report_html.ospml` for any ASCII byte `b < 128`. -/
 def escapeHtmlByte (b : Nat) : List Nat :=
   if b = 38 then [38, 97, 109, 112, 59]           -- `&amp;`
   else if b = 60 then [38, 108, 116, 59]          -- `&lt;`
@@ -955,27 +1141,81 @@ def escapeHtmlByte (b : Nat) : List Nat :=
   else if b = 34 then [38, 113, 117, 111, 116, 59] -- `&quot;`
   else if b = 39 then [38, 35, 51, 57, 59]        -- `&#39;`
   else if b = 9 || b = 10 then [b]
-  else if b < 32 || b = 127 then [92, 120, hexDigitByte (b / 16), hexDigitByte (b % 16)]
+  else if b < 32 || b = 127 then escapeHexByte b
   else [b]
 
-/-- `c1Escape` in `report_html.ospml` / `report_terminal.ospml` for the second byte of a C1 control (`U+0080..U+009F`). -/
-def escapeC1Bytes (next : Nat) : List Nat :=
-  [92, 117, 48, 48, hexDigitByte (next / 16), hexDigitByte (next % 16)]
+/-- `escapeByte` in `report_terminal.ospml` for any ASCII byte `b < 128`. -/
+def escapeTerminalByte (b : Nat) : List Nat :=
+  if b = 92 then [92, 92]
+  else if b < 32 || b = 127 then escapeHexByte b
+  else [b]
 
-/-- `escapeHtmlFrom` in `report_html.ospml`: escapes HTML specials, C0 controls (except `\t`/`\n`), DEL and C1
-controls (`0xC2 0x80..0x9F`), keeping valid non-control UTF-8 bytes intact [SAFETY-INPUT]. -/
-def escapeHtmlBytes : List Nat → List Nat
-  | [] => []
-  | b :: rest =>
-    if b = 194 then
-      match rest with
-      | b1 :: tl =>
-        if 128 ≤ b1 ∧ b1 < 160 then escapeC1Bytes b1 ++ escapeHtmlBytes tl
-        else 194 :: escapeHtmlBytes (b1 :: tl)
-      | [] => [194]
-    else
-      (if b < 128 then escapeHtmlByte b else [b]) ++ escapeHtmlBytes rest
-termination_by bs => bs.length
+/-- `escapeHtml` in `report_html.ospml` with real UTF-8 step widths [SAFETY-INPUT] [REPORT-HTML]. -/
+def escapeHtmlBytes (bs : List Nat) : List Nat :=
+  escapeAllWithBytes escapeHtmlByte bs
+
+/-- `escapeTerminal` in `report_terminal.ospml` with real UTF-8 step widths [SAFETY-INPUT] [REPORT-TERMINAL]. -/
+def escapeTerminalBytes (bs : List Nat) : List Nat :=
+  escapeAllWithBytes escapeTerminalByte bs
+
+private theorem hexDigitByte_bounds (n : Nat) (hn : n < 16) :
+    (48 ≤ hexDigitByte n ∧ hexDigitByte n ≤ 57) ∨ (97 ≤ hexDigitByte n ∧ hexDigitByte n ≤ 102) := by
+  unfold hexDigitByte
+  split
+  · left; omega
+  · right; omega
+
+private theorem hexDigitByte_htmlSafe (n : Nat) (hn : n < 16) : isHtmlSafeByte (hexDigitByte n) := by
+  have hb := hexDigitByte_bounds n hn
+  unfold isHtmlSafeByte; omega
+
+private theorem hexDigitByte_termSafe (n : Nat) (hn : n < 16) : isTerminalSafeByte (hexDigitByte n) := by
+  have hb := hexDigitByte_bounds n hn
+  unfold isTerminalSafeByte; omega
+
+private theorem escapeHexByte_htmlSafe (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeHexByte b, isHtmlSafeByte c := by
+  intro c hc
+  simp only [escapeHexByte, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · exact hexDigitByte_htmlSafe (b / 16) (by omega)
+  · exact hexDigitByte_htmlSafe (b % 16) (by omega)
+
+private theorem escapeHexByte_termSafe (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeHexByte b, isTerminalSafeByte c := by
+  intro c hc
+  simp only [escapeHexByte, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl
+  · simp [isTerminalSafeByte]
+  · simp [isTerminalSafeByte]
+  · exact hexDigitByte_termSafe (b / 16) (by omega)
+  · exact hexDigitByte_termSafe (b % 16) (by omega)
+
+private theorem escapeC1Bytes_htmlSafe (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeC1Bytes b, isHtmlSafeByte c := by
+  intro c hc
+  simp only [escapeC1Bytes, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · exact hexDigitByte_htmlSafe (b / 16) (by omega)
+  · exact hexDigitByte_htmlSafe (b % 16) (by omega)
+
+private theorem escapeC1Bytes_termSafe (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeC1Bytes b, isTerminalSafeByte c := by
+  intro c hc
+  simp only [escapeC1Bytes, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl
+  · simp [isTerminalSafeByte]
+  · simp [isTerminalSafeByte]
+  · simp [isTerminalSafeByte]
+  · simp [isTerminalSafeByte]
+  · exact hexDigitByte_termSafe (b / 16) (by omega)
+  · exact hexDigitByte_termSafe (b % 16) (by omega)
 
 private theorem escapeHtmlByte_safe (b : Nat) (hb : b < 128) :
     ∀ c ∈ escapeHtmlByte b, isHtmlSafeByte c := by
@@ -993,58 +1233,110 @@ private theorem escapeHtmlByte_safe (b : Nat) (hb : b < 128) :
           · split
             · rename_i h910; intro c hc; simp at hc; subst hc; simp [isHtmlSafeByte] at h910 ⊢; omega
             · split
-              · intro c hc
-                simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-                rcases hc with rfl | rfl | rfl | rfl
-                · simp [isHtmlSafeByte]
-                · simp [isHtmlSafeByte]
-                · exact hexDigitByte_safe (b / 16) (by omega)
-                · exact hexDigitByte_safe (b % 16) (by omega)
+              · exact escapeHexByte_htmlSafe b (by omega)
               · rename_i h1 h2 h3 h4 h5 h6 h7
                 intro c hc; simp at hc; subst hc
                 simp only [Bool.or_eq_true, decide_eq_true_eq] at h6 h7
                 unfold isHtmlSafeByte; omega
 
-private theorem escapeC1Bytes_safe (b : Nat) (hb : b < 256) :
-    ∀ c ∈ escapeC1Bytes b, isHtmlSafeByte c := by
-  intro c hc
-  simp only [escapeC1Bytes, List.mem_cons, List.not_mem_nil, or_false] at hc
-  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl
-  · simp [isHtmlSafeByte]
-  · simp [isHtmlSafeByte]
-  · simp [isHtmlSafeByte]
-  · simp [isHtmlSafeByte]
-  · exact hexDigitByte_safe (b / 16) (by omega)
-  · exact hexDigitByte_safe (b % 16) (by omega)
+private theorem escapeTerminalByte_safe (b : Nat) (hb : b < 128) :
+    ∀ c ∈ escapeTerminalByte b, isTerminalSafeByte c := by
+  unfold escapeTerminalByte
+  split
+  · intro c hc; simp [isTerminalSafeByte] at hc ⊢; omega
+  · split
+    · exact escapeHexByte_termSafe b (by omega)
+    · rename_i h1 h2
+      intro c hc; simp at hc; subst hc
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at h2
+      unfold isTerminalSafeByte; omega
 
-/-- No untrusted byte sequence can ever emit raw `<`, `>`, `"`, `'`, DEL, or a raw C0 control (other than
-`\t` and `\n`) through `escapeHtmlBytes` [SAFETY-INPUT]. -/
-theorem html_escape_no_dangerous_byte (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
-    ∀ c ∈ escapeHtmlBytes bs, isHtmlSafeByte c := by
+private theorem escapeAllWithBytes_safe (safe : Nat → Prop) (onAscii : Nat → List Nat)
+    (hascii : ∀ b < 128, ∀ c ∈ onAscii b, safe c)
+    (hc1 : ∀ b < 256, ∀ c ∈ escapeC1Bytes b, safe c)
+    (hhex : ∀ b < 256, ∀ c ∈ escapeHexByte b, safe c)
+    (hhi : ∀ c, 128 ≤ c → safe c)
+    (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    ∀ c ∈ escapeAllWithBytes onAscii bs, safe c := by
   match bs with
-  | [] => intro c hc; simp [escapeHtmlBytes] at hc
+  | [] => intro c hc; simp [escapeAllWithBytes] at hc
   | b :: rest =>
     intro c hc
-    unfold escapeHtmlBytes at hc
-    split at hc
-    · cases rest with
-      | nil =>
-        simp at hc; subst hc; simp [isHtmlSafeByte]
-      | cons b1 tl =>
-        dsimp only at hc
-        split at hc
-        · rcases List.mem_append.mp hc with hhead | htail
-          · exact escapeC1Bytes_safe b1 (hbound b1 (by simp)) c hhead
-          · exact html_escape_no_dangerous_byte tl (fun x hx => hbound x (by simp [hx])) c htail
-        · rcases List.mem_cons.mp hc with rfl | htail
-          · simp [isHtmlSafeByte]
-          · exact html_escape_no_dangerous_byte (b1 :: tl) (fun x hx => hbound x (by simp [hx])) c htail
-    · rcases List.mem_append.mp hc with hhead | htail
-      · split at hhead
-        · rename_i hlt; exact escapeHtmlByte_safe b hlt c hhead
-        · rename_i hge; simp at hhead; subst hhead; unfold isHtmlSafeByte; omega
-      · exact html_escape_no_dangerous_byte rest (fun x hx => hbound x (by simp [hx])) c htail
+    unfold escapeAllWithBytes at hc
+    cases rest with
+    | nil =>
+      dsimp only at hc
+      split at hc
+      · rename_i hlt; exact hascii b hlt c hc
+      · exact hhex b (hbound b (by simp)) c hc
+    | cons b1 tl =>
+      dsimp only at hc
+      split at hc
+      · rcases List.mem_append.mp hc with hhead | htail
+        · exact hc1 b1 (hbound b1 (by simp)) c hhead
+        · exact escapeAllWithBytes_safe safe onAscii hascii hc1 hhex hhi tl
+            (fun x hx => hbound x (by simp [hx])) c htail
+      · split at hc
+        · rename_i hlt
+          rcases List.mem_append.mp hc with hhead | htail
+          · exact hascii b hlt c hhead
+          · exact escapeAllWithBytes_safe safe onAscii hascii hc1 hhex hhi (b1 :: tl)
+              (fun x hx => hbound x (by simp [hx])) c htail
+        · split at hc
+          · rename_i seq tail hvalid
+            have : tail.length < (b :: b1 :: tl).length := validUtf8Multi_shorter _ _ _ hvalid
+            rcases List.mem_append.mp hc with hhead | htail
+            · exact hhi c (validUtf8Multi_bytes_ge_128 _ _ _ hvalid c hhead)
+            · exact escapeAllWithBytes_safe safe onAscii hascii hc1 hhex hhi tail
+                (fun x hx => hbound x (validUtf8Multi_tail_mem _ _ _ hvalid x hx)) c htail
+          · rcases List.mem_append.mp hc with hhead | htail
+            · exact hhex b (hbound b (by simp)) c hhead
+            · exact escapeAllWithBytes_safe safe onAscii hascii hc1 hhex hhi (b1 :: tl)
+                (fun x hx => hbound x (by simp [hx])) c htail
 termination_by bs.length
+
+/-- No untrusted byte sequence can ever emit raw `<`, `>`, `"`, `'`, DEL, or a raw C0 control (other than
+`\t` and `\n`) through `escapeHtmlBytes` (modeling real multi-byte UTF-8 step widths) [SAFETY-INPUT] [REPORT-HTML]. -/
+theorem html_escape_no_dangerous_byte (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    ∀ c ∈ escapeHtmlBytes bs, isHtmlSafeByte c :=
+  escapeAllWithBytes_safe isHtmlSafeByte escapeHtmlByte
+    escapeHtmlByte_safe escapeC1Bytes_htmlSafe escapeHexByte_htmlSafe
+    (fun c hc => by unfold isHtmlSafeByte; omega) bs hbound
+
+/-- No untrusted byte sequence can ever emit a raw C0 control byte (`< 32`, including ESC/BEL/CR/LF/NUL) or DEL
+(`127`) through `escapeTerminalBytes` (modeling real multi-byte UTF-8 step widths) [SAFETY-INPUT] [REPORT-TERMINAL]. -/
+theorem terminal_escape_no_dangerous_byte (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    ∀ c ∈ escapeTerminalBytes bs, isTerminalSafeByte c :=
+  escapeAllWithBytes_safe isTerminalSafeByte escapeTerminalByte
+    escapeTerminalByte_safe escapeC1Bytes_termSafe escapeHexByte_termSafe
+    (fun c hc => by unfold isTerminalSafeByte; omega) bs hbound
+
+/-- No byte `>= 0x80` followed by any ASCII byte (`< 128`, such as `<`, `>`, `"`, `'`, ESC or `\n`) can ever
+swallow that ASCII byte: the invalid lead is escaped as `\xHH` and the ASCII byte is escaped on its own
+[SAFETY-INPUT]. -/
+theorem escape_invalid_lead_does_not_swallow_ascii (onAscii : Nat → List Nat)
+    (b a : Nat) (rest : List Nat) (hb : 128 ≤ b) (ha : a < 128) :
+    escapeAllWithBytes onAscii (b :: a :: rest) =
+      escapeHexByte b ++ escapeAllWithBytes onAscii (a :: rest) := by
+  have hnotc1 : ¬(b = 194 ∧ 128 ≤ a ∧ a < 160) := by omega
+  have hnotlt : ¬(b < 128) := by omega
+  have hcont : isContByte a = false := by simp [isContByte]; omega
+  have hnone : validUtf8Multi (b :: a :: rest) = none := by
+    simp only [validUtf8Multi]
+    split
+    · simp [hcont]
+    · split
+      · cases rest <;> simp [hcont]
+      · split
+        · cases rest with
+          | nil => rfl
+          | cons b2 r2 => cases r2 <;> simp [hcont]
+        · rfl
+  rw [escapeAllWithBytes]
+  simp only [hnotc1, hnotlt, ↓reduceIte]
+  split
+  · rename_i hsome; rw [hnone] at hsome; cases hsome
+  · rfl
 
 /-- Printable ASCII outside `& < > " '` passes through `escapeHtmlByte` unchanged. -/
 theorem html_escape_preserves_safe_ascii (b : Nat)
@@ -1055,6 +1347,198 @@ theorem html_escape_preserves_safe_ascii (b : Nat)
   have hnot1 : (b = 9 || b = 10) = false := by simp; omega
   have hnot2 : (b < 32 || b = 127) = false := by simp; omega
   simp [hamp, hlt, hgt, hq, hap, hnot1, hnot2]
+
+/-- Printable ASCII outside `\` passes through `escapeTerminalByte` unchanged. -/
+theorem terminal_escape_preserves_safe_ascii (b : Nat)
+    (hlo : 32 ≤ b) (hhi : b < 127) (hbs : b ≠ 92) :
+    escapeTerminalByte b = [b] := by
+  unfold escapeTerminalByte
+  have hnot : (b < 32 || b = 127) = false := by simp; omega
+  simp [hbs, hnot]
+
+private theorem scanSourceBytes_append_ascii (xs ys : List Nat)
+    (hxs : ∀ b ∈ xs, 1 ≤ b ∧ b < 128) (hys : scanSourceBytes ys false = 0) :
+    scanSourceBytes (xs ++ ys) false = 0 := by
+  induction xs with
+  | nil => simpa using hys
+  | cons b0 rest ih =>
+    have hb0 := hxs b0 (List.mem_cons_self ..)
+    have hstep : utf8Step (b0 :: (rest ++ ys)) = some (b0, rest ++ ys) := by
+      simp [utf8Step, hb0.2]
+    have hne : (b0 == 0) = false := beq_false_of_ne (by omega)
+    simp only [List.cons_append]
+    unfold scanSourceBytes
+    dsimp only
+    split
+    · rename_i hnone; rw [hstep] at hnone; cases hnone
+    · rename_i b1 tl hsome
+      rw [hstep] at hsome; cases hsome
+      simp only [Bool.false_or, hne]
+      exact ih (fun b hb => hxs b (List.mem_cons_of_mem b0 hb))
+
+private theorem validUtf8Multi_append_utf8Step (bs seq tail ys : List Nat)
+    (h : validUtf8Multi bs = some (seq, tail)) :
+    ∃ b0, b0 ≠ 0 ∧ utf8Step (seq ++ ys) = some (b0, ys) := by
+  cases bs with
+  | nil => simp [validUtf8Multi] at h
+  | cons b0 rest =>
+    simp only [validUtf8Multi] at h
+    split at h
+    · rename_i h2
+      cases rest with
+      | nil => cases h
+      | cons b1 tl =>
+        dsimp only at h; split at h
+        · rename_i hc; cases h
+          have hge : ¬(b0 < 128) := by simp only [Bool.and_eq_true, decide_eq_true_eq] at h2; omega
+          have hne0 : b0 ≠ 0 := by omega
+          exact ⟨b0, hne0, by simp [utf8Step, hge, h2, hc]⟩
+        · cases h
+    · rename_i hn2; split at h
+      · rename_i h3
+        cases rest with
+        | nil => cases h
+        | cons b1 r1 =>
+          cases r1 with
+          | nil => cases h
+          | cons b2 tl =>
+            dsimp only at h; split at h
+            · rename_i hc; cases h
+              have hge : ¬(b0 < 128) := by simp only [Bool.and_eq_true, decide_eq_true_eq] at h3; omega
+              have hne0 : b0 ≠ 0 := by omega
+              exact ⟨b0, hne0, by simp [utf8Step, hge, hn2, h3, hc]⟩
+            · cases h
+      · rename_i hn3; split at h
+        · rename_i h4
+          cases rest with
+          | nil => cases h
+          | cons b1 r1 =>
+            cases r1 with
+            | nil => cases h
+            | cons b2 r2 =>
+              cases r2 with
+              | nil => cases h
+              | cons b3 tl =>
+                dsimp only at h; split at h
+                · rename_i hc; cases h
+                  have hge : ¬(b0 < 128) := by simp only [Bool.and_eq_true, decide_eq_true_eq] at h4; omega
+                  have hne0 : b0 ≠ 0 := by omega
+                  exact ⟨b0, hne0, by simp [utf8Step, hge, hn2, hn3, h4, hc]⟩
+                · cases h
+        · cases h
+
+private theorem escapeHexByte_ascii (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeHexByte b, 1 ≤ c ∧ c < 128 := by
+  intro c hc
+  simp only [escapeHexByte, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl
+  · omega
+  · omega
+  · have := hexDigitByte_bounds (b / 16) (by omega); omega
+  · have := hexDigitByte_bounds (b % 16) (by omega); omega
+
+private theorem escapeC1Bytes_ascii (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeC1Bytes b, 1 ≤ c ∧ c < 128 := by
+  intro c hc
+  simp only [escapeC1Bytes, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl
+  · omega
+  · omega
+  · omega
+  · omega
+  · have := hexDigitByte_bounds (b / 16) (by omega); omega
+  · have := hexDigitByte_bounds (b % 16) (by omega); omega
+
+private theorem escapeHtmlByte_ascii (b : Nat) (hb : b < 128) :
+    ∀ c ∈ escapeHtmlByte b, 1 ≤ c ∧ c < 128 := by
+  unfold escapeHtmlByte
+  split
+  · intro c hc; simp at hc; omega
+  · split
+    · intro c hc; simp at hc; omega
+    · split
+      · intro c hc; simp at hc; omega
+      · split
+        · intro c hc; simp at hc; omega
+        · split
+          · intro c hc; simp at hc; omega
+          · split
+            · rename_i h910; intro c hc; simp at hc; subst hc; simp at h910; omega
+            · split
+              · exact escapeHexByte_ascii b (by omega)
+              · rename_i h1 h2 h3 h4 h5 h6 h7
+                intro c hc; simp at hc; subst hc
+                simp only [Bool.or_eq_true, decide_eq_true_eq] at h6 h7; omega
+
+private theorem escapeTerminalByte_ascii (b : Nat) (hb : b < 128) :
+    ∀ c ∈ escapeTerminalByte b, 1 ≤ c ∧ c < 128 := by
+  unfold escapeTerminalByte
+  split
+  · intro c hc; simp at hc; omega
+  · split
+    · exact escapeHexByte_ascii b (by omega)
+    · rename_i h1 h2
+      intro c hc; simp at hc; subst hc
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at h2; omega
+
+private theorem escapeAllWithBytes_valid_utf8 (onAscii : Nat → List Nat)
+    (hascii : ∀ b < 128, ∀ c ∈ onAscii b, 1 ≤ c ∧ c < 128)
+    (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    scanSourceBytes (escapeAllWithBytes onAscii bs) false = 0 := by
+  match bs with
+  | [] => simp [escapeAllWithBytes, scanSourceBytes]
+  | b :: rest =>
+    unfold escapeAllWithBytes
+    cases rest with
+    | nil =>
+      dsimp only
+      split
+      · rename_i hlt
+        exact valid_ascii_non_nul_accepted _ (hascii b hlt)
+      · exact valid_ascii_non_nul_accepted _ (escapeHexByte_ascii b (hbound b (by simp)))
+    | cons b1 tl =>
+      dsimp only
+      split
+      · exact scanSourceBytes_append_ascii _ _ (escapeC1Bytes_ascii b1 (hbound b1 (by simp)))
+          (escapeAllWithBytes_valid_utf8 onAscii hascii tl (fun x hx => hbound x (by simp [hx])))
+      · split
+        · rename_i hlt
+          exact scanSourceBytes_append_ascii _ _ (hascii b hlt)
+            (escapeAllWithBytes_valid_utf8 onAscii hascii (b1 :: tl) (fun x hx => hbound x (by simp [hx])))
+        · split
+          · rename_i seq tail hvalid
+            have : tail.length < (b :: b1 :: tl).length := validUtf8Multi_shorter _ _ _ hvalid
+            have hih := escapeAllWithBytes_valid_utf8 onAscii hascii tail
+              (fun x hx => hbound x (validUtf8Multi_tail_mem _ _ _ hvalid x hx))
+            obtain ⟨b0, hne0, hstep⟩ := validUtf8Multi_append_utf8Step _ seq tail (escapeAllWithBytes onAscii tail) hvalid
+            have hseq_ne : seq ++ escapeAllWithBytes onAscii tail ≠ [] := by
+              intro hemp; rw [hemp] at hstep; simp [utf8Step] at hstep
+            cases hcons : seq ++ escapeAllWithBytes onAscii tail with
+            | nil => exact absurd hcons hseq_ne
+            | cons x xs =>
+              rw [hcons] at hstep
+              have hbeq : (b0 == 0) = false := beq_false_of_ne hne0
+              unfold scanSourceBytes
+              dsimp only
+              split
+              · rename_i hnone; rw [hstep] at hnone; cases hnone
+              · rename_i b' tl' hsome
+                rw [hstep] at hsome; cases hsome
+                simp only [Bool.false_or, hbeq]
+                exact hih
+          · exact scanSourceBytes_append_ascii _ _ (escapeHexByte_ascii b (hbound b (by simp)))
+              (escapeAllWithBytes_valid_utf8 onAscii hascii (b1 :: tl) (fun x hx => hbound x (by simp [hx])))
+termination_by bs.length
+
+/-- Every output of `escapeHtmlBytes` is valid UTF-8 without NUL bytes, even on arbitrary invalid input [SAFETY-INPUT]. -/
+theorem html_escape_output_valid_utf8 (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    scanSourceBytes (escapeHtmlBytes bs) false = 0 :=
+  escapeAllWithBytes_valid_utf8 escapeHtmlByte escapeHtmlByte_ascii bs hbound
+
+/-- Every output of `escapeTerminalBytes` is valid UTF-8 without NUL bytes, even on arbitrary invalid input [SAFETY-INPUT]. -/
+theorem terminal_escape_output_valid_utf8 (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    scanSourceBytes (escapeTerminalBytes bs) false = 0 :=
+  escapeAllWithBytes_valid_utf8 escapeTerminalByte escapeTerminalByte_ascii bs hbound
 
 /-- `atLeastOne` in `report_elements.ospml` / `report_html.ospml`: lines count from 1, whatever an untrusted
 event span reports. -/

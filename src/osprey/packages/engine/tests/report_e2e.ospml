@@ -80,6 +80,8 @@ testTerminalReport () =
     expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
     expect (listGet lines 8 ?: "") "Mutation score 16.6% (covered 25.0%)"
     expect (listGet lines 9 ?: "") (reportPathsLine "${wsBase ()}/terminal")
+    termDanger = [DangerousByte(code = 27, escaped = "\\x1b"), DangerousByte(code = 7, escaped = "\\x07"), DangerousByte(code = 13, escaped = "\\x0d"), DangerousByte(code = 10, escaped = "\\x0a"), DangerousByte(code = 127, escaped = "\\x7f"), DangerousByte(code = 92, escaped = "\\\\")]
+    checkUtf8Escaping(escapeTerminal, "term", termDanger)
     cleanBase ()
 
 // A mutant at `line` of `file`, `+` becomes `repl`, with `status`.
@@ -128,7 +130,14 @@ testTerminalBoundedSingleLine () =
     lines = split(out.text, "\n") ?: []
     expect (firstOf(lines, 8)) ["Survivors (6):", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `saveOrder(...` -> `` (passed: t1)", "    killed nearby by the same tests: src/a.a:1:0 core/arithmetic.add-sub: `nearCall(...` -> ``", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `first...` -> `alt1...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${exact60}...` -> `${exact60}...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${exact60}` -> `ok`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${joinWith(repeat(15, "🧬"), "")}...` -> `${joinWith(repeat(15, "\\x09"), "")}...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `ok\\x1b[31m...` -> `b...`"]
     expect [has(out.text, "\\x0a"), has(out.text, "\\x0d"), has(out.text, "validate"), has(out.text, esc)] [false, false, false, false]
+    forEachList [[[194], [10]], [[194], [13]], [[224, 128], [10]]] (\pair => checkSnippetInvalidLead(atBytes(pair, 0), atBytes(pair, 1)))
     cleanBase ()
+
+atBytes(xs, i) = listGet xs i ?: []
+
+checkSnippetInvalidLead(lead, brk) =
+    raw = bytesFromList("snip-lead.bin", listConcat (listConcat lead brk) [88])
+    expect (terminalSnippet raw) "${hexEscaped lead}..."
 
 statusResult status = finished("m", "f.a", status)
 
@@ -181,7 +190,19 @@ testScoreAndExit () =
 
 checkCompileHonesty(k, ce, ig, na, full) =
     biased = listConcat [k] (repeat(36, ce))
-    cases = [scoreCase([ce], [], 2, na), scoreCase([ce, ig, ig, ig, ig], [], 2, na), scoreCase(biased, ["--threshold", "80"], 2, full), scoreCase([ce, k, k, k], [], 0, full), scoreCase([ce, ce, k, k, k, k, k], [], 2, full), scoreCase([ce, k, k, k], ["--max-compile-error", "24"], 2, full), scoreCase([ce, ce, k, k, k, k, k], ["--max-compile-error", "30", "--threshold", "50"], 0, full), scoreCase([ce], ["--max-compile-error", "100"], 0, na)]
-    checkScoreList(20, cases, [0, 1, 2, 3, 4, 5, 6, 7])
+    cases = [scoreCase([ce], [], 2, na), scoreCase([ce, ig, ig, ig, ig], [], 2, na), scoreCase(biased, ["--threshold", "80"], 2, full), scoreCase([ce, k, k, k], [], 0, full), scoreCase([ce, ce, k, k, k, k, k], [], 2, full), scoreCase([ce, k, k, k], ["--max-compile-error", "24"], 2, full), scoreCase([ce, ce, k, k, k, k, k], ["--max-compile-error", "30", "--threshold", "50"], 0, full), scoreCase([ce], ["--max-compile-error", "100"], 0, na), scoreCase([k, k], ["--max-compile-error", "0"], 0, full), scoreCase([ce, k, k, k], ["--max-compile-error", "0"], 2, full), scoreCase([ce, k], ["--max-compile-error", "50"], 0, full)]
+    checkScoreList(20, cases, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     stream = mapList biased statusResult
     failsWith(reportOf("ce-msg", finishStream stream, ["--threshold", "80"]), "RUN FAILED: 36 of 37 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]")
+    checkReportMceHtml(k, ce)
+
+checkOneRepMce(name, statuses, mce, wantCode, alertNeedle) =
+    stream = finishStream (mapList statuses statusResult)
+    expectHonestyParity(reportOf(name, stream, ["--max-compile-error", mce]), "${wsBase ()}/${name}", wantCode, alertNeedle)
+
+checkReportMceHtml(k, ce) =
+    quarter = [ce, k, k, k]
+    checkOneRepMce("rep-mce-0", quarter, "0", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 0%)")
+    checkOneRepMce("rep-mce-24", quarter, "24", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%)")
+    checkOneRepMce("rep-mce-50", [ce, k], "50", 0, "")
+    checkOneRepMce("rep-mce-100", [ce], "100", 0, "")

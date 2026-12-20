@@ -125,12 +125,12 @@ cleanDir dir =
 cleanScratchWorkspace folder = cleanDir (workspaceDir folder)
 
 // Write the elements JSON and self-contained HTML reports beside the events and return the decoded events.
-rebuildReports folder =
+rebuildReports(folder, maxCompileErrorPercent) =
     use events <- andThen (readEvents folder)
     use _ <- andThen (cleanScratchWorkspace folder)
     root = canonical (rootOf events) ?: ""
     sourceOf = \p => sourceUnder(root, p)
     use json <- andThen (elementsJson(events, sourceOf))
     use _ <- andThen (writePlainInFolder(folder, elementsFileName (), json))
-    use _ <- andThen (writePlainInFolder(folder, htmlFileName (), htmlReport(events, sourceOf)))
+    use _ <- andThen (writePlainInFolder(folder, htmlFileName (), htmlReport(events, sourceOf, maxCompileErrorPercent)))
     Success(value = events)
