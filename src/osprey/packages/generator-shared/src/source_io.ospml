@@ -32,7 +32,7 @@ runCaptureChecked(prog, argv, onSpawnErr, onNonZero) =
 canonicalPath path =
     use cap <- andThen (runCapture("realpath", ["--", path]))
     match cap.exitCode == 0
-        true => Success(value = stripLineBreak cap.outText)
+        true => Success(value = stripTrailingLf cap.outText)
         false => Error(message = trim cap.errText)
 
 prefixErr(prefix, res) =

@@ -11,7 +11,7 @@ verifyOneProcessIsolation dir =
     writeSpecs(dir, [FileSpec(fileName = "ast.py", body = "raise RuntimeError('SHADOWED_AST')\n"), FileSpec(fileName = "a.py", body = aSrc), FileSpec(fileName = "b.py", body = bSrc), FileSpec(fileName = "c.py", body = cSrc)])
     files = [fileEntryText("a.py", aSrc, "python"), fileEntryText("b.py", bSrc, "python"), fileEntryText("c.py", cSrc, "python")]
     replies = runPyReqs(wrapper, [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
-    expect (listLength (unwrapGen (replyAt(replies, 0))).mutants) 3
+    expect (listLength (genMutantsAt(replies, 0))) 3
     expect (lines (stripLineBreak (readFile logFile ?: ""))) ["-I"]
 
 testIsolationOneProcessAndCli () =
@@ -75,6 +75,16 @@ checkScriptRefusal(dir, name, body, okSf, needle) =
     script = makeExecutable(dir, "${name}.sh", body)
     expectRefusedContaining(generatePyOne(script, dir, okSf), needle)
 
+checkUndecodablePyFiles dir =
+    bom = utf8BomIn dir
+    refusePyText(dir, "bogus_cookie.py", "# -*- coding: bogus-codec -*-\nx = 1 + 2\n", "python", "bogus-codec")
+    refusePyText(dir, "bogus_cr.py", "# -*- coding: bogus-codec -*-\rx = 1 + 2\r", "python", "bogus-codec")
+    refusePyText(dir, "bom_latin1.py", "${bom}# -*- coding: latin-1 -*-\nx = 1 + 2\n", "python", "encoding problem")
+    refusePyText(dir, "ascii_bad.py", "# -*- coding: ascii -*-\ns = \"café\"\nx = 1 + 2\n", "python", "ascii")
+    rawLatin1 = [35, 32, 99, 111, 100, 105, 110, 103, 58, 32, 108, 97, 116, 105, 110, 45, 49, 10, 115, 32, 61, 32, 39, 99, 97, 102, 233, 39, 10, 120, 32, 61, 32, 49, 32, 43, 32, 50, 10]
+    writeRawBytes(dir, "raw_latin1.py", rawLatin1)
+    expectRefusedContaining(generatePyOne("python3", dir, SourceFile(path = "raw_latin1.py", contentHash = sha256Bytes rawLatin1, language = "python")), "UTF-8")
+
 checkBasicPyRefusals(dir, okSrc, okSf) =
     refusePyText(dir, "ok.py", okSrc, "osprey", "unsupported language")
     refusePyText(dir, "broken.py", "def broken(:\n    pass\n", "python", "syntax error in 'broken.py'")
@@ -83,6 +93,7 @@ checkBasicPyRefusals(dir, okSrc, okSf) =
     expectRefusedContaining(generatePyOne("/nonexistent-python3-xyz", dir, okSf), "failed to run python")
     checkScriptRefusal(dir, "err_plain", "echo boom >&2\nexit 1", okSf, "python interpreter error: boom")
     checkScriptRefusal(dir, "err_idx", "echo 'SYNTAX:99:bad line' >&2\nexit 2", okSf, "syntax error in 'unknown'")
+    checkUndecodablePyFiles dir
 
 testSafetyAndHostilePythonAst () =
     dir = freshDir "py-safety"
@@ -92,4 +103,5 @@ testSafetyAndHostilePythonAst () =
     hash = sha256Hex okSrc
     checkBasicPyRefusals(dir, okSrc, okSf)
     forEachList (listConcat (hostilePyCasesA hash) (hostilePyCasesB hash)) (\hc => runHostilePy(dir, okSf, hc))
+    verifySpecialRootPaths(dir, "ok.py", "python", "x = 1 + 2\n", "y = 10 + 20\n", (\(r, sf) => generatePyOne("python3", r, sf)))
     dropResult (removeTree dir)

@@ -17,11 +17,13 @@ verifyDefaultOperators mutants = verifyCoreBinaryOperators(mutants, ["&&->||", "
 verifyOspreyDescribed reply =
     verifyDescribedInfo(reply, "mutantkit-ospreyast", 6, ["osprey", "osprey-ml"], [".osp", ".ospml"])
 
+generateFlavorMutants(compiler, dir, flavor, sf, ops) =
+    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = flavor))
+    job = GenerateJob(root = dir, files = [sf], operatorIds = ops)
+    genMutantsAt(runBatch(cfg, [Generate(_0 = job), StopGenerator]), 0)
+
 checkExtendedOperators(compiler, dir, mlSf) =
-    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = "ml"))
-    job = GenerateJob(root = dir, files = [mlSf], operatorIds = ["core/arithmetic.extended", "core/relational.flip"])
-    replies = runBatch(cfg, [Generate(_0 = job), StopGenerator])
-    muts = (unwrapGen (replyAt(replies, 0))).mutants
+    muts = generateFlavorMutants(compiler, dir, "ml", mlSf, ["core/arithmetic.extended", "core/relational.flip"])
     expect (opPairsFor(muts, "core/arithmetic.extended")) ["%->/", "*->+", "+->*", "-->*"]
     expect (opPairsFor(muts, "core/relational.flip")) ["<->>", "<=->>=", ">-><", ">=-><="]
 
@@ -29,11 +31,12 @@ checkIdStability(compiler, dir, origIds) =
     commented = replace(defaultOspFixture (), "\nfn cmp", "\n// unrelated comment before cmp   \n// second comment\nfn cmp") ?: ""
     shifted = "\n\nfn added(z: int) -> int = z\n\n${commented}\n// trailing eof comment\n"
     writeEntry(dir, "default.osp", shifted)
-    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = "default"))
-    job = GenerateJob(root = dir, files = [fileEntryText("default.osp", shifted, "osprey")], operatorIds = [])
-    replies = runBatch(cfg, [Generate(_0 = job), StopGenerator])
-    shiftedIds = mapList (unwrapGen (replyAt(replies, 0))).mutants (\m => m.id)
-    expect origIds shiftedIds
+    muts = generateFlavorMutants(compiler, dir, "default", fileEntryText("default.osp", shifted, "osprey"), [])
+    expect origIds (mapList muts (\m => m.id))
+
+checkFlavorParseAndSup(compiler, skipped, rel, reason, flavor, src, muts, ext) =
+    expect (hasSuppressedReason(skipped, rel, 0, reason)) true
+    _ = checkSpansAndParse(compiler, flavor, src, muts, ext)
 
 verifyFlavorGen(compiler, ospSrc, mlSrc, gen) =
     ospMuts = mutantsForFile(gen.mutants, "default.osp")
@@ -41,10 +44,8 @@ verifyFlavorGen(compiler, ospSrc, mlSrc, gen) =
     expect (listLength mlMuts) (listLength (mutantsForFile(gen.mutants, "ml_no_ext.src")))
     verifyDefaultOperators ospMuts
     expect (foldList ospMuts false (\(ok, m) => ok || (m.span.startLine == 10 && m.original == "==" && m.replacement == "!="))) true
-    expect (hasSuppressedReason(gen.skipped, "default.osp", 0, "intentional sentinel")) true
-    expect (hasSuppressedReason(gen.skipped, "ml.ospml", 0, "intentional")) true
-    _ = checkSpansAndParse(compiler, "default", ospSrc, ospMuts, "osp")
-    _ = checkSpansAndParse(compiler, "ml", mlSrc, mlMuts, "ospml")
+    checkFlavorParseAndSup(compiler, gen.skipped, "default.osp", "intentional sentinel", "default", ospSrc, ospMuts, "osp")
+    checkFlavorParseAndSup(compiler, gen.skipped, "ml.ospml", "intentional", "ml", mlSrc, mlMuts, "ospml")
     mapList ospMuts (\m => m.id)
 
 setupFlavorDir dir =

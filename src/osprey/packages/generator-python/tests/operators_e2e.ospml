@@ -33,6 +33,56 @@ checkBoundariesAndNestedIds dir =
     expectedEdits = [ep("(a < b)", " True"), ep("-a", " a"), ep("-1", "1 "), ep("not {whole}", "{whole}"), ep("-len({whole})", "len({whole})"), ep("==", "!=")]
     forEachList expectedEdits (\p => expectMutantEdit(gen.mutants, p.eOrig, p.eRepl))
 
+type EncodingCase =
+    ecName : string
+    ecBody : string
+    ecMinMut : int
+    ecExactLines : List<int>
+
+ec(ecName, ecBody, ecMinMut, ecExactLines) =
+    EncodingCase(ecName = ecName, ecBody = ecBody, ecMinMut = ecMinMut, ecExactLines = ecExactLines)
+
+runEncodingCase(dir, c) =
+    gen = genPyText(dir, "${c.ecName}.py", c.ecBody)
+    match listLength c.ecExactLines > 0
+        true => expect (mapList gen.mutants (\m => m.span.startLine)) c.ecExactLines
+        false => expect (listLength gen.mutants >= c.ecMinMut) true
+    _ = checkPySpansAndParse(c.ecName, c.ecBody, gen.mutants)
+
+encodingCasesA bom = [
+ec("lf_tabs_id", "def calc_lf(αβ):\n\treturn αβ + 1\n", 1, [2]),
+ec("crlf_trail", "x = 1 + 2\r\ny = x - 3\r\n", 2, [1, 2]),
+ec("crlf_notrail", "x = 1 + 2\r\ny = x - 3", 2, [1, 2]),
+ec("cr_only", "x = 1 + 2\ry = 3 + 4\rz = 5 + 6\r", 3, [1, 2, 3]),
+ec("cr_notrail", "x = 1 + 2\ry = 3 - 4", 2, [1, 2]),
+ec("mixed_eol", "a = 1 + 2\r\nb = 3 + 4\nc = 5 + 6\rd = 7 + 8\n", 4, [1, 2, 3, 4]),
+ec("bom_lf", "${bom}x = 1 + 2\ny = 3 + 4\n", 2, [1, 2]),
+ec("bom_crlf", "${bom}x = 1 + 2\r\ny = 3 - 4\r\n", 2, [1, 2]),
+ec("bom_cr", "${bom}x = 1 + 2\ry = 3 + 4\r", 2, [1, 2])
+]
+
+encodingCasesB bom = [
+ec("bom_utf8_cookie", "${bom}# -*- coding: utf-8 -*-\nx = 1 + 2\n", 1, [2]),
+ec("bom_only", bom, 0, []),
+ec("latin1_lf", "# -*- coding: latin-1 -*-\nx = 1 + 2\ny = 3 - 4\n", 2, [2, 3]),
+ec("latin1_cr", "# -*- coding: latin-1 -*-\rx = 1 + 2\ry = 3 + 4\r", 2, [2, 3]),
+ec("latin1_cafe", "# -*- coding: latin-1 -*-\ndef f(x):\n\tif x == \"café\":\n\t\treturn x + \"!\"\n\treturn \"ok\"\n", 4, []),
+ec("tabs_nonascii_mix", "def calc(αβ, γδ):\r\n\tif αβ > 0:\r\t\tmsg = \"héllo🎉\" + f\"{αβ + γδ}\"\r\t\treturn msg\n\treturn -αβ\n", 6, [])
+]
+
+checkLineEndingsBomAndCookies dir =
+    bom = utf8BomIn dir
+    forEachList (listConcat (encodingCasesA bom) (encodingCasesB bom)) (\c => runEncodingCase(dir, c))
+    bomGen = genPyText(dir, "bom_span.py", "${bom}x = 1 + 2\n")
+    first = listGet bomGen.mutants 0 ?: emptyMutant ()
+    expect [first.span.startByte, first.span.endByte] [9, 10]
+    crSup = genPyText(dir, "cr_sup.py", "# mutantkit: ignore core/arithmetic.swap -- cr sup\ra = 1 + 2\rb = 3 + 4\r")
+    expect (mapList crSup.mutants (\m => m.span.startLine)) [3]
+    expect (hasSuppressedReason(crSup.skipped, "cr_sup.py", 2, "cr sup")) true
+    bomSup = genPyText(dir, "bom_sup.py", "${bom}# mutantkit: ignore arithmetic -- bom sup\nx = 1 + 2\n")
+    expect (listLength bomSup.mutants) 0
+    expect (hasSuppressedReason(bomSup.skipped, "bom_sup.py", 2, "bom sup")) true
+
 checkIdStabilityAndFilters(dir, origIds) =
     shifted = "\n\nimport os\n\n${richPythonFixture ()}\n"
     gShifted = genPyText(dir, "rich.py", shifted)
@@ -42,10 +92,7 @@ checkIdStabilityAndFilters(dir, origIds) =
     onlyCond = unwrapGen (generatePyOps("python3", dir, fileEntryText("cond.py", condSrc, "python"), ["core/conditional.force"]))
     expectMutantEdit(onlyCond.mutants, "False", "True")
     expect (listLength (genPyText(dir, "empty.py", "")).mutants) 0
-    crlfSrc = "x = 1 + 2\r\ny = x - 3"
-    gCrlf = genPyText(dir, "crlf.py", crlfSrc)
-    expect (listLength gCrlf.mutants) 2
-    _ = checkPySpansAndParse("crlf", crlfSrc, gCrlf.mutants)
+    checkLineEndingsBomAndCookies dir
 
 testOperatorsFiltersAndStability () =
     dir = freshDir "py-ops"
@@ -56,7 +103,7 @@ testOperatorsFiltersAndStability () =
     reqs = [DescribeGenerator, Generate(_0 = job), Generate(_0 = job), Generate(_0 = GenerateJob(root = dir, files = [], operatorIds = [])), Weave(_0 = WeaveJob(root = dir, file = sf, mutantIds = [])), StopGenerator]
     replies = runPyReqs("python3", reqs)
     verifyDescribeDeterminismAndWeave(replies, 5, 4, verifyPyDescribed, "mutantkit-python")
-    expect (listLength (unwrapGen (replyAt(replies, 3))).mutants) 0
+    expect (listLength (genMutantsAt(replies, 3))) 0
     gen = unwrapGen (replyAt(replies, 1))
     verifyRichOperators(gen.mutants, gen.skipped)
     _ = checkPySpansAndParse("rich", src, gen.mutants)

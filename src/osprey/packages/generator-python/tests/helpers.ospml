@@ -25,8 +25,9 @@ checkPySpansAndParse(tag, src, mutants) =
     dir = freshDir "py-parse-${tag}"
     assertUniqueMutants mutants
     paths = writeProbesAcc(dir, src, mutants, 0, [])
-    checker = "import ast, sys\nfor p in sys.argv[1:]: ast.parse(open(p, 'rb').read().decode('utf-8'), filename=p)"
-    expect (runExitCode("python3", listConcat ["-I", "-c", checker] paths)) 0
+    _ = match listLength paths > 0
+        true => expect (runExitCode("python3", listConcat ["-I", "-m", "py_compile"] paths)) 0
+        false => expect true true
     dropResult (removeTree dir)
 
 isAridRule(s, rule) =

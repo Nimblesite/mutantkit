@@ -40,6 +40,14 @@ dedupSortedAcc(items, prev, sameFn, acc) =
                 false => listAppend acc head
             dedupSortedAcc(tail, Some(value = head), sameFn, nextAcc)
 
+sliceFrom(text, start) = substring(text, start, byteLength text) ?: ""
+
+stripTrailingLf text =
+    n = byteLength text
+    match endsWith(text, "\n")
+        true => substring(text, 0, wrapSub n 1) ?: ""
+        false => text
+
 stripLineBreak text =
     n = byteLength text
     match n > 0
@@ -111,15 +119,31 @@ utf8LeadWidth b =
                         true => 2
                         false => 1
 
+nextLineBreakRel tail =
+    nl = indexOf(tail, "\n")
+    cr = indexOf(tail, "\r")
+    match nl
+        Error _ => cr
+        Success nIdx =>
+            match cr
+                Error _ => Success(value = nIdx)
+                Success cIdx => Success(value = min nIdx cIdx)
+
+lineBreakWidth(source, brk, n) =
+    match (byteAt source brk ?: 0) == 13 && wrapAdd brk 1 < n && (byteAt source (wrapAdd brk 1) ?: 0) == 10
+        true => 2
+        false => 1
+
 lineStartsFrom(source, pos, n, acc) =
     match pos >= n
         true => acc
         false =>
             tail = substring(source, pos, n) ?: ""
-            match indexOf(tail, "\n")
+            match nextLineBreakRel tail
                 Error _ => acc
                 Success rel =>
-                    nextStart = wrapAdd (wrapAdd pos rel) 1
+                    brk = wrapAdd pos rel
+                    nextStart = wrapAdd brk (lineBreakWidth(source, brk, n))
                     lineStartsFrom(source, nextStart, n, listAppend acc nextStart)
 
 lineStartOffsets source = lineStartsFrom(source, 0, byteLength source, [0])
@@ -129,13 +153,15 @@ isCharBoundary(source, pos) =
         true => true
         false => !isUtf8Cont (byteAt source pos ?: 128)
 
+nextCharPos(source, pos) = wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0))
+
 advanceChars(source, pos, lineEnd, remaining) =
     match pos >= lineEnd
         true => None
         false =>
             match remaining == 0
                 true => Some(value = pos)
-                false => advanceChars(source, wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0)), lineEnd, wrapSub remaining 1)
+                false => advanceChars(source, nextCharPos(source, pos), lineEnd, wrapSub remaining 1)
 
 positionToByte(source, lineStarts, line, column, useChars) =
     match line < 1 || line > listLength lineStarts || column < 0
@@ -166,7 +192,7 @@ findLineIndex(lineStarts, offset, lo, hi) =
 countCharsRange(source, pos, endPos, acc) =
     match pos >= endPos
         true => acc
-        false => countCharsRange(source, wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0)), endPos, wrapAdd acc 1)
+        false => countCharsRange(source, nextCharPos(source, pos), endPos, wrapAdd acc 1)
 
 byteToLineCol(source, lineStarts, byteOffset) =
     idx = findLineIndex(lineStarts, byteOffset, 0, wrapSub (listLength lineStarts) 1)

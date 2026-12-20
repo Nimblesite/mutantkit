@@ -117,6 +117,7 @@ testSafetyRefusals () =
     checkBadSuppressions(compiler, dir)
     checkValidSuppressions(compiler, dir)
     _ = checkSymlinkAndDuplicates(compiler, dir, okOsp)
+    verifySpecialRootPaths(dir, "ok.osp", "osprey", okOsp, "fn g(x: int) -> int = x + 99\n", (\(r, sf) => generateOne(compiler, r, sf)))
     dropResult (removeTree dir)
 
 type HostileCase =
@@ -132,14 +133,20 @@ hcOsp(name, payload, needle) =
 hcCustom(name, rel, lang, payload, needle) =
     HostileCase(name = name, rel = rel, lang = lang, payload = payload, needle = needle)
 
-binStmt(line, col) = "{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":${line},\"column\":${col}}}]},\"comments\":[]}"
+binJson(line, col) = "{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":${line},\"column\":${col}}}"
+
+binStmt(line, col) = "{\"program\":{\"statements\":[${binJson(line, col)}]},\"comments\":[]}"
+
+twoBinStmt(l1, c1, l2, c2) = "{\"program\":{\"statements\":[${binJson(l1, c1)},${binJson(l2, c2)}]},\"comments\":[]}"
+
+nestedBinStmt(line, col) = "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":${binJson(line, col)}}]},\"comments\":[]}"
 
 cmtStmt(line, col, text) = "{\"program\":{\"statements\":[{\"kind\":\"Fn\",\"position\":{\"line\":1,\"column\":0}}]},\"comments\":[{\"line\":${line},\"column\":${col},\"text\":${text}}]}"
 
 hostileCasesA () = [
 hcOsp("bad_json", "not-json", "invalid --ast-json"),
 hcOsp("no_prog", "{\"comments\":[]}", "missing 'program'"),
-hcOsp("oob_stmt", "{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":999,\"column\":0}},{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":0}}]},\"comments\":[]}", "out of range"),
+hcOsp("oob_stmt", twoBinStmt("999", "0", "1", "0"), "out of range"),
 hcOsp("midchar_comment", cmtStmt("1", "21", "\"12345678\""), "invalid comment position"),
 hcOsp("midchar_binary", binStmt("1", "21"), "invalid operator position"),
 hcOsp("comment_col_ov", cmtStmt("1", "18446744073709551615", "\"//x\""), "invalid --ast-json"),
@@ -162,8 +169,8 @@ hcCustom("ml_col_ov", "emoji.ospml", "osprey-ml", binStmt("1", "1844674407370955
 hcCustom("ml_col_past_eol", "emoji.ospml", "osprey-ml", binStmt("1", "99"), "invalid operator position"),
 hcOsp("pos_missing_line", "{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"column\":0}}]},\"comments\":[]}", "invalid position.line"),
 hcOsp("pos_str_line", binStmt("\"x\"", "0"), "invalid position.line"),
-hcOsp("nested_line_zero", "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":0,\"column\":0}}}]},\"comments\":[]}", "invalid operator position"),
-hcCustom("col_at_eof", "no_nl_add.osp", "osprey", "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":11}}}]},\"comments\":[]}", "mismatch")
+hcOsp("nested_line_zero", nestedBinStmt("0", "0"), "invalid operator position"),
+hcCustom("col_at_eof", "no_nl_add.osp", "osprey", nestedBinStmt("1", "11"), "mismatch")
 ]
 
 runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc) =
@@ -189,7 +196,7 @@ checkEdgeAstMocks(dir, ospSrc, addSrc, blockSupSrc) =
     checkMockCount(dir, "block_sup", "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":3,\"column\":8}}}]},\"comments\":[{\"line\":1,\"column\":0,\"text\":\"// mutantkit: ignore arithmetic -- over block\"},{\"line\":2,\"column\":0,\"text\":\"/* block */\"}]}", "block_sup.osp", blockSupSrc, "osprey", 0, 1)
     emptyErr = makeExecutable(dir, "empty_err.sh", "exit 1")
     checkRefusedEntry(emptyErr, dir, "emoji.osp", ospSrc, "compiler error")
-    checkMockCount(dir, "dup_bins", "{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":8}},{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":8}}]},\"comments\":[]}", "add.ospml", addSrc, "osprey-ml", 1, 0)
+    checkMockCount(dir, "dup_bins", twoBinStmt("1", "8", "1", "8"), "add.ospml", addSrc, "osprey-ml", 1, 0)
 
 testHostileAstJson () =
     dir = freshDir "hostile-ast"

@@ -24,6 +24,16 @@ type SuppressionHit =
     directives : List<Directive>
     suppression : Option<Suppression>
 
+byteEq(text, idx, want) = (byteAt text idx ?: 0) == want
+
+hasUtf8Bom text =
+    byteEq(text, 0, 239) && byteEq(text, 1, 187) && byteEq(text, 2, 191)
+
+sourceLineFor(raw, start, idx) =
+    match idx == 0 && hasUtf8Bom raw
+        true => SourceLine(text = stripLineBreak (sliceFrom(raw, 3)), lineStart = wrapAdd start 3)
+        false => SourceLine(text = stripLineBreak raw, lineStart = start)
+
 splitLinesAcc(source, lineStarts, idx, total, srcLen, acc) =
     match idx >= total
         true => acc
@@ -34,7 +44,7 @@ splitLinesAcc(source, lineStarts, idx, total, srcLen, acc) =
                 false =>
                     endPos = listGet lineStarts (wrapAdd idx 1) ?: srcLen
                     raw = substring(source, start, endPos) ?: ""
-                    entry = SourceLine(text = stripLineBreak raw, lineStart = start)
+                    entry = sourceLineFor(raw, start, idx)
                     splitLinesAcc(source, lineStarts, wrapAdd idx 1, total, srcLen, listAppend acc entry)
 
 splitSourceLines(source, lineStarts) =
@@ -62,7 +72,7 @@ parseDirectiveBody(rest, commentLine) =
         Error _ => Error(message = "line ${commentLine}: suppression missing mandatory `-- <reason>`")
         Success sep =>
             target = trim (substring(rest, 0, sep) ?: "")
-            reason = trim (substring(rest, wrapAdd sep 2, byteLength rest) ?: "")
+            reason = trim (sliceFrom(rest, wrapAdd sep 2))
             match target == "" || reason == ""
                 true => Error(message = "line ${commentLine}: suppression requires both target and `-- <reason>`")
                 false => Success(value = ParsedDirective(markerPos = 0, parsedTarget = target, parsedReason = reason))

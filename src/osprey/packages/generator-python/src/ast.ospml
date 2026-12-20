@@ -27,10 +27,10 @@ parseSyntaxErr(errText, files) =
     match startsWith(first, "SYNTAX:")
         false => "python interpreter error: ${first}"
         true =>
-            rest = substring(first, 7, byteLength first) ?: ""
+            rest = sliceFrom(first, 7)
             sep = indexOf(rest, ":") ?: 0
             relPath = filePathAt(files, substring(rest, 0, sep) ?: "")
-            detail = substring(rest, wrapAdd sep 1, byteLength rest) ?: ""
+            detail = sliceFrom(rest, wrapAdd sep 1)
             "syntax error in '${relPath}': ${detail}"
 
 invokePythonBatch(pythonBin, files) =
@@ -84,13 +84,15 @@ checkTokenSpan(source, lo, hi, tok, relPath, detail) =
         true => Success(value = tok)
         false => Error(message = "${detail} mismatch at ${lo}..${hi} in python ast for '${relPath}'")
 
-decodeTokenSite(item, kind, r, source, relPath) =
+decodeTokSite(item, kind, r, source, relPath) =
     use tok <- andThen (reqStrField(item, "t", relPath))
-    use _ <- andThen (checkTokenSpan(source, r.lo, r.hi, tok, relPath, "token '${tok}'"))
-    Success(value = mkSite(kind, r, tok))
+    match kind == "un"
+        true => decodeUnaryRest(item, tok, r, source, relPath)
+        false =>
+            use _ <- andThen (checkTokenSpan(source, r.lo, r.hi, tok, relPath, "token '${tok}'"))
+            Success(value = mkSite(kind, r, tok))
 
-decodeUnarySite(item, r, source, relPath) =
-    use tok <- andThen (reqStrField(item, "t", relPath))
+decodeUnaryRest(item, tok, r, source, relPath) =
     use inner <- andThen (reqSpan(item, "is", "ie", source, false, relPath, "unary inner"))
     ok = verifySpanBytes(source, r.lo, wrapAdd r.lo (byteLength tok), tok) && r.lo <= inner.lo && inner.hi <= r.hi
     match ok
@@ -101,13 +103,13 @@ decodeSiteItem(item, source, relPath) =
     use kind <- andThen (reqStrField(item, "k", relPath))
     use r <- andThen (reqSpan(item, "s", "e", source, false, relPath, "site"))
     match kind
-        "bin" => decodeTokenSite(item, kind, r, source, relPath)
-        "cmp" => decodeTokenSite(item, kind, r, source, relPath)
-        "bool" => decodeTokenSite(item, kind, r, source, relPath)
-        "lit" => decodeTokenSite(item, kind, r, source, relPath)
+        "bin" => decodeTokSite(item, kind, r, source, relPath)
+        "cmp" => decodeTokSite(item, kind, r, source, relPath)
+        "bool" => decodeTokSite(item, kind, r, source, relPath)
+        "lit" => decodeTokSite(item, kind, r, source, relPath)
+        "un" => decodeTokSite(item, kind, r, source, relPath)
         "cond" => Success(value = mkSite(kind, r, ""))
         "call" => Success(value = mkSite(kind, r, ""))
-        "un" => decodeUnarySite(item, r, source, relPath)
         _ => Error(message = "unknown site kind '${kind}' in python ast for '${relPath}'")
 
 decodeArrayField(obj, key, relPath, itemFn) =
@@ -116,6 +118,9 @@ decodeArrayField(obj, key, relPath, itemFn) =
 
 decodeFileField(obj, key, jf, fn) =
     decodeArrayField(obj, key, jf.sourceFile.path, \it => fn(it, jf.source, jf.sourceFile.path))
+
+decodeRuleField(obj, key, jf) =
+    decodeFileField(obj, key, jf, \(it, s, p) => decodeRuleItem(it, s, p, key))
 
 decodeParsedFile(obj, jf) =
     rel = jf.sourceFile.path
@@ -126,8 +131,8 @@ decodeParsedFile(obj, jf) =
             use sites <- andThen (decodeFileField(obj, "sites", jf, decodeSiteItem))
             use enclosing <- andThen (decodeFileField(obj, "enclosing", jf, \(it, s, p) => decodeRangePair(it, s, p, true, "enclosing")))
             use comments <- andThen (decodeFileField(obj, "comments", jf, decodeCommentRange))
-            use arid <- andThen (decodeFileField(obj, "arid", jf, \(it, s, p) => decodeRuleItem(it, s, p, "arid")))
-            use equiv <- andThen (decodeFileField(obj, "equiv", jf, \(it, s, p) => decodeRuleItem(it, s, p, "equiv")))
+            use arid <- andThen (decodeRuleField(obj, "arid", jf))
+            use equiv <- andThen (decodeRuleField(obj, "equiv", jf))
             Success(value = PyParsedFile(jobFile = jf, sites = sites, enclosing = enclosing, comments = comments, arid = arid, equiv = equiv))
 
 decodeBatchAcc(rawItems, files, acc) =

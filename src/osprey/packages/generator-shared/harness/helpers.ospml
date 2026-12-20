@@ -72,9 +72,11 @@ runHandlerBatch(pluginName, describeFn, generateFn, reqs) =
     replies = serveBatch(pluginName, describeFn, generateFn, encoded)
     mapList replies (\line => decodeGeneratorReply line ?: GeneratorRefused(_0 = "decode failed"))
 
+expectContains(text, needle) = expect (contains(text, needle)) true
+
 expectRefusedContaining(reply, needle) =
     match reply
-        GeneratorRefused msg => expect (contains(msg, needle)) true
+        GeneratorRefused msg => expectContains(msg, needle)
         _ => expect "not-refused" needle
 
 unwrapGen reply =
@@ -83,6 +85,8 @@ unwrapGen reply =
         _ =>
             expect "not-generated" "Generated"
             Generation(mutants = [], skipped = [])
+
+genMutantsAt(replies, idx) = (unwrapGen (replyAt(replies, idx))).mutants
 
 mutantsForFile(mutants, file) = filterList mutants (\m => m.file == file)
 
@@ -190,7 +194,7 @@ readRepoFile rel = unwrapOkText (readFile (repoPath rel))
 expectErrContaining(res, needle) =
     match res
         Success _ => expect "Success" needle
-        Error msg => expect (contains(msg, needle)) true
+        Error msg => expectContains(msg, needle)
 
 unwrapOkReport res =
     match res
@@ -270,3 +274,25 @@ assertZeroCompileErrors(report, exactTotal, minTotal) =
     expect (listLength report.failures) 0
     summary = unwrapOkText (verifyCompilePins(report, []))
     expect summary "conformance ${report.generator}: 0/${report.totalMutants} (0.0%) default mutants did not compile"
+
+utf8BomIn dir =
+    writeRawBytes(dir, "_bom.bin", [239, 187, 191])
+    unwrapOkText (readFile "${dir}/_bom.bin")
+
+seedDirFile(dir, rel, body) =
+    expectOk (makeDir dir)
+    writeEntry(dir, rel, body)
+
+checkOneSpecialRoot(base, suffix, rel, lang, decoySf, realSrc, runOneFn) =
+    root = "${base}/proj${suffix}"
+    seedDirFile(root, rel, realSrc)
+    expectRefusedContaining(runOneFn(root, decoySf), "hash mismatch")
+    gen = unwrapGen (runOneFn(root, fileEntryText(rel, realSrc, lang)))
+    expect (listLength gen.mutants >= 1) true
+    forEachList gen.mutants (\m => expect (byteLength (spliceMutant(realSrc, m)) >= 0) true)
+
+verifySpecialRootPaths(base, rel, lang, decoySrc, realSrc, runOneFn) =
+    expect (mapList ["", "a", "a\n", "a\n\n", "a\r\n"] (\s => stripTrailingLf s)) ["", "a", "a", "a\n", "a\r"]
+    seedDirFile("${base}/proj", rel, decoySrc)
+    decoySf = fileEntryText(rel, decoySrc, lang)
+    forEachList ["\n", "\r", " ", "_é🎉"] (\s => checkOneSpecialRoot(base, s, rel, lang, decoySf, realSrc, runOneFn))

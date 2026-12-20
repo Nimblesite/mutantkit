@@ -99,16 +99,18 @@ hasDuplicateStrings sorted =
 pinMismatchError(report, label, names) =
     Error(message = "${formatCompileConformanceReport report}\n${label} in ${report.generator}: ${join(names, "; ")}")
 
+requireEmptyPinDiff(report, label, names) =
+    match listLength names > 0
+        true => pinMismatchError(report, label, names)
+        false => Success(value = 0)
+
 verifyPinSets(report, sortedPins) =
     actualNames = mapList report.failures (\f => f.pinName)
     unpinned = filterList actualNames (\n => !listContains sortedPins n)
     stale = filterList sortedPins (\n => !listContains actualNames n)
-    match listLength unpinned > 0
-        true => pinMismatchError(report, "unpinned compile error(s)", unpinned)
-        false =>
-            match listLength stale > 0
-                true => pinMismatchError(report, "stale compile-error pin(s)", stale)
-                false => Success(value = formatCompileConformanceReport report)
+    use _ <- andThen (requireEmptyPinDiff(report, "unpinned compile error(s)", unpinned))
+    use _ <- andThen (requireEmptyPinDiff(report, "stale compile-error pin(s)", stale))
+    Success(value = formatCompileConformanceReport report)
 
 verifyCompilePins(report, pinnedNames) =
     sortedPins = listSort pinnedNames
