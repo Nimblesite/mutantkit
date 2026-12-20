@@ -1,0 +1,37 @@
+// End-to-end compile-share conformance tests for the Python AST generator via `python3 -I -m py_compile`
+// [GENERATOR-PARSER] [OPERATOR-DEFAULT-SET] [CONFORM-SUITE] [GENERATOR-EXAMPLES].
+
+pyConstructsCorpus () =
+    "def chained_and_comp(items, flag):\n    total = 0\n    for x in items:\n        if 0 <= x < 10:\n            total = total + x\n        elif x == 10:\n            continue\n        else:\n            break\n    xs = [v * 2 for v in items if v > 0 and not flag]\n    fn = lambda a, b: a + b if a <= b else a - b\n    return fn(total, len(xs))\n\nasync def fetch(n, sink, active=True):\n    if n != 0 and active:\n        sink(f\"{n + 1}\")\n    try:\n        sink(n - 1)\n    except ValueError:\n        sink(n)\n    return not active\n\ndef gen_vals(n):\n    if n > 0:\n        yield n % 3\n"
+
+pyCompileSource(dir, rel, text) =
+    compileProbeWith(dir, rel, text, "python3", (\(_, probe) => ["-I", "-m", "py_compile", probe]), "py_compile failed")
+
+runPyConformance(dir, entries) =
+    runCorpusConformance(generatorName (), dir, entries, (\reqs => runPyReqs("python3", reqs)), (\(rel, txt) => pyCompileSource(dir, rel, txt)))
+
+verifyPyCompileNegativeControls dir =
+    // `return` outside a function passes `ast.parse` in Python, but fails bytecode compilation (`py_compile`).
+    chk = \(rel, txt) => pyCompileSource(dir, rel, txt)
+    expectErrContaining(checkCorpusCompileShare(generatorName (), [CorpusSource(relPath = "bad_ret.py", source = "return 1 + 2\n")], [], chk), "unmutated corpus file 'bad_ret.py'")
+    okSrc = "def f(a, b):\n    return a + b\n"
+    writeEntry(dir, "ok.py", okSrc)
+    first = listGet (generateDefaultMutants((\reqs => runPyReqs("python3", reqs)), dir, [fileEntryText("ok.py", okSrc, "python")])) 0 ?: emptyMutant ()
+    brokenMut = mutantWith(first, first.file, first.original, "???")
+    badReport = unwrapOkReport (checkCorpusCompileShare(generatorName (), [CorpusSource(relPath = "ok.py", source = okSrc)], [brokenMut], chk))
+    expect badReport.totalMutants 1
+    expect badReport.compiledCount 0
+    expect badReport.failedCount 1
+    pin = mutantPinName brokenMut
+    expect (contains(unwrapOkText (verifyCompilePins(badReport, [pin])), "conformance mutantkit-python: 1/1 (100.0%) default mutants did not compile")) true
+    expectErrContaining(verifyCompilePins(badReport, []), "unpinned compile error(s)")
+    expectErrContaining(verifyCompilePins(badReport, [pin, "stale.py:1:1 core/arithmetic.swap: `+` -> `-`"]), "stale compile-error pin(s)")
+
+testPyCompileShareConformance () =
+    dir = freshDir "py-conform-share"
+    calcSrc = readRepoFile "tests/fixtures/conform/python/project/calc.py"
+    assertZeroCompileErrors(runPyConformance(dir, [ce("calc.py", calcSrc, "python")]), 11, 11)
+    full = [ce("calc.py", calcSrc, "python"), ce("rich.py", richPythonFixture (), "python"), ce("edges.py", utf8AndBoundariesFixture (), "python"), ce("constructs.py", pyConstructsCorpus (), "python")]
+    assertZeroCompileErrors(runPyConformance(dir, full), 0, 80)
+    verifyPyCompileNegativeControls dir
+    dropResult (removeTree dir)

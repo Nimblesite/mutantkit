@@ -102,12 +102,8 @@ dedupStrsAcc(items, prev, acc) =
 dedupStrs items = dedupStrsAcc(items, "", [])
 
 spliceMutant(src, m) =
-    actual = substring(src, m.span.startByte, m.span.endByte) ?: ""
-    expect actual m.original
     expect (byteLength m.id) 16
-    prefix = substring(src, 0, m.span.startByte) ?: ""
-    suffix = substring(src, m.span.endByte, byteLength src) ?: ""
-    "${prefix}${m.replacement}${suffix}"
+    unwrapOkText (applyMutantSpan(src, m))
 
 assertUniqueStrings items =
     expect (listLength (dedupStrs (listSort items))) (listLength items)
@@ -156,13 +152,15 @@ verifyCompiledBinaryProtocol(bin, flagArgs, dir, rel, src, lang, checkDescribed)
     expectRefusedContaining(decodeReplyAt(outLines, 1), "jsonDecode")
     expect (listLength (unwrapGen (decodeReplyAt(outLines, 2))).mutants) 1
 
-verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn, flagArgs, rel, src, lang, checkDescribed) =
+verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn, flagArgs, rel, src, lang, checkDescribed, describeFn, generateFn) =
     bin = "${dir}/${binName}"
     expect (runExitCode(compiler, ["build", cliPackageDirFor pkgName, "--warnings-as-errors", "-o", bin])) 0
     forEachList badCases (\argv => expectFail (parseFn argv))
     forEachList okCases (\argv => expectOk (parseFn argv))
     forEachList badCases (\argv => expect (runExitCode(bin, argv) != 0) true)
     verifyCompiledBinaryProtocol(bin, flagArgs, dir, rel, src, lang, checkDescribed)
+    batchOut = serveBatch(binName, describeFn, generateFn, ["", "   ", "not-json", "\"DescribeGenerator\""])
+    expect (listLength batchOut) 2
 
 hasSkipMatching(skipped, pred) =
     foldList skipped false (\(ok, s) => ok || pred s)
@@ -174,3 +172,101 @@ matchesSuppression(s, file, line, reason) =
     match s.reason
         Suppressed sup => s.mutant.file == file && (line == 0 || s.mutant.span.startLine == line) && sup.reason == reason
         _ => false
+
+repoPath rel =
+    match pathKind rel ?: ""
+        "file" => rel
+        _ => "../../../../../${rel}"
+
+unwrapOkText res =
+    match res
+        Success text => text
+        Error msg =>
+            expect msg "Success"
+            ""
+
+readRepoFile rel = unwrapOkText (readFile (repoPath rel))
+
+expectErrContaining(res, needle) =
+    match res
+        Success _ => expect "Success" needle
+        Error msg => expect (contains(msg, needle)) true
+
+unwrapOkReport res =
+    match res
+        Success r => r
+        Error msg =>
+            expect msg "Success"
+            CompileConformanceReport(generator = "", totalMutants = 0, compiledCount = 0, failedCount = 0, failures = [])
+
+verifyPinFailureControls(report, pins) =
+    firstPin = listGet pins 0 ?: ""
+    secondPin = listGet pins 1 ?: ""
+    expectErrContaining(verifyCompilePins(report, []), "unpinned compile error(s)")
+    expectErrContaining(verifyCompilePins(report, [firstPin]), secondPin)
+    expectErrContaining(verifyCompilePins(report, listAppend pins "fake.osp:1:1 core/arithmetic.swap: `+` -> `-`"), "stale compile-error pin(s)")
+    expectErrContaining(verifyCompilePins(report, [firstPin, firstPin]), "duplicate compile-error pin")
+
+type ShareCase =
+    sFailed : int
+    sTotal : int
+    sWant : string
+
+sc(sFailed, sTotal, sWant) = ShareCase(sFailed = sFailed, sTotal = sTotal, sWant = sWant)
+
+verifyShareRoundingControls () =
+    cases = [sc(0, 0, "n/a"), sc(0, 20, "0.0%"), sc(1, 2000, "0.1%"), sc(1, 3, "33.4%"), sc(3, 3, "100.0%")]
+    forEachList cases (\c => expect (formatShareTenths (compileShareTenths(c.sFailed, c.sTotal))) c.sWant)
+
+emptyMutant () =
+    Mutant(id = "", file = "", span = Span(startByte = 0, endByte = 0, startLine = 0, startColumn = 0, endLine = 0, endColumn = 0), original = "", replacement = "", operatorId = "", generator = "", description = "", confidence = None)
+
+mutantWith(m, file, orig, repl) =
+    Mutant(id = m.id, file = file, span = m.span, original = orig, replacement = repl, operatorId = m.operatorId, generator = m.generator, description = m.description, confidence = m.confidence)
+
+writeProbe(dir, rel, text) =
+    probe = "${dir}/probe_${replace(rel, "/", "_") ?: rel}"
+    use _ <- andThen (writeFile(probe, text))
+    Success(value = probe)
+
+compileProbeWith(dir, rel, text, prog, argvFn, fallback) =
+    use probe <- andThen (writeProbe(dir, rel, text))
+    runCompilerCheck(prog, argvFn(rel, probe), fallback)
+
+defaultGenReq(root, files) =
+    Generate(_0 = GenerateJob(root = root, files = files, operatorIds = []))
+
+generateDefaultMutants(runBatchFn, dir, files) =
+    replies = runBatchFn [defaultGenReq(dir, files), StopGenerator]
+    (unwrapGen (replyAt(replies, 0))).mutants
+
+type CorpusEntry =
+    entryRel : string
+    entrySrc : string
+    entryLang : string
+
+ce(entryRel, entrySrc, entryLang) =
+    CorpusEntry(entryRel = entryRel, entrySrc = entrySrc, entryLang = entryLang)
+
+runCorpusConformance(genName, dir, entries, runBatchFn, compileFn) =
+    forEachList entries (\e => writeEntry(dir, e.entryRel, e.entrySrc))
+    files = mapList entries (\e => fileEntryText(e.entryRel, e.entrySrc, e.entryLang))
+    sources = mapList entries (\e => CorpusSource(relPath = e.entryRel, source = e.entrySrc))
+    muts = generateDefaultMutants(runBatchFn, dir, files)
+    unwrapOkReport (checkCorpusCompileShare(genName, sources, muts, compileFn))
+
+verifyDescribeDeterminismAndWeave(replies, wantCount, weaveIdx, checkDescribed, genName) =
+    expect (listLength replies) wantCount
+    checkDescribed (replyAt(replies, 0))
+    expect (encodeGeneratorReply (replyAt(replies, 1)) ?: "a") (encodeGeneratorReply (replyAt(replies, 2)) ?: "b")
+    expectRefusedContaining(replyAt(replies, weaveIdx), genName)
+
+assertZeroCompileErrors(report, exactTotal, minTotal) =
+    match exactTotal > 0
+        true => expect report.totalMutants exactTotal
+        false => expect (report.totalMutants >= minTotal) true
+    expect report.compiledCount report.totalMutants
+    expect report.failedCount 0
+    expect (listLength report.failures) 0
+    summary = unwrapOkText (verifyCompilePins(report, []))
+    expect summary "conformance ${report.generator}: 0/${report.totalMutants} (0.0%) default mutants did not compile"

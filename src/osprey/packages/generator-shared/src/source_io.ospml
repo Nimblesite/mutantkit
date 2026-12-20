@@ -21,6 +21,14 @@ runCapture(prog, argv) =
     match runFree proc
         _ => Success(value = cap)
 
+runCaptureChecked(prog, argv, onSpawnErr, onNonZero) =
+    match runCapture(prog, argv)
+        Error err => Error(message = onSpawnErr err)
+        Success cap =>
+            match cap.exitCode == 0
+                true => Success(value = cap.outText)
+                false => Error(message = onNonZero cap)
+
 canonicalPath path =
     use cap <- andThen (runCapture("realpath", ["--", path]))
     match cap.exitCode == 0

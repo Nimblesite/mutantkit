@@ -35,12 +35,7 @@ parseSyntaxErr(errText, files) =
 
 invokePythonBatch(pythonBin, files) =
     argv = listConcat ["-I", "-c", pyExtractorScript ()] (mapList files (\jf => jf.absPath))
-    match runCapture(pythonBin, argv)
-        Error err => Error(message = "failed to run python '${pythonBin}': ${err}")
-        Success cap =>
-            match cap.exitCode == 0
-                true => Success(value = cap.outText)
-                false => Error(message = parseSyntaxErr(cap.errText, files))
+    runCaptureChecked(pythonBin, argv, (\err => "failed to run python '${pythonBin}': ${err}"), (\cap => parseSyntaxErr(cap.errText, files)))
 
 reqPyNonNeg(obj, key, relPath) =
     reqNonNegInt(obj, key, "invalid '${key}' in python ast for '${relPath}'")

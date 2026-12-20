@@ -1,0 +1,69 @@
+// End-to-end compile-share conformance tests for the Osprey AST generator
+// [GENERATOR-PARSER] [OPERATOR-DEFAULT-SET] [CONFORM-SUITE] [GENERATOR-OSPREY].
+
+ospreyCleanDefaultFixture () =
+    "// Clean default-flavor corpus: every default mutant compiles under osprey --check\nfn add_sub(a: int, b: int) -> int = a + b - 1\n\nfn rem_only(a: int, b: int) -> int = a % b\n\nfn ratio(x: float, y: float) -> float = x * y / 2.0\n\nfn cmp_all(a: int, b: int, s: string) -> bool = (a < b) && (a <= b) || (a > b) && (a >= b) && (a == b) && (a != b) && (\"héllo🎉\" == s)\n"
+
+ospreyCleanMlFixture () =
+    "// Clean ML-flavor corpus: every default mutant compiles under osprey --check\naddSub(a, b) = a + b - 1\n\nremOnly(a, b) = a % b\n\nratio(x, y) = x * y / 2.0\n\ncmpAll(a, b, s) =\n    ok = (a < b) && (a <= b) || (a > b) && (a >= b) && (a == b) && (a != b)\n    ok && (\"héllo🎉\" == s)\n"
+
+ospreyTypedEdgesFixture () =
+    "// Typed edge cases where interim untyped mutantkit-ospreyast emits non-compiling default mutants (awaiting Phase 7 type-aware generator)\nfn greet(s: string) -> string = \"hi \" + s\n\nfn area(w: int, h: int) -> int = w * h\n\nfn sum_ints(a: int, b: int) -> int = a + b\n"
+
+pinnedTypedEdgeFailures () = [
+"typed_edges.osp:2:39 core/arithmetic.swap: `+` -> `-`",
+"typed_edges.osp:4:36 core/arithmetic.swap: `*` -> `/`"
+]
+
+ospreyCheckArgv(rel, probe) =
+    flavor = match endsWith(rel, ".ospml")
+        true => "ml"
+        false => "default"
+    [probe, "--check", "--flavor", flavor]
+
+ospreyCheckSource(compiler, dir, rel, text) =
+    compileProbeWith(dir, rel, text, compiler, (\(r, p) => ospreyCheckArgv(r, p)), "osprey --check failed")
+
+ospreyRunBatch compiler =
+    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    \reqs => runBatch(cfg, reqs)
+
+runOspreyConformance(compiler, dir, entries) =
+    runCorpusConformance(generatorName (), dir, entries, ospreyRunBatch compiler, (\(rel, txt) => ospreyCheckSource(compiler, dir, rel, txt)))
+
+verifyPinnedTypedFailures(compiler, dir) =
+    entries = [ce("clean.osp", ospreyCleanDefaultFixture (), "osprey"), ce("typed_edges.osp", ospreyTypedEdgesFixture (), "osprey")]
+    report = runOspreyConformance(compiler, dir, entries)
+    expect report.failedCount 2
+    expect report.compiledCount (wrapSub report.totalMutants 2)
+    pins = pinnedTypedEdgeFailures ()
+    summary = unwrapOkText (verifyCompilePins(report, pins))
+    expect (contains(summary, "conformance mutantkit-ospreyast: 2/${report.totalMutants} (")) true
+    expect (contains(summary, "compile-error typed_edges.osp:2:39 core/arithmetic.swap: `+` -> `-`:")) true
+    expect (contains(summary, "compile-error typed_edges.osp:4:36 core/arithmetic.swap: `*` -> `/`:")) true
+    verifyPinFailureControls(report, pins)
+
+verifyConformanceErrorControls(compiler, dir) =
+    chk = \(rel, txt) => ospreyCheckSource(compiler, dir, rel, txt)
+    expectErrContaining(checkCorpusCompileShare(generatorName (), [], [], (\(_, _) => Success(value = 0))), "no source files")
+    expectErrContaining(checkCorpusCompileShare(generatorName (), [CorpusSource(relPath = "bad.osp", source = "fn broken(a: int) -> int = \"nope\"\n")], [], chk), "unmutated corpus file 'bad.osp'")
+    okSrc = "fn ok(a: int) -> int = a + 1\n"
+    okSources = [CorpusSource(relPath = "ok.osp", source = okSrc)]
+    expectErrContaining(checkCorpusCompileShare(generatorName (), okSources, [], chk), "0 default mutants")
+    writeEntry(dir, "ok.osp", okSrc)
+    first = listGet (generateDefaultMutants(ospreyRunBatch compiler, dir, [fileEntryText("ok.osp", okSrc, "osprey")])) 0 ?: emptyMutant ()
+    expectErrContaining(checkCorpusCompileShare(generatorName (), okSources, [mutantWith(first, "missing.osp", first.original, first.replacement)], (\(_, _) => Success(value = 0))), "unknown corpus file 'missing.osp'")
+    expectErrContaining(checkCorpusCompileShare(generatorName (), okSources, [mutantWith(first, "ok.osp", "WRONG", first.replacement)], (\(_, _) => Success(value = 0))), "span mismatch")
+    expectErrContaining(runCompilerCheck("/nonexistent-osprey-check-bin", [], "fallback"), "No such file")
+    verifyShareRoundingControls ()
+
+testCompileShareConformance () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "osprey-conform-share"
+    calcSrc = readRepoFile "tests/fixtures/conform/osprey/project/src/calc.ospml"
+    assertZeroCompileErrors(runOspreyConformance(compiler, dir, [ce("calc.ospml", calcSrc, "osprey-ml")]), 12, 12)
+    multi = [ce("clean.osp", ospreyCleanDefaultFixture (), "osprey"), ce("clean.ospml", ospreyCleanMlFixture (), "osprey-ml")]
+    assertZeroCompileErrors(runOspreyConformance(compiler, dir, multi), 0, 30)
+    verifyPinnedTypedFailures(compiler, dir)
+    verifyConformanceErrorControls(compiler, dir)
+    dropResult (removeTree dir)

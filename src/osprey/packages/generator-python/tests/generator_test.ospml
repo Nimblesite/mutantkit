@@ -4,3 +4,4 @@
 test "operators: all core Python operators, arid, equivalence, suppressions, UTF-8, ID stability and parse checks" testOperatorsFiltersAndStability
 test "cli: one python3 -I process per GenerateJob, data-only isolation, and compiled mutantkit-python binary" testIsolationOneProcessAndCli
 test "safety: path/language/syntax/suppression refusals and hostile python AST payloads" testSafetyAndHostilePythonAst
+test "conformance: compile-share report over Python corpus via python3 -I -m py_compile" testPyCompileShareConformance

@@ -138,12 +138,7 @@ collectEnclosing(program, relPath, source, lineStarts, comments) =
     Success(value = buildEnclosingRanges(starts, 0, listLength starts, source, comments, []))
 
 invokeCompiler(compiler, absPath, relPath, flavor) =
-    match runCapture(compiler, [absPath, "--ast-json", "--flavor", flavor])
-        Error err => Error(message = "failed to run compiler '${compiler}' on '${relPath}': ${err}")
-        Success cap =>
-            match cap.exitCode == 0
-                true => Success(value = cap.outText)
-                false => Error(message = "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}")
+    runCaptureChecked(compiler, [absPath, "--ast-json", "--flavor", flavor], (\err => "failed to run compiler '${compiler}' on '${relPath}': ${err}"), (\cap => "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}"))
 
 parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
     use stdout <- andThen (invokeCompiler(compiler, absPath, relPath, flavor))

@@ -55,11 +55,8 @@ testOperatorsFiltersAndStability () =
     job = GenerateJob(root = dir, files = [sf], operatorIds = [])
     reqs = [DescribeGenerator, Generate(_0 = job), Generate(_0 = job), Generate(_0 = GenerateJob(root = dir, files = [], operatorIds = [])), Weave(_0 = WeaveJob(root = dir, file = sf, mutantIds = [])), StopGenerator]
     replies = runPyReqs("python3", reqs)
-    expect (listLength replies) 5
-    verifyPyDescribed (replyAt(replies, 0))
-    expect (encodeGeneratorReply (replyAt(replies, 1)) ?: "a") (encodeGeneratorReply (replyAt(replies, 2)) ?: "b")
+    verifyDescribeDeterminismAndWeave(replies, 5, 4, verifyPyDescribed, "mutantkit-python")
     expect (listLength (unwrapGen (replyAt(replies, 3))).mutants) 0
-    expectRefusedContaining(replyAt(replies, 4), "mutantkit-python")
     gen = unwrapGen (replyAt(replies, 1))
     verifyRichOperators(gen.mutants, gen.skipped)
     _ = checkPySpansAndParse("rich", src, gen.mutants)

@@ -63,10 +63,7 @@ testFlavorsAndIdStability () =
     mlSf = listGet files 1 ?: fileEntryText("ml.ospml", "", "osprey-ml")
     jobAll = GenerateJob(root = dir, files = files, operatorIds = [])
     replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [DescribeGenerator, Generate(_0 = jobAll), Generate(_0 = jobAll), Weave(_0 = WeaveJob(root = dir, file = ospSf, mutantIds = [])), StopGenerator])
-    expect (listLength replies) 4
-    verifyOspreyDescribed (replyAt(replies, 0))
-    expect (encodeGeneratorReply (replyAt(replies, 1)) ?: "a") (encodeGeneratorReply (replyAt(replies, 2)) ?: "b")
-    expectRefusedContaining(replyAt(replies, 3), "mutantkit-ospreyast")
+    verifyDescribeDeterminismAndWeave(replies, 4, 3, verifyOspreyDescribed, "mutantkit-ospreyast")
     origIds = verifyFlavorGen(compiler, defaultOspFixture (), mlOspmlFixture (), unwrapGen (replyAt(replies, 1)))
     checkExtendedOperators(compiler, dir, mlSf)
     checkIdStability(compiler, dir, origIds)
@@ -88,7 +85,7 @@ checkUtf8Mutant(src, hit, m) =
 verifyDropUtf8 gen =
     dropMuts = mutantsForFile(gen.mutants, "drop.ospml")
     expect (listLength dropMuts) 1
-    first = listGet dropMuts 0 ?: Mutant(id = "", file = "", span = Span(startByte = 0, endByte = 0, startLine = 0, startColumn = 0, endLine = 0, endColumn = 0), original = "", replacement = "", operatorId = "", generator = "", description = "", confidence = None)
+    first = listGet dropMuts 0 ?: emptyMutant ()
     expect first.span.startByte 11
     expect first.span.endByte 13
     expect first.replacement "!="
@@ -129,7 +126,5 @@ testCompiledCliBinary () =
     compiler = pinnedCompiler ()
     dir = freshDir "cli-bin"
     okCases = [["--compiler", compiler, "--flavor", "ml", "--protocol", "json"], ["--compiler", compiler, "--flavor", "default"]]
-    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, "--compiler \"${compiler}\" --protocol json", "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed)
-    batchOut = serveBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)), ["", "   ", "not-json", "\"DescribeGenerator\""])
-    expect (listLength batchOut) 2
+    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, "--compiler \"${compiler}\" --protocol json", "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed, describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)))
     dropResult (removeTree dir)
