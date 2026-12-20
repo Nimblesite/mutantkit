@@ -1,5 +1,5 @@
 # The MutantKit contract: every value that crosses between the engine, a generator, a runner and a reporter.
-# Implements [MODEL-SOURCE]. This file is the only definition of these types; the Osprey and Rust code and the
+# Implements [MODEL-SOURCE]. This file is the only definition of these types; the Osprey code and the
 # tdbin wire messages are generated from it and never edited by hand. Nothing here names a programming language
 # or a test tool: those are strings a plugin declares.
 #
@@ -262,10 +262,10 @@ type ExitCode {
     code: Int
 }
 
-# How one command ended, as the process helper `mutantkit-exec` writes it to its status file. [RUNNER-COMMAND-EXEC]
+# How one command ended, reported by the engine's process execution contract. [RUNNER-COMMAND-EXEC]
 union CommandEnd {
     Exited { _0: ExitCode }
-    # Past its deadline in milliseconds; the helper killed its whole process tree.
+    # Past its deadline in milliseconds; the runtime killed its whole process tree.
     TimedOut { _0: Deadline }
     # It never ran or never finished on its own: it could not start, a signal killed it, or the engine died.
     Died { _0: String }
