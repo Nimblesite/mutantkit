@@ -350,8 +350,43 @@ testLinksKept () =
     noWorkspace "${base}/links"
     checkPlantedLinks(project, base)
     checkSpecialFiles(project, base)
+    checkPlantedWorkspaces(project, base)
     expect (textOf "${project}/calc.src") (calcText ())
     cleanBase ()
+
+// Run `mutantkit run` with a generator that plants an entry in scratch before emitting a valid reply.
+runGenPlant(project, base, name, jobs, reply, plantCmd, target) =
+    gen = ["sh", "-c", "${plantCmd}; cat \"$3\"", "_", "${base}/${name}/workspace", target, reply]
+    opts = listConcat (fast ()) ["--jobs", jobs]
+    cliMain (listConcat ["run", project, "${base}/${name}", "alpha", ".src"] (listConcat opts (listConcat (listConcat ["--generator"] gen) (testOnly ()))))
+
+checkPlantCase(project, base, reply, victimDir, victimFile, c) =
+    name = listGet c 0 ?: ""
+    jobs = listGet c 1 ?: "1"
+    out = runGenPlant(project, base, name, jobs, reply, listGet c 2 ?: "", listGet c 3 ?: "")
+    failsWith(out, "[SAFETY-SOURCE-UNTOUCHED]")
+    expect [textOf "${victimDir}/calc.src", textOf victimFile] ["VICTIM_DIR_ORIG\n", "VICTIM_FILE_ORIG\n"]
+    noWorkspace "${base}/${name}"
+
+plantedWorkspaceCases(victimDir, victimFile) =
+    [["ws-w0-symdir", "1", "ln -s \"$2\" \"$1/worker-0\"", victimDir], ["ws-w0-symfile", "1", "ln -s \"$2\" \"$1/worker-0\"", victimFile], ["ws-w0-symfile-in", "1", "mkdir \"$1/worker-0\" && ln -s \"$2\" \"$1/worker-0/calc.src\"", victimFile], ["ws-w0-fifo", "1", "mkfifo \"$1/worker-0\"", victimFile], ["ws-w0-fifo-in", "1", "mkdir \"$1/worker-0\" && mkfifo \"$1/worker-0/calc.src\"", victimFile], ["ws-w1-symdir", "2", "ln -s \"$2\" \"$1/worker-1\"", victimDir], ["ws-w1-symfile", "2", "ln -s \"$2\" \"$1/worker-1\"", victimFile], ["ws-w1-symfile-in", "2", "mkdir \"$1/worker-1\" && ln -s \"$2\" \"$1/worker-1/calc.src\"", victimFile], ["ws-w1-fifo", "2", "mkfifo \"$1/worker-1\"", victimFile], ["ws-w1-fifo-in", "2", "mkdir \"$1/worker-1\" && mkfifo \"$1/worker-1/calc.src\"", victimFile]]
+
+// A generator or baseline planting `worker-0`, a later worker (`worker-1`), or a symlinked `scratch` can never
+// redirect workspace creation outside the run folder or hang on a FIFO [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] [SAFETY-CLEANUP].
+checkPlantedWorkspaces(project, base) =
+    victimDir = freshDir "${base}/ws-victim-dir"
+    succeeds (writeFile("${victimDir}/calc.src", "VICTIM_DIR_ORIG\n"))
+    victimFile = "${base}/ws-victim.txt"
+    succeeds (writeFile(victimFile, "VICTIM_FILE_ORIG\n"))
+    reply = replyFile("ws-plant.json", generatedJson([killer (), survivorEdit ()], []))
+    forEachList (plantedWorkspaceCases(victimDir, victimFile)) (\c => checkPlantCase(project, base, reply, victimDir, victimFile, c))
+    basePlant = runJobs(project, "ws-w1-base", [killer (), survivorEdit ()], [], ["--jobs", "2"], ["--build", "sh", "-c", "ln -s \"$1\" ../worker-1", "_", victimDir, "--test", "sh", "test.sh", logPath ()])
+    failsWith(basePlant, "[SAFETY-SOURCE-UNTOUCHED]")
+    expect (textOf "${victimDir}/calc.src") "VICTIM_DIR_ORIG\n"
+    noWorkspace "${base}/ws-w1-base"
+    linkEach(base, [[victimDir, "sym-scratch"]])
+    expect (isError (makeWorkspace(project, "${base}/sym-scratch", 0, []))) true
+    noDir "${victimDir}/worker-0"
 
 // A named pipe in the project is never opened: it is not copied, so the run does not wait on it for ever, and a
 // source file that has become one is shown as no source by `report` [SAFETY-INPUT] [EXEC-WORKSPACE] [SAFETY-CLEANUP].

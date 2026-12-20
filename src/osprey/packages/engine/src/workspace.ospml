@@ -158,7 +158,7 @@ copyInto(from, to, rule) =
     copyEach(rule, to, entries)
 
 copyTree(from, to, rule) =
-    use _ <- andThen (makeDir to)
+    use _ <- andThen (makeDirExclusive to)
     copyInto(from, to, rule)
 
 trimSlash path =
@@ -212,14 +212,41 @@ projectLinks project =
     use found <- andThen (toolOutput("find", listConcat [real] (linkQuery ())))
     Success(value = Links(root = real, paths = parseLinksFrom(found, 0, byteLength found, Map ())))
 
+prepareScratchDir path =
+    match makeDir path
+        Success _ => Success(value = "")
+        Error why => Error(message = "scratch workspace `${path}` is not a plain folder (${why}), so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
+
+// Ensure `scratch` is a real directory, never a symlink: create it if absent, then require its canonical path to
+// match `<canonical parent>/<name>` so a worker copy is never created outside the run folder [SAFETY-SOURCE-UNTOUCHED]
+// [SAFETY-INPUT].
+plainScratchDir scratch =
+    s = trimSlash scratch
+    use _ <- andThen (prepareScratchDir s)
+    use realParent <- andThen (canonical (parentOf s))
+    expected = match realParent == "/"
+        true => "/${lastSegment s}"
+        false => "${realParent}/${lastSegment s}"
+    match (canonical s ?: "") == expected
+        true => Success(value = expected)
+        false => Error(message = "scratch workspace `${scratch}` is a link, so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
+
+// Create the worker folder exclusively: refuse if anything (directory, symlink, file or FIFO) already exists at
+// that path so a generator or prior command can never redirect or block workspace creation [SAFETY-SOURCE-UNTOUCHED]
+// [SAFETY-INPUT].
+exclusiveWorkspaceDir(displayRoot, realRoot) =
+    match makeDirExclusive realRoot
+        Success _ => Success(value = realRoot)
+        Error why => Error(message = "workspace folder `${displayRoot}` already exists or cannot be created exclusively (${why}), so copying into it could write outside the run folder or hang [SAFETY-SOURCE-UNTOUCHED]")
+
 // A copy of the project for one worker, in the new run folder, so nothing old is ever removed. The run folder is
 // outside the project by canonical path, so the copy never meets itself [SAFETY-SOURCE-UNTOUCHED].
 makeWorkspace(project, scratch, worker, extraSkip) =
     root = "${scratch}/worker-${worker}"
     use links <- andThen (projectLinks project)
-    use _ <- andThen (makeDir scratch)
-    use _ <- andThen (makeDir root)
-    use _ <- andThen (copyInto(links.root, root, CopyRule(skip = listConcat (neverCopied ()) extraSkip, links = links.paths)))
+    use realScratch <- andThen (plainScratchDir scratch)
+    use realRoot <- andThen (exclusiveWorkspaceDir(root, "${realScratch}/worker-${worker}"))
+    use _ <- andThen (copyInto(links.root, realRoot, CopyRule(skip = listConcat (neverCopied ()) extraSkip, links = links.paths)))
     Success(value = Workspace(root = root, worker = worker))
 
 // A workspace file must be its own canonical path under the workspace root, so a link planted in the copy by a

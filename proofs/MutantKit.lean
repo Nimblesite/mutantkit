@@ -678,6 +678,61 @@ theorem only_regular_readable (e : RunFolderEntry) :
     isPlainExisting e = true ↔ e = .regular := by
   cases e <;> simp [isPlainExisting]
 
+/-! ## Exclusive workspace folder creation [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] -/
+
+/-- Filesystem entry kind at a candidate workspace path (`scratch` or `worker-N`) as observed by `lstat`/`mkdir`
+(`workspace.ospml`). -/
+inductive WorkspaceEntry where
+  | absent
+  | dir
+  | regular
+  | symlinkToDir
+  | symlinkToFile
+  | danglingSymlink
+  | fifoOrSpecial
+  deriving DecidableEq, Repr
+
+/-- `plainScratchDir` in `workspace.ospml`: `scratch` may host worker folders only when absent (created fresh) or
+already a real directory at its own canonical path, never a symlink or non-directory. -/
+def scratchAllowed : WorkspaceEntry → Bool
+  | .absent | .dir => true
+  | _ => false
+
+/-- `exclusiveWorkspaceDir` in `workspace.ospml`: `makeDirExclusive` creates `worker-N` only when nothing exists
+at that path; any pre-existing directory, symlink, file or FIFO is refused. -/
+def workspaceCreatable : WorkspaceEntry → Bool
+  | .absent => true
+  | _ => false
+
+/-- `makeWorkspace` proceeds only when `scratch` is plain and `worker-N` is absent (`makeDirExclusive`). -/
+def makeWorkspaceAllowed (scratch target : WorkspaceEntry) : Bool :=
+  scratchAllowed scratch && workspaceCreatable target
+
+/-- No existing directory, symlink, file or FIFO is ever followed, opened or overwritten by `makeWorkspace`
+[SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT]. -/
+theorem workspace_never_follows_or_reuses_existing (scratch target : WorkspaceEntry) (hne : target ≠ .absent) :
+    makeWorkspaceAllowed scratch target = false := by
+  cases target <;> simp [makeWorkspaceAllowed, workspaceCreatable] at hne ⊢
+
+/-- A symlinked or non-directory `scratch` folder is never accepted by `makeWorkspace` [SAFETY-SOURCE-UNTOUCHED]. -/
+theorem symlinked_scratch_never_accepted (scratch target : WorkspaceEntry)
+    (h : scratch ≠ .absent ∧ scratch ≠ .dir) :
+    makeWorkspaceAllowed scratch target = false := by
+  cases scratch <;> simp [makeWorkspaceAllowed, scratchAllowed] at h ⊢
+
+/-- `makeWorkspace` succeeds if and only if `scratch` is absent or a real directory and `worker-N` is absent. -/
+theorem makeWorkspace_iff_plain_scratch_and_absent_target (scratch target : WorkspaceEntry) :
+    makeWorkspaceAllowed scratch target = true ↔ (scratch = .absent ∨ scratch = .dir) ∧ target = .absent := by
+  cases scratch <;> cases target <;> simp [makeWorkspaceAllowed, scratchAllowed, workspaceCreatable]
+
+/-- `cleanWorkspaces` in `workers.ospml`: only worker indices `< prior` previously created by the engine are
+cleaned before rebuilding; any later worker (`idx ≥ prior`) is never removed and must pass `makeWorkspace` fresh. -/
+def workerCleanedBeforeCreate (prior idx : Nat) : Bool := decide (idx < prior)
+
+theorem new_worker_never_cleaned_before_create (prior idx : Nat) (h : prior ≤ idx) :
+    workerCleanedBeforeCreate prior idx = false := by
+  simp [workerCleanedBeforeCreate]; omega
+
 /-! ## Source-file byte validation at discovery [SAFETY-INPUT] [REPORT-ELEMENTS] -/
 
 def isContByte (b : Nat) : Bool := 128 ≤ b && b ≤ 191

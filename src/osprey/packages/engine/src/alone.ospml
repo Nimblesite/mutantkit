@@ -89,10 +89,10 @@ downgradeNote(actual, requested) =
         true => ""
         false => "Ran ${counted(actual, "worker")}, not ${requested}: the unmutated tests failed when ${requested} copies ran at once"
 
-singleWorkerList(a, ctx, requested) =
+singleWorkerList(a, ctx, requested, prior) =
     match requested == 1
         true => Success(value = [ctx.workspace])
-        false => makeFreshWorkspaces(a.root, ctx.exec.scratch, 0, 1, [])
+        false => makeFreshWorkspaces(a.root, ctx.exec.scratch, prior, 1)
 
 poolDrift(workspaces, files) =
     firstRefusalOf(workspaces, \ws => workspaceDrift(ws.root, files))
@@ -100,17 +100,17 @@ poolDrift(workspaces, files) =
 // Prove that `trying` cold unmutated copies build and pass side by side (including worker 0, from the same cold
 // state); any source drift stops the run immediately, otherwise halve on failure down to 1 [EXEC-LOAD]
 // [EXEC-WORKSPACE] [SCORE-HONEST].
-provePool(a, ctx, requested, trying) =
+provePool(a, ctx, requested, trying, prior) =
     match trying <= 1
         true =>
-            use workspaces <- andThen (singleWorkerList(a, ctx, requested))
+            use workspaces <- andThen (singleWorkerList(a, ctx, requested, prior))
             Success(value = ProvedPool(workspaces = workspaces, deadlines = ctx.deadlines, note = downgradeNote(1, requested)))
         false =>
-            use active <- andThen (makeFreshWorkspaces(a.root, ctx.exec.scratch, 0, trying, []))
+            use active <- andThen (makeFreshWorkspaces(a.root, ctx.exec.scratch, prior, trying))
             results = runLoadedBaseline(ctx, a.baselineMillis, active, trying)
             match poolDrift(active, ctx.files)
                 Some why => Error(message = why)
                 _ =>
                     match allGreen results
                         true => Success(value = ProvedPool(workspaces = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested)))
-                        false => provePool(a, ctx, requested, intDiv trying 2)
+                        false => provePool(a, ctx, requested, intDiv trying 2, trying)
