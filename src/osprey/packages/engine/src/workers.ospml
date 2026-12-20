@@ -74,7 +74,7 @@ nextCrashCount(beside, crashes, out) =
 judgeInWorkspace(ctx, ws, who, job) =
     start = monotonicMillis ()
     exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-${who}-${job.index}")
-    match editIn(ws, job.mutant)
+    match editIn(ws, "${ctx.out}/workspace/worker-${ws.worker}", job.mutant)
         Error why => Success(value = JobOutcome(result = resultSince(job.mutant, unappliedStatus why, start), ran = false, crashed = false))
         Success e =>
             use status <- andThen (withEdit(ws, ctx.files, e, \w => (runCommands(exec, ctx.commands, ctx.deadlines, w.root)).verdict))
@@ -164,26 +164,27 @@ coordLoop(ctx, doneCh, budget, st) =
                 WorkerFailed why => coordLoop(ctx, doneCh, budget, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, fibers = st.fibers, flush = st.flush, fatal = firstError(st.fatal, why)))
                 WorkerDone d => handleDone(ctx, doneCh, budget, st, d)
 
-cleanWorkspaces(scratch, next, count) =
+cleanWorkspaces(realScratch, next, count) =
     match next >= count
         true => Success(value = "")
         false =>
-            use _ <- andThen (cleanDir "${scratch}/worker-${next}")
-            cleanWorkspaces(scratch, wrapAdd next 1, count)
+            use _ <- andThen (cleanVerifiedDir "${realScratch}/worker-${next}")
+            cleanWorkspaces(realScratch, wrapAdd next 1, count)
 
-makeWorkspaces(root, scratch, next, total, acc) =
+makeWorkspaces(root, realScratch, next, total, acc) =
     match next >= total
         true => Success(value = acc)
         false =>
-            use ws <- andThen (makeWorkspace(root, scratch, next, []))
-            makeWorkspaces(root, scratch, wrapAdd next 1, total, listAppend acc ws)
+            use ws <- andThen (makeWorkspaceInRealScratch(root, realScratch, next, []))
+            makeWorkspaces(root, realScratch, wrapAdd next 1, total, listAppend acc ws)
 
-// Fresh cold copies for workers `0..total-1`: verify `scratch` is plain, remove only the copies `0..prior-1` the
-// engine previously created, then create every worker exclusively [EXEC-WORKSPACE] [EXEC-LOAD] [SAFETY-SOURCE-UNTOUCHED].
-makeFreshWorkspaces(root, scratch, prior, total) =
-    use realScratch <- andThen (plainScratchDir scratch)
+// Fresh cold copies for workers `0..total-1`: verify `realScratch` is still the exact plain directory, remove only
+// the copies `0..prior-1` the engine previously created, then create every worker exclusively [EXEC-WORKSPACE]
+// [EXEC-LOAD] [SAFETY-SOURCE-UNTOUCHED].
+makeFreshWorkspaces(root, realScratch, prior, total) =
+    use _ <- andThen (verifyRealDir(realScratch, notPlainFolder))
     use _ <- andThen (cleanWorkspaces(realScratch, 0, prior))
-    makeWorkspaces(root, scratch, 0, total, [])
+    makeWorkspaces(root, realScratch, 0, total, [])
 
 seedWorkers(ctx, workspaces, doneCh, budget, st) =
     foldList workspaces st (\(acc, ws) => dispatchNext(ctx, ws, doneCh, budget, 0, acc))

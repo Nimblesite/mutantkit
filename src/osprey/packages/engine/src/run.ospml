@@ -12,6 +12,7 @@ type RunContext =
     files : List<TrackedFile>
     events : string
     out : string
+    realOut : string
 
 insideProject a = "run folder `${a.out}` is inside the project `${a.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
 
@@ -27,7 +28,7 @@ claimRunFolder(a, root, out) =
     match firstSegmentInside(root, out)
         Some _ => Error(message = insideProject a)
         _ =>
-            match makeDirExclusive a.out
+            match makeDirExclusive out
                 Success _ => Success(value = out)
                 Error _ => Error(message = "run folder `${a.out}` already exists; a run starts from a new folder")
 
@@ -41,7 +42,7 @@ newRunFolder a =
         _ =>
             use root <- andThen (canonical a.root)
             use parent <- andThen (canonical (parentOf out))
-            claimRunFolder(a, root, "${parent}/${lastSegment out}")
+            claimRunFolder(a, root, joinParent(parent, lastSegment out))
 
 // The helper runs in the worker copy, so a relative path to it is made absolute; a bare name is found on PATH.
 helperPath helper =
@@ -65,17 +66,16 @@ generatorResult(end, scratch, replyName, files) =
         TimedOut d => Error(message = "the generator ran past its deadline of ${d.millis} ms [SCORE-HONEST]")
         Died why => Error(message = "the generator failed (${why}) [SCORE-HONEST]")
 
-// Write the model GeneratorRequest to a new file in `scratch`, run the generator under the helper with `--stdin`
-// and `--stdout`, and validate the reply [GENERATOR-CONTRACT] [PROTOCOL-FRAMING] [RUNNER-COMMAND-EXEC].
-generateInScratch(helper, scratch, root, files, generator, deadline) =
+// Write the model GeneratorRequest to a new file in verified `realScratch`, run the generator under the helper
+// with `--stdin` and `--stdout`, and validate the reply [GENERATOR-CONTRACT] [PROTOCOL-FRAMING] [RUNNER-COMMAND-EXEC].
+generateInScratch(helper, realScratch, root, files, generator, deadline) =
     use realRoot <- andThen (canonical root)
-    use _ <- andThen (makeDir scratch)
     reqName = "generator-request.json"
     replyName = "generator-reply.json"
     use reqJson <- andThen (encodeGeneratorRequest (Generate(_0 = GenerateJob(root = realRoot, files = files, operatorIds = []))))
-    use _ <- andThen (writePlainInFolder(scratch, reqName, "${reqJson}\n"))
-    end = runUnderIO(helperPath helper, scratch, "status-generator.json", "${scratch}/${reqName}", "${scratch}/${replyName}", generator, deadline)
-    generatorResult(end, scratch, replyName, files)
+    use _ <- andThen (writePlainInVerified(realScratch, reqName, "${reqJson}\n"))
+    end = runUnderIO(helperPath helper, realScratch, "status-generator.json", "${realScratch}/${reqName}", "${realScratch}/${replyName}", generator, deadline)
+    generatorResult(end, realScratch, replyName, files)
 
 baselineOf timed =
     BaselineFinished(_0 = Baseline(tests = [], coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
@@ -86,14 +86,14 @@ recordEvent(ctx, e) =
     text = match ctx.events == ""
         true => line
         false => "${ctx.events}\n${line}"
-    use _ <- andThen (writePlainInFolder(ctx.out, eventsFileName (), text))
-    Success(value = RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, files = ctx.files, events = text, out = ctx.out))
+    use _ <- andThen (writePlainInVerified(ctx.realOut, eventsFileName (), text))
+    Success(value = RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, files = ctx.files, events = text, out = ctx.out, realOut = ctx.realOut))
 
 // The deadlines [build, test] a timed run of the unmutated project gives [RUNNER-TIMEOUT].
 deadlinesFrom(rule, timed) = [deadlineFor(rule, timed.buildMillis), deadlineFor(rule, timed.testMillis)]
 
 withDeadlines(ctx, deadlines) =
-    RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = deadlines, files = ctx.files, events = ctx.events, out = ctx.out)
+    RunContext(exec = ctx.exec, workspace = ctx.workspace, commands = ctx.commands, deadlines = deadlines, files = ctx.files, events = ctx.events, out = ctx.out, realOut = ctx.realOut)
 
 recordAll(ctx, events) =
     match events
@@ -131,7 +131,7 @@ afterBaseline(a, ctx, g, started, baseRun) =
     use recorded <- andThen (recordEvent(ctx, baselineOf timed))
     match baselineRefusal(timed.verdict, a.baselineMillis)
         Some why =>
-            match saveBaselineLog(a.out, ctx.exec.scratch, baseRun.stage)
+            match saveBaselineLog(ctx.realOut, ctx.exec.scratch, baseRun.stage)
                 Error linkWhy => Error(message = linkWhy)
                 Success _ => Error(message = why)
         _ =>
@@ -139,14 +139,14 @@ afterBaseline(a, ctx, g, started, baseRun) =
                 Some why => Error(message = why)
                 _ => runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, timed)), g, started)
 
-runProject a =
+runProject(a, realOut) =
     started = monotonicMillis ()
     use realRoot <- andThen (canonical a.root)
     use files <- andThen (discoverFiles(realRoot, a.suffixes, a.language, [], a.scope))
-    scratch = "${a.out}/workspace"
-    use g <- andThen (generateInScratch(a.helper, scratch, realRoot, files, a.generator, a.generatorMillis))
-    use ws <- andThen (makeWorkspace(realRoot, scratch, 0, []))
-    exec = Exec(helper = helperPath a.helper, scratch = scratch, statusName = "status-baseline")
-    fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out)
+    use realScratch <- andThen (exclusiveWorkspaceDir("${a.out}/workspace", "${realOut}/workspace"))
+    use g <- andThen (generateInScratch(a.helper, realScratch, realRoot, files, a.generator, a.generatorMillis))
+    use ws <- andThen (makeWorkspaceInRealScratch(realRoot, realScratch, 0, []))
+    exec = Exec(helper = helperPath a.helper, scratch = realScratch, statusName = "status-baseline")
+    fresh = RunContext(exec = exec, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out, realOut = realOut)
     use ctx <- andThen (recordAll(fresh, [runStartOf(a, realRoot), MutantsListed(_0 = listingOf(files, g))]))
     afterBaseline(a, ctx, g, started, runBaselineCommands(exec, a.commands, a.baselineMillis, ws.root))

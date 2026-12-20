@@ -292,11 +292,12 @@ testRunWorkerBudgetAndLargeProject () =
     files = discoverFiles(project, [".src"], "alpha", [], FileScope(sources = [], excludes = [])) ?: []
     tracked = trackFiles(project, files)
     expect (mutantBudget([1, 1], tracked) >= 27000) true
-    scratch = "${base}/budget-run/workspace"
+    budgetRun = freshDir "${base}/budget-run"
+    scratch = "${budgetRun}/workspace"
     ws = makeWorkspace(project, scratch, 0, []) ?: Workspace(root = "", worker = 0)
     cmds = Commands(build = ["true"], test = ["sh", "-c", "grep -q 'a + b' calc.src"])
-    args = RunArgs(root = project, out = "${base}/budget-run", language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], commands = cmds, helper = helperForTests (), jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, generatorMillis = 5000)
-    ctx = RunContext(exec = Exec(helper = helperForTests (), scratch = scratch, statusName = "status-b"), workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = "${base}/budget-run")
+    args = RunArgs(root = project, out = budgetRun, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], commands = cmds, helper = helperForTests (), jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, generatorMillis = 5000)
+    ctx = RunContext(exec = Exec(helper = helperForTests (), scratch = scratch, statusName = "status-b"), workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = budgetRun, realOut = canonical budgetRun ?: budgetRun)
     res = runWorkerPoolWithBudget(args, ctx, [], [killer ()], \(_, _) => 1)
     expect (has(budgetFailMsg res, "stopped without replying (exceeded 1 ms budget)")) true
     succeeds (cleanDir "${base}/budget-run")

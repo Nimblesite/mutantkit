@@ -26,8 +26,9 @@ runList a =
     use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
     scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
     use _ <- andThen (makeDirExclusive scratch)
-    res = generateInScratch(a.helper, scratch, a.root, files, a.generator, a.generatorMillis)
-    match cleanDir scratch
+    use realScratch <- andThen (canonical scratch)
+    res = generateInScratch(a.helper, realScratch, a.root, files, a.generator, a.generatorMillis)
+    match cleanVerifiedDir realScratch
         _ =>
             use g <- andThen res
             Success(value = listText(files, g))
@@ -64,14 +65,14 @@ withNote(outcome, note) =
         false => CliOutcome(code = outcome.code, text = "${outcome.text}\n${note}")
 
 // A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
-afterRun(a, result) =
+afterRun(a, realOut, result) =
     match result
         Success done => reportOutcomeWithNote(a.out, a.threshold, a.maxCompileError, done.note)
         Error why =>
-            match readPlainInFolder(a.out, eventsFileName ())
-                Success _ => withNote(runFailed why, baselineLogNote a.out)
+            match readPlainInVerified(realOut, eventsFileName ())
+                Success _ => withNote(runFailed why, baselineLogNote(a.out, realOut))
                 Error _ =>
-                    match cleanDir a.out
+                    match cleanVerifiedDir realOut
                         _ => runFailed why
 
 // Run in a new run folder, then report from it as `mutantkit report` would. The workspace copy is always unlocked
@@ -79,10 +80,10 @@ afterRun(a, result) =
 runOutcome a =
     match newRunFolder a
         Error why => runFailed why
-        Success _ =>
-            result = runProject a
-            match cleanScratchWorkspace a.out
-                _ => afterRun(a, result)
+        Success realOut =>
+            result = runProject(a, realOut)
+            match cleanVerifiedScratch realOut
+                _ => afterRun(a, realOut, result)
 
 reportArgsOutcome(folder, rest) =
     s = splitOptions(rest, "report", [])

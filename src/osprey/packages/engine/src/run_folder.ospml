@@ -30,20 +30,44 @@ decodeEach(lines, n, acc) =
                         Success e => decodeEach(tail, wrapAdd n 1, listAppend acc e)
                         Error why => Error(message = "${eventsFileName ()} line ${n}: ${why}")
 
-expectedInDir(dir, rel) =
-    use realDir <- andThen (canonical dir)
-    Success(value = "${realDir}/${rel}")
+isResultOk res =
+    match res
+        Success _ => true
+        Error _ => false
 
-// Refuse a link (including a dangling link) or non-regular file inside `dir`: only a plain file whose canonical
-// path stays at `<canonical dir>/<rel>` may be read or written [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
-plainExistingAt(dir, rel, onError) =
-    use expected <- andThen (expectedInDir(dir, rel))
+// True only when `realDir` is still the exact plain directory at its canonical path (never a symlink, dangling
+// link, FIFO, regular file, deleted dir, or under a swapped symlinked parent) [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+isPlainVerifiedDir realDir =
+    realDir != "" && (canonical realDir ?: "") == realDir && isResultOk (listDir realDir)
+
+verifyRealDir(realDir, onError) =
+    match isPlainVerifiedDir realDir
+        true => Success(value = realDir)
+        false => onError realDir
+
+notPlainFolder dir =
+    Error(message = "folder `${dir}` is no longer the plain directory created for this run [SAFETY-SOURCE-UNTOUCHED]")
+
+plainExistingAtReal(realDir, rel, onError) =
+    expected = "${realDir}/${rel}"
     match fileSize expected
         Success _ =>
             match (canonical expected ?: "") == expected
                 true => Success(value = expected)
                 false => onError rel
         Error _ => onError rel
+
+// Refuse a link (including a dangling link) or non-regular file inside `dir` (for user-supplied `report` folders)
+// [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+plainExistingAt(dir, rel, onError) =
+    use realDir <- andThen (canonical dir)
+    plainExistingAtReal(realDir, rel, onError)
+
+plainWritableAtReal(realDir, name, onFileError) =
+    expected = "${realDir}/${name}"
+    match fileMode expected
+        Error _ => Success(value = expected)
+        Success _ => plainExistingAtReal(realDir, name, onFileError)
 
 notPlainInFolder name =
     Error(message = "run folder file `${name}` is a link or not a plain file, so touching it could reach outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
@@ -53,10 +77,8 @@ plainExistingInFolder(dir, name) = plainExistingAt(dir, name, notPlainInFolder)
 // An absent path (checked by `fileMode`, which does not follow links) is safe to create; an existing entry must be
 // a plain regular file at its own canonical path [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
 plainWritableInFolder(dir, name) =
-    use expected <- andThen (expectedInDir(dir, name))
-    match fileMode expected
-        Error _ => Success(value = expected)
-        Success _ => plainExistingInFolder(dir, name)
+    use realDir <- andThen (canonical dir)
+    plainWritableAtReal(realDir, name, notPlainInFolder)
 
 writePlainInFolder(dir, name, text) =
     use path <- andThen (plainWritableInFolder(dir, name))
@@ -64,6 +86,20 @@ writePlainInFolder(dir, name, text) =
 
 readPlainInFolder(dir, name) =
     use path <- andThen (plainExistingInFolder(dir, name))
+    readFile path
+
+// Verified-folder variants for run/scratch folders created exclusively by the engine: never re-resolve `realDir`
+// through a symlink [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+plainExistingInVerified(realDir, name) =
+    plainExistingAtReal(realDir, name, notPlainInFolder)
+
+writePlainInVerified(realDir, name, text) =
+    use verified <- andThen (verifyRealDir(realDir, notPlainFolder))
+    use path <- andThen (plainWritableAtReal(verified, name, notPlainInFolder))
+    writeFile(path, text)
+
+readPlainInVerified(realDir, name) =
+    use path <- andThen (plainExistingInVerified(realDir, name))
     readFile path
 
 readEvents folder =
@@ -109,20 +145,46 @@ mapUnitErr(res, onErr) =
         Success _ => Success(value = "")
         Error why => Error(message = onErr why)
 
+cleanupErr(dir, why) = "could not remove scratch workspace `${dir}`: ${why} [SAFETY-CLEANUP]"
+
 // Make directories inside a leftover scratch workspace owner-writable (without following symlinks: `find` does not
 // follow links) and remove it; surface any failure so no run or report exits 0 with a copy on disk [SAFETY-CLEANUP].
 unlockAndRemove dir =
     _ = toolOutput("find", [safeToolPath dir, "-type", "d", "-exec", "chmod", "--", "u+rwx", "{}", ";"]) ?: ""
-    mapUnitErr(removeTree dir, \why => "could not remove scratch workspace `${dir}`: ${why} [SAFETY-CLEANUP]")
+    mapUnitErr(removeTree dir, \why => cleanupErr(dir, why))
 
-// Remove a directory if it exists, unlocking read-only subdirectories first [SAFETY-CLEANUP].
+// Remove `path` safely without ever following a top-level symlink into its target [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED].
+removePlainOrUnlink(path, expected) =
+    match (canonical path ?: "") == expected
+        true => unlockAndRemove path
+        false => mapUnitErr(removeFile path, \why => cleanupErr(path, why))
+
+// Remove a directory if it exists, unlocking read-only subdirectories first and unlinking (never following) a symlink
+// at `dir` [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED].
 cleanDir dir =
-    match fileMode dir
+    s = trimSlash dir
+    match fileMode s
         Error _ => Success(value = "")
-        Success _ => unlockAndRemove dir
+        Success _ =>
+            use realParent <- andThen (canonical (parentOf s))
+            removePlainOrUnlink(s, joinParent(realParent, lastSegment s))
+
+// Remove a verified engine-created path only if its parent is still the exact plain canonical directory, and never
+// follow a symlink at `realPath` [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED].
+cleanVerifiedDir realPath =
+    s = trimSlash realPath
+    parent = trimSlash (parentOf s)
+    match isPlainVerifiedDir parent
+        false => notPlainFolder parent
+        true =>
+            match fileMode s
+                Error _ => Success(value = "")
+                Success _ => removePlainOrUnlink(s, s)
 
 // Remove any scratch workspace left behind by a killed engine or a failed cleanup [SAFETY-CLEANUP].
 cleanScratchWorkspace folder = cleanDir (workspaceDir folder)
+
+cleanVerifiedScratch realOut = cleanVerifiedDir (workspaceDir realOut)
 
 // Write the elements JSON and self-contained HTML reports beside the events and return the decoded events.
 rebuildReports(folder, maxCompileErrorPercent) =

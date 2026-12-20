@@ -33,13 +33,20 @@ type Exec =
 commandRunnerInfo version =
     RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
 
-// Run `argv` in the worker copy `cwd`, a folder of the scratch folder, under the helper; the helper is given the
-// status file relative to it, so a relative run folder works too. A command the helper could not report on never
-// ran properly: Died.
+checkedWorkspace(cwd, run) =
+    match verifyWorkspaceRoot cwd
+        Error why => Died(_0 = why)
+        Success realCwd => run realCwd
+
+// Run `argv` in the verified worker copy `cwd` under the helper and re-check `cwd` immediately after the command
+// returns so a swapped workspace is caught before any next stage or write [SAFETY-SOURCE-UNTOUCHED]
+// [RUNNER-COMMAND-EXEC].
 runUnderArgs(exec, tag, extra, argv, deadline, cwd) =
+    realScratch = trimSlash (parentOf cwd)
     name = "${exec.statusName}-${tag}.json"
-    prefix = listConcat ["--deadline-ms", "${deadline}", "--status", "../${name}"] extra
-    helperEnd(exec.helper, exec.scratch, name, runArgv(exec.helper, listConcat (listConcat prefix ["--"]) argv, cwd))
+    prefix = listConcat ["--deadline-ms", "${deadline}", "--status", "${realScratch}/${name}"] extra
+    end = helperEnd(exec.helper, realScratch, name, runArgv(exec.helper, listConcat (listConcat prefix ["--"]) argv, cwd))
+    checkedWorkspace(cwd, \_ => end)
 
 // Run a program plugin in the caller's working directory under the helper with its request on `--stdin` and its
 // reply written to a new `--stdout` file, under a deadline and parent-death guard [RUNNER-COMMAND-EXEC]
@@ -59,7 +66,7 @@ helperEnd(helper, dir, name, started) =
 
 helperStatus(helper, dir, name, code, why) =
     match code == 0
-        true => statusEnd(helper, "${dir}/${name}", readPlainInFolder(dir, name) ?: "")
+        true => statusEnd(helper, "${dir}/${name}", readPlainInVerified(dir, name) ?: "")
         false => Died(_0 = "${helper} exited ${code}: ${why}")
 
 statusEnd(helper, status, text) =
@@ -92,8 +99,9 @@ type BaselineRun =
     stage : string
 
 runStage(exec, capture, tag, argv, deadline, cwd) =
+    realScratch = trimSlash (parentOf cwd)
     extra = match capture
-        true => ["--stdout", "../baseline-${tag}.out", "--stderr", "../baseline-${tag}.err"]
+        true => ["--stdout", "${realScratch}/baseline-${tag}.out", "--stderr", "${realScratch}/baseline-${tag}.err"]
         false => []
     runUnderArgs(exec, tag, extra, argv, deadline, cwd)
 
@@ -121,7 +129,7 @@ afterBuildStage(exec, capture, commands, deadlines, cwd, built, buildMillis) =
 
 runCommandsMode(exec, capture, commands, deadlines, cwd) =
     start = monotonicMillis ()
-    built = runStage(exec, capture, "build", commands.build, listGet deadlines 0 ?: 0, cwd)
+    built = checkedWorkspace(cwd, \realCwd => runStage(exec, capture, "build", commands.build, listGet deadlines 0 ?: 0, realCwd))
     afterBuildStage(exec, capture, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
 
 // Build, then test. `deadlines` is [build, test] in milliseconds.

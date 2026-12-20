@@ -57,8 +57,8 @@ lastLines(lines, limit) =
         true => listDrop lines (wrapSub n limit)
         false => lines
 
-readTailLines(dir, name) =
-    match plainExistingInFolder(dir, name)
+readTailLines(realDir, name) =
+    match plainExistingInVerified(realDir, name)
         Error _ => []
         Success path =>
             size = fileSize path ?: 0
@@ -75,30 +75,30 @@ readTailLines(dir, name) =
 
 baselineLogName stage = "baseline-${stage}.log"
 
-// Persist the bounded sanitized tail of the failing baseline stage in the run folder when output was produced,
+// Persist the bounded sanitized tail of the failing baseline stage in verified `realOut` when output was produced,
 // refusing symlinks so a failing baseline command cannot redirect the log outside the run folder [SAFETY-SOURCE-UNTOUCHED].
-saveBaselineLog(out, scratch, stage) =
-    outLines = readTailLines(scratch, "baseline-${stage}.out")
-    errLines = readTailLines(scratch, "baseline-${stage}.err")
+saveBaselineLog(realOut, realScratch, stage) =
+    outLines = readTailLines(realScratch, "baseline-${stage}.out")
+    errLines = readTailLines(realScratch, "baseline-${stage}.err")
     combined = lastLines(listConcat outLines errLines, maxTailLines ())
     match combined
         [] => Success(value = "")
         _ =>
-            use _ <- andThen (writePlainInFolder(out, baselineLogName stage, "${joinWith(combined, "\n")}\n"))
+            use _ <- andThen (writePlainInVerified(realOut, baselineLogName stage, "${joinWith(combined, "\n")}\n"))
             Success(value = stage)
 
-formatStageLog(out, stage) =
+formatStageLog(displayOut, realOut, stage) =
     name = baselineLogName stage
-    match readPlainInFolder(out, name)
+    match readPlainInVerified(realOut, name)
         Error _ => ""
         Success text =>
             raw = split(text, "\n") ?: []
             kept = filterList raw (\l => l != "")
-            "Baseline ${stage} output (last lines, saved to ${escapeTerminal "${out}/${name}"}):\n${joinWith(mapList kept (\l => "  ${l}"), "\n")}"
+            "Baseline ${stage} output (last lines, saved to ${escapeTerminal "${displayOut}/${name}"}):\n${joinWith(mapList kept (\l => "  ${l}"), "\n")}"
 
-// Read the saved baseline failure log from `out` (build first, then test) for the terminal error note.
-baselineLogNote out =
-    built = formatStageLog(out, "build")
+// Read the saved baseline failure log from `realOut` (build first, then test) for the terminal error note.
+baselineLogNote(displayOut, realOut) =
+    built = formatStageLog(displayOut, realOut, "build")
     match built == ""
-        true => formatStageLog(out, "test")
+        true => formatStageLog(displayOut, realOut, "test")
         false => built

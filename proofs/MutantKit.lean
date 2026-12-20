@@ -733,6 +733,82 @@ theorem new_worker_never_cleaned_before_create (prior idx : Nat) (h : prior ≤ 
     workerCleanedBeforeCreate prior idx = false := by
   simp [workerCleanedBeforeCreate]; omega
 
+/-! ## Post-creation verified workspace & directory guard [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] -/
+
+/-- `isPlainVerifiedDir` in `run_folder.ospml` / `verifyWorkspaceRoot` in `workspace.ospml`: once created
+exclusively at canonical path `expected`, a workspace, scratch or run folder is trusted only when `expected` is
+non-empty, `canonical expected = some expected` (neither the folder nor any ancestor was swapped for a link), and
+`listDir` confirms it is still a real directory (not a FIFO, regular file, absent or dangling link). -/
+def isPlainVerifiedDir (expected : String) (canon : Option String) (entry : WorkspaceEntry) : Bool :=
+  expected != "" && canon == some expected && entry == .dir
+
+/-- `plainWorkspacePath` in `workspace.ospml` / `plainExistingAtReal` in `run_folder.ospml`: any read, write,
+`chmod`, `touch` or drift check requires both `isPlainVerifiedDir` on the workspace root AND `isPlainExisting` on
+the relative file inside it. -/
+def plainWorkspacePathAllowed (expectedRoot : String) (canonRoot : Option String)
+    (rootEntry : WorkspaceEntry) (fileEntry : RunFolderEntry) : Bool :=
+  isPlainVerifiedDir expectedRoot canonRoot rootEntry && isPlainExisting fileEntry
+
+/-- Swapping a workspace root (or an ancestor) for a symlink to the project, a subfolder, an outside folder, a
+dangling link, a FIFO, a regular file or deleting it is always refused before any write, `chmod`, `touch` or
+drift check [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT]. -/
+theorem swapped_workspace_root_refused (expectedRoot : String) (canonRoot : Option String)
+    (rootEntry : WorkspaceEntry) (fileEntry : RunFolderEntry)
+    (hbad : canonRoot ≠ some expectedRoot ∨ rootEntry ≠ .dir) :
+    isPlainVerifiedDir expectedRoot canonRoot rootEntry = false ∧
+      plainWorkspacePathAllowed expectedRoot canonRoot rootEntry fileEntry = false := by
+  rcases hbad with hcanon | hentry
+  · have hc : (canonRoot == some expectedRoot) = false := beq_false_of_ne hcanon
+    simp [isPlainVerifiedDir, plainWorkspacePathAllowed, hc]
+  · have he : (rootEntry == WorkspaceEntry.dir) = false := beq_false_of_ne hentry
+    simp [isPlainVerifiedDir, plainWorkspacePathAllowed, he]
+
+/-- `plainWorkspacePath` succeeds if and only if the workspace root is non-empty, stays at its exact canonical
+path as a real directory, and the target inside it is a plain regular file. -/
+theorem plainWorkspacePath_iff_verified_dir_and_regular_file (expectedRoot : String) (canonRoot : Option String)
+    (rootEntry : WorkspaceEntry) (fileEntry : RunFolderEntry) :
+    plainWorkspacePathAllowed expectedRoot canonRoot rootEntry fileEntry = true ↔
+      expectedRoot ≠ "" ∧ canonRoot = some expectedRoot ∧ rootEntry = .dir ∧ fileEntry = .regular := by
+  cases fileEntry <;> simp [plainWorkspacePathAllowed, isPlainVerifiedDir, isPlainExisting, and_assoc]
+
+/-- `checkedWorkspace` + `runUnderArgs` in `runner_command.ospml`: every build and test stage verifies the
+workspace root before starting (`preOk`) and immediately after returning (`postOk`); any swap turns the stage
+end into `died`, never allowing a kill or survival [SAFETY-SOURCE-UNTOUCHED] [SCORE-HONEST]. -/
+def checkedStageEnd (preOk postOk : Bool) (raw : CommandEnd) : CommandEnd :=
+  if preOk && postOk then raw else .died
+
+theorem stage_after_workspace_swap_is_never_kill (preOk postOk : Bool) (raw : CommandEnd)
+    (hswap : preOk = false ∨ postOk = false) :
+    checkedStageEnd preOk postOk raw = .died ∧
+      judgeTest (checkedStageEnd preOk postOk raw) = .runtimeError ∧
+      judgeTest (checkedStageEnd preOk postOk raw) ≠ .killed ∧
+      judgeBuildStopped (checkedStageEnd preOk postOk raw) = .runtimeError := by
+  rcases hswap with rfl | rfl <;> simp [checkedStageEnd, judgeTest, judgeBuildStopped, outcomeStatus]
+
+/-- `cleanVerifiedDir` + `removePlainOrUnlink` in `run_folder.ospml`: never unlocks or removes a directory tree
+when the parent was swapped or the target itself is a symlink [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED]. -/
+inductive CleanAction where
+  | skip | refuseParent | unlockRemoveTree | unlinkOnly
+  deriving DecidableEq, Repr
+
+def cleanVerifiedAction (parentOk existsEntry matchesCanon : Bool) : CleanAction :=
+  if !parentOk then .refuseParent
+  else if !existsEntry then .skip
+  else if matchesCanon then .unlockRemoveTree
+  else .unlinkOnly
+
+theorem cleanVerifiedDir_never_removes_tree_on_symlink_or_swapped_parent
+    (parentOk existsEntry matchesCanon : Bool)
+    (h : parentOk = false ∨ matchesCanon = false) :
+    cleanVerifiedAction parentOk existsEntry matchesCanon ≠ .unlockRemoveTree := by
+  cases parentOk <;> cases existsEntry <;> cases matchesCanon <;> simp_all [cleanVerifiedAction]
+
+theorem cleanVerifiedDir_unlocks_iff_plain_parent_and_target
+    (parentOk existsEntry matchesCanon : Bool) :
+    cleanVerifiedAction parentOk existsEntry matchesCanon = .unlockRemoveTree ↔
+      parentOk = true ∧ existsEntry = true ∧ matchesCanon = true := by
+  cases parentOk <;> cases existsEntry <;> cases matchesCanon <;> decide
+
 /-! ## Source-file byte validation at discovery [SAFETY-INPUT] [REPORT-ELEMENTS] -/
 
 def isContByte (b : Nat) : Bool := 128 ≤ b && b ≤ 191

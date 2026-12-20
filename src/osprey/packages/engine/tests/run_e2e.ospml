@@ -361,13 +361,17 @@ testLinksKept () =
     checkPlantedLinks(project, base)
     checkSpecialFiles(project, base)
     checkPlantedWorkspaces(project, base)
+    checkSwappedWorkspaces base
     finishCalcTest project
 
 // Run `mutantkit run` with a generator that plants an entry in scratch before emitting a valid reply.
-runGenPlant(project, base, name, jobs, reply, plantCmd, target) =
+runGenPlantWith(project, base, name, jobs, reply, plantCmd, target, cmd) =
     gen = ["sh", "-c", "${plantCmd}; cat \"$3\"", "_", "${base}/${name}/workspace", target, reply]
     opts = listConcat (fast ()) ["--jobs", jobs]
-    cliMain (listConcat ["run", project, "${base}/${name}", "alpha", ".src"] (listConcat opts (listConcat (listConcat ["--generator"] gen) (testOnly ()))))
+    cliMain (listConcat ["run", project, "${base}/${name}", "alpha", ".src"] (listConcat opts (listConcat (listConcat ["--generator"] gen) cmd)))
+
+runGenPlant(project, base, name, jobs, reply, plantCmd, target) =
+    runGenPlantWith(project, base, name, jobs, reply, plantCmd, target, testOnly ())
 
 checkPlantCase(project, base, reply, victimDir, victimFile, c) =
     out = runGenPlant(project, base, at(c, 0), at(c, 1), reply, at(c, 2), at(c, 3))
@@ -397,6 +401,45 @@ checkPlantedWorkspaces(project, base) =
     linkEach(base, [[victimDir, "sym-scratch"]])
     expect (isError (makeWorkspace(project, "${base}/sym-scratch", 0, []))) true
     noDir "${victimDir}/worker-0"
+
+fileSnapshot path = [textOf path, "${fileMode path ?: 0}", fileStamp path]
+
+swapSelf target = "mv \"$PWD\" \"$PWD\"_orig && ln -s \"${target}\" \"$PWD\""
+
+swapUp(up, target) = "d=${up}; mv \"$d\" \"$d\"_orig && ln -s \"${target}\" \"$d\""
+
+swappedWorkspaceCases(roProj, outDir, dang, ranFlag) =
+    baseSwap = \cmd => "grep -q keep calc.src && { ${cmd}; }; exit 0"
+    upScratch = "\"$(dirname \"$PWD\")\""
+    upOut = "\"$(dirname \"$(dirname \"$PWD\")\")\""
+    [["sw-base-proj", "1", "true", baseSwap (swapSelf roProj)], ["sw-base-sub", "1", "true", baseSwap (swapSelf "${roProj}/sub")], ["sw-base-out", "1", "true", baseSwap (swapSelf outDir)], ["sw-base-dang", "1", "true", baseSwap (swapSelf dang)], ["sw-base-fifo", "1", "true", baseSwap "mv \"$PWD\" \"$PWD\"_orig && mkfifo \"$PWD\""], ["sw-bld-proj", "1", "${swapSelf roProj}; exit 0", "printf x > \"${ranFlag}\"; exit 0"], ["sw-mut0-test", "1", "true", "if grep -q kept calc.src; then ${swapSelf roProj}; exit 1; fi; grep -q 'a + b' calc.src"], ["sw-mut1-bld", "1", "if grep -q 'a - b' calc.src; then ${swapSelf roProj}; fi; exit 0", "grep -q 'a + b' calc.src"], ["sw-j2-pool", "2", "true", "if [ \"$(basename \"$PWD\")\" = worker-1 ]; then ${swapSelf roProj}; fi; exit 0"], ["sw-j2-mut", "2", "true", "if [ \"$(basename \"$PWD\")\" = worker-1 ] && grep -q 'a - b' calc.src; then ${swapSelf roProj}; exit 1; fi; grep -q 'a + b' calc.src"], ["sw-scratch", "1", "true", "${swapUp(upScratch, roProj)}; exit 0"], ["sw-out", "1", "true", "${swapUp(upOut, roProj)}; exit 0"]]
+
+checkSwapCase(roProj, base, victims, origSnaps, c) =
+    name = at(c, 0)
+    out = runJobs(roProj, name, [survivorEdit (), killer ()], [], ["--jobs", at(c, 1)], ["--build", "sh", "-c", at(c, 2), "--test", "sh", "-c", at(c, 3)])
+    failsWith(out, "[SAFETY-SOURCE-UNTOUCHED]")
+    expect (has(textOf "${base}/${name}/${eventsFileName ()}", "\"Killed\"")) false
+    expect (mapList victims fileSnapshot) origSnaps
+
+// Post-creation swaps of worker-N, workspace/, or run folder (after baseline, build, or mutant k, at --jobs 1 and 2,
+// to project root, subfolder, outside dir, dangling link, or FIFO) never alter project bytes, mode or mtime and never
+// record a kill [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT] [EXEC-WORKSPACE] [SCORE-HONEST].
+checkSwappedWorkspaces base =
+    roProj = freshDir "${base}/sw-proj"
+    succeeds (makeDir "${roProj}/sub")
+    outDir = freshDir "${base}/sw-out-dir"
+    writeFiles(roProj, [["calc.src", calcText ()], ["sub/calc.src", calcText ()]])
+    succeeds (writeFile("${outDir}/calc.src", calcText ()))
+    victims = ["${roProj}/calc.src", "${roProj}/sub/calc.src", "${outDir}/calc.src"]
+    forEachList victims (\v => chmodPath("444", v, base))
+    origSnaps = mapList victims fileSnapshot
+    dang = "${base}/sw-dangling"
+    ranFlag = "${base}/sw-bld-ran-test"
+    forEachList (swappedWorkspaceCases(roProj, outDir, dang, ranFlag)) (\c => checkSwapCase(roProj, base, victims, origSnaps, c))
+    genOut = runGenPlantWith(roProj, base, "sw-gen-scratch", "1", replyFile("sw-gen.json", generatedJson([killer ()], [])), "mv \"$1\" \"$1\"_orig && ln -s \"$2\" \"$1\"", roProj, thenTest ["true"])
+    expect [genOut.code == 2, isError (readFile dang), isError (readFile ranFlag), isError (readFile "${roProj}/${eventsFileName ()}"), isError (readFile "${roProj}/baseline-test.log")] [true, true, true, true, true]
+    expect (mapList victims fileSnapshot) origSnaps
+    forEachList victims (\v => chmodPath("644", v, base))
 
 // A named pipe in the project is never opened: it is not copied, so the run does not wait on it for ever, and a
 // source file that has become one is shown as no source by `report` [SAFETY-INPUT] [EXEC-WORKSPACE] [SAFETY-CLEANUP].
