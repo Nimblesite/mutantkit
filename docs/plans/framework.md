@@ -7,7 +7,7 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 Rust is banned. Nothing is added to `src/toolchain/`; each crate is replaced in Osprey, proved by the same end-to-end tests and fixtures, and deleted in the same commit as its replacement lands.
 
 - [x] `mutantkit-ospreyast` → an Osprey program over `osprey --ast-json` (`src/osprey/packages/generator-osprey`); its e2e tests and the Osprey conformance fixture pass unchanged against the port, and the legacy Rust crate is deleted ([GENERATOR-OSPREY]) (8d98ad1, fa636d9)
-- [ ] The `python` example generator in Osprey over the project interpreter's `ast` (rank 2), on the shared generator library; `tests/fixtures/conform/python` and every list and run step of the round trip pass on it with the same survivors ([GENERATOR-EXAMPLES], [GENERATOR-SHARED], [CONFORM-SUITE])
+- [x] The `python` example generator in Osprey over the project interpreter's `ast` (rank 2b), on the shared generator library; `tests/fixtures/conform/python` and every list and run step of the round trip pass on it with the same survivors ([GENERATOR-EXAMPLES], [GENERATOR-SHARED], [CONFORM-SUITE]) (ede2f27, 375ae10)
 - [x] `mutantkit-treesitter`, `packs/` and every Dart fixture that needs them deleted, in the commit after the `python` generator lands; nothing in this repository parses Dart ([GENERATOR-PARSER], [GENERATOR-EXAMPLES]) (ce57dfc)
 - [ ] `mutantkit-exec` → Osprey's process builtins when osprey#786, #787 and #788 ship; its e2e cases become engine tests ([RUNNER-COMMAND-EXEC])
 - [ ] `mutantkit-model` deleted with the last Rust program; the round trip becomes Osprey against the shared conformance corpus ([MODEL-SOURCE])
@@ -15,7 +15,10 @@ Rust is banned. Nothing is added to `src/toolchain/`; each crate is replaced in 
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
+Full 0.47.0 gap list, upstream issues and temporary workarounds live in [osprey-gaps.md](osprey-gaps.md).
+
 - [ ] Delete `mutantkit-exec` and run/kill from Osprey ([RUNNER-COMMAND-EXEC]): 0.47.0 shipped process-group `killProcess` ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)) and parent-death cleanup ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), still blocked on killable `argv`+`cwd` with file/null stdio and no pipe hang ([osprey#786](https://github.com/Nimblesite/osprey/issues/786)), new-session descendants ([osprey#787](https://github.com/Nimblesite/osprey/issues/787)), and exit-vs-signal status ([osprey#788](https://github.com/Nimblesite/osprey/issues/788)). Worked around until then (787b8d1)
+- [ ] Unblock Rank 1 in-process C-interface generators when C FFI ships multi-parameter externs, structs by value, and pointer reads ([osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798), [GENERATOR-PARSER])
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
@@ -51,10 +54,11 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 ## Phase 3: generators on first-party parsers [GENERATOR-PARSER]
 
-- [ ] The shared generator library: contract and framing, mutant ids, `core/` operator tables, suppression comments, the span check and the input checks, lifted out of `generator-osprey` so a generator is a parser binding and a walk ([GENERATOR-SHARED])
-- [ ] The `python` example generator (Phase R) ([GENERATOR-EXAMPLES])
-- [ ] One example generator over a first-party C interface, in process (rank 1): candidates Prism for Ruby and libclang for C; its corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
-- [ ] Generator conformance reports, per generator, the share of default mutants that did not compile; a typed generator's share is zero or pinned by name ([GENERATOR-PARSER], [OPERATOR-DEFAULT-SET])
+- [x] The shared generator library: contract and framing, mutant ids, `core/` operator tables, suppression comments, the span check and the input checks, lifted out of `generator-osprey` so a generator is a parser binding and a walk ([GENERATOR-SHARED]) (431b400, 375ae10)
+- [x] The `python` example generator (Phase R) ([GENERATOR-EXAMPLES]) (ede2f27, 375ae10)
+- [ ] One example generator over a first-party C interface, in process (rank 1, blocked on [osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798)): candidates Prism for Ruby and libclang for C, dynamically loaded from the project's toolchain rather than bundled; its spec declaring its rank, corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
+- [ ] Generator conformance reports, per generator, the share of default mutants that did not compile; enforces per-generator rank specs, build-before-test for untyped generators, Rank 3 corpus-compile proof, and Rank 4 written-reason checks ([GENERATOR-PARSER], [GENERATOR-CONTRACT], [OPERATOR-DEFAULT-SET])
+- [ ] `mutantkit.suppress.toml` (suppress by mutant id with mandatory reason, error on unmatched suppression) and equivalence-rule soundness corpus checks in generator conformance ([FILTER-SUPPRESS], [FILTER-ARID], [FILTER-EQUIV-RULES])
 
 ## Phase 4: fast [SCHED-SELECT]
 
@@ -68,7 +72,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 - [ ] The verdict cache ([INCR-CACHE])
 - [ ] Trivial compiler equivalence where a runner can hash its artifact ([EQUIV-TCE])
 - [ ] Runner conformance for each shipped runner ([CONFORM-SUITE])
-- [ ] A benchmark against dart_mutant 0.5.1 on three real Dart packages: same survivors, wall time recorded in the repository ([MIGRATE-DART-MUTANT], [SCHED-SELECT])
+- [ ] A benchmark against dart_mutant 0.5.1 on three real Dart packages: identical true survivors on every compiling mutant, wall time recorded in the repository ([MIGRATE-DART-MUTANT], [SCHED-SELECT])
 
 ## Phase 5: reports people act on [REPORT-SURVIVOR]
 
@@ -83,7 +87,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 Done in the dart_mutant repository, by its own pull requests.
 
-- [ ] dart_mutant's end-to-end fixtures pass against MutantKit's `dart` preset with identical survivors ([CONFORM-SUITE])
+- [ ] dart_mutant's end-to-end fixtures pass against MutantKit's `dart` preset with identical true survivors on every compiling mutant ([CONFORM-SUITE])
 - [ ] `dart_mutant` becomes the preset under its own name: its flags map to MutantKit's, and a retired flag is rejected with its replacement ([CONFIG-PRESET])
 - [ ] A Dart generator written in Dart on the SDK's analyzer, speaking the contract, applying an operator only where Dart's types allow it; every default mutant of its corpus compiles ([GENERATOR-PARSER], [CONFORM-SUITE])
 - [ ] Delete dart_mutant's `parser`, `mutators`, `mutation`, `runner`, `report` and `ai` modules ([MIGRATE-DART-MUTANT])

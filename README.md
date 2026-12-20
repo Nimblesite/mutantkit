@@ -78,7 +78,7 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
   <li><b>The rules are proved.</b> The score, deadline, load and splice rules are theorems in <a href="proofs/MutantKit.lean">proofs/</a>, checked by Lean in CI.</li>
   <li><b>Runs are repeatable.</b> Sampling is seeded, order is fixed, and the report records every setting the score depends on.</li>
   <li><b>Reports open in existing tools.</b> The canonical output is the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> schema.</li>
-  <li><b>Every design decision cites its evidence.</b> See <a href="docs/specs/research.md">the research</a>: 43 papers, from 1977 to 2026.</li>
+  <li><b>Every design decision cites its evidence.</b> See <a href="docs/specs/research.md">the research</a>: 51 papers, from 1973 to 2026.</li>
 </ul>
 
 <h2>Working here</h2>
@@ -87,7 +87,7 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, neutrality, pins, duplication, the pinned elements schema, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
   <tr><td><code>make _models</code></td><td>Regenerate the model code from <code>docs/models/mutation.td</code> (Osprey, and the legacy Rust until it is deleted)</td></tr>
-  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Until the legacy Rust is ported to Osprey and deleted it also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
+  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Until the legacy Rust is replaced in Osprey and deleted it also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
   <tr><td><code>make _help</code></td><td>Every target</td></tr>
 </table>
 

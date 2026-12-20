@@ -6,23 +6,23 @@
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** the model is in code (Phase 1); the engine runs mutants end to end (Phase 2). Osprey 0.47.0 shipped process-group `#765`/`#770`, but until osprey#786, #787 and #788 ship, every command runs under the `mutantkit-exec` helper ([RUNNER-COMMAND-EXEC]): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
+**Stage:** Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey`) are in code; Phase R removes the last two legacy Rust crates (`mutantkit-exec`, `mutantkit-model`). Until osprey#786, #787 and #788 ship, every command runs under `mutantkit-exec` ([docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md)): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
 - ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]), and neither is load: a verdict must be the same at `--jobs 1` and `--jobs N` ([EXEC-LOAD]). False positive or false negative = 🛑 stop and tell the user
 - 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves. A formula in a cited source (score, deadline, sampling, subsumption) is the definition: the code implements it, names its key, and is proved or tested against it. ❌ an invented formula where a cited one exists
 - 🚚 **dart_mutant is a starting point, not the exemplar** ([MIGRATE-DART-MUTANT]). The design comes from the research. Read how [dart_mutant](https://github.com/Nimblesite/dart_mutant) does a thing so its users lose nothing, keep it only where the research supports it, and say in the spec where MutantKit differs and why. ❌ "dart_mutant does it" as a reason
-- 🌳 **Parse with the language's own parser ([GENERATOR-PARSER]).** 1️⃣ its owners' C interface, in process → 2️⃣ its own compiler or parser library → 3️⃣ our own recursive-descent parser → 4️⃣ tree-sitter, last resort, only with the reason written in the spec. This repository ships example generators, not a product per language
+- 🌳 **Parse with the language's own parser ([GENERATOR-PARSER]).** A first-party front end with the type checker beats one without; at equal type knowledge: 1️⃣ in-process C interface → 2a️⃣ persistent own-runtime plugin → 2b️⃣ subprocess AST dump → 3️⃣ hand-written recursive descent + Pratt → 4️⃣ tree-sitter, last resort, only with the written special reason in that generator's spec. This repository ships example generators, not a product per language
 - 🧩 **One model.** [docs/models/mutation.td](docs/models/mutation.td) is the only definition of every type that crosses a role boundary ([MODEL-SOURCE]); code is generated from it
 
 ## 🏗️ Workspace
 - 🎯 `make _help` first: `make _lint`, `make _ci`
 - 🛠️ **Skills** (`.agents/skills`, linked from `.claude/skills`): `/factory` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` (runs `/release-review`, then verifies and closes issues). Upkeep: `/update-docs` (docs, specs, model, research), `/code-dedup`
 - 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
-- 📍 `src/osprey/` = everything: the engine, the generators, the plugins. `src/toolchain/` = legacy Rust, banned, being ported to Osprey and deleted ([ARCH-OSPREY-ONLY]): ❌ add to it
+- 📍 `src/osprey/` = everything: the engine, the generators, the plugins. `src/toolchain/` = legacy Rust, banned, being replaced in Osprey and deleted ([ARCH-OSPREY-ONLY]): ❌ add to it
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
-- 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [DEPEND-OSPREY]. ❌ work around it silently
+- 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md) ([DEPEND-OSPREY]). ❌ work around it silently
 - 🧾 Specs and plans: `docs/`. Spec IDs are hierarchical slugs, each defined once
 - 🚫📦 No build output in git
 
@@ -34,7 +34,7 @@
 ## 🔒 Safety
 - 1️⃣ Memory safety first, 0️⃣ tolerance. MutantKit runs other people's build commands and plugin programs: every path and message is untrusted ([SAFETY-INPUT])
 - 🛑 Osprey never panics, aborts or exits: `Result` or a handled effect ([FAILURE-EXPLICIT])
-- 🔒 **Formal verification first ([PROOF-ENGINE]).** Anything a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures`) can state MUST be stated that way, before a test. Theorems live in `proofs/` (`make _proofs`); a changed formula changes its theorem in the same commit. The proved share only goes up. The released compiler cannot check it yet → an osprey issue with the repro, a row in [DEPEND-OSPREY], and an end-to-end test pinning the same property until it ships. ❌ a verdict, score, deadline or splice rule with neither
+- 🔒 **Formal verification first ([PROOF-ENGINE]).** Anything a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures`) can state MUST be stated that way, before a test. Theorems live in `proofs/` (`make _proofs`); a changed formula changes its theorem in the same commit. The proved share only goes up. The released compiler cannot check it yet → an osprey issue with the repro, a row in [docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md) ([DEPEND-OSPREY]), and an end-to-end test pinning the same property until it ships. ❌ a verdict, score, deadline or splice rule with neither
 
 ## 🧪 Tests
 - ✅ End to end, many inputs, many assertions. Test before fix. ❌ weaken, skip or delete a test

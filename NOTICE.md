@@ -1,12 +1,12 @@
 # Notices
 
-MutantKit incorporates design and operator definitions migrated from prior open-source
-projects ([MIGRATE-DART-MUTANT]).
+MutantKit incorporates report design migrated from prior open-source projects
+([MIGRATE-DART-MUTANT]).
 
 ## dart_mutant
 
-MutantKit's HTML report layout and the migrated Dart operator list ([MIGRATE-DART-MUTANT])
-originate from [dart_mutant](https://github.com/Nimblesite/dart_mutant).
+MutantKit's HTML report layout ([REPORT-HTML], [MIGRATE-DART-MUTANT]) originates from
+[dart_mutant](https://github.com/Nimblesite/dart_mutant).
 
 ```text
 MIT License
