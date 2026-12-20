@@ -45,16 +45,17 @@ testElementsReport () =
     expect (count(json, "\"statusReason\"")) 5
     expect (count(json, "\"duration\":7")) 8
     expect (startsWith(out.text, "Survivors (2):\n  SURVIVED src/a.a:2:5 core/arithmetic.add-sub: `+` -> `-` (passed: t3)\n  NO COVERAGE src/ü b.a:2:5")) true
-    expect (endsWith(out.text, "RUN FAILED: 1 of 6 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")) true
+    expect (endsWith(out.text, "RUN FAILED: 1 of 6 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]\n${reportPathsLine "${wsBase ()}/elements"}")) true
     cleanBase ()
 
 // An empty events file is a valid empty report of a run that never finished; every skip reason is spelled out, and a
 // run that names no root shows no source, wherever its paths point [SAFETY-INPUT].
 testEmptyAndSkipped () =
     project = freshProject ()
-    empty = cliMain ["report", writeRunFolder("empty", "")]
+    emptyDir = writeRunFolder("empty", "")
+    empty = cliMain ["report", emptyDir]
     expect (elementsOf "${wsBase ()}/empty") "{\"schemaVersion\":\"2\",\"thresholds\":{\"high\":80,\"low\":60},\"files\":{},\"framework\":{\"name\":\"MutantKit\"}}"
-    expect (outcomeText empty) "2|No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)\nRUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]"
+    expect (outcomeText empty) "2|No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)\nRUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]\n${reportPathsLine emptyDir}"
     skips = [Sampled(_0 = Seed(value = 42)), OutOfScope, Equivalent(_0 = Twin(mutantId = None))]
     hostPath = "${substring(project, 1, byteLength project) ?: ""}/a.src"
     stream = mapList skips (\r => finished("z", hostPath, Ignored(_0 = r)))
@@ -85,9 +86,10 @@ testTerminalReport () =
     out = reportOf("terminal", terminalStream (), [])
     lines = split(out.text, "\n") ?: []
     expect out.code 0
-    expect (listLength lines) 9
+    expect (listLength lines) 10
     expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
     expect (listGet lines 8 ?: "") "Mutation score 16.6% (covered 25.0%)"
+    expect (listGet lines 9 ?: "") (reportPathsLine "${wsBase ()}/terminal")
     cleanBase ()
 
 // A mutant at `line` of `file`, `+` becomes `repl`, with `status`.
@@ -105,7 +107,8 @@ testNearbyKills () =
     lines = split((reportOf("nearby", finishStream stream, [])).text, "\n") ?: []
     expect (firstOf(lines, 10)) ["Survivors (3):", "  SURVIVED src/a.a:10:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t2)", nearbyLine(9, "*"), nearbyLine(12, "/"), nearbyLine(4, "%"), "  SURVIVED src/a.a:11:1 core/arithmetic.add-sub: `+` -> `*` (passed: t1)", nearbyLine(9, "*"), nearbyLine(4, "%"), nearbyLine(30, "*"), "  NO COVERAGE src/a.a:20:1 core/arithmetic.add-sub: `+` -> `%`"]
     expect (startsWith(listGet lines 10 ?: "", "MutantKit: 10 mutants: 6 killed, 1 timeout, 2 survived, 1 no coverage")) true
-    expect (listLength lines) 12
+    expect (listLength lines) 13
+    expect (listGet lines 12 ?: "") (reportPathsLine "${wsBase ()}/nearby")
     tie = [lineResult(a, 5, "-", survivedBy ["t1"]), lineResult(a, 6, "*", killedBy ["t1"]), lineResult(a, 4, "/", killedBy ["t1"])]
     tieLines = split((reportOf("tie", finishStream tie, [])).text, "\n") ?: []
     expect (firstOf(tieLines, 4)) ["Survivors (1):", "  SURVIVED src/a.a:5:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1)", nearbyLine(4, "/"), nearbyLine(6, "*")]
@@ -146,12 +149,12 @@ type ScoreCase =
     code : int
     score : string
 
-// The score line: last, or last but one when the run failed for honesty.
+// The score line: immediately before `Reports: ...`, or before the honesty line when the run failed for honesty.
 scoreLineOf out =
     lines = split(out.text, "\n") ?: []
     back = match out.code == 2
-        true => 2
-        false => 1
+        true => 3
+        false => 2
     listGet lines (wrapSub (listLength lines) back) ?: ""
 
 checkScore(n, c) =

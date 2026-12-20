@@ -122,7 +122,7 @@ testRedBaseline () =
     expect (baselineStop(project, 3, listConcat h (listConcat ["--baseline-deadline", "300"] (thenTest ["sleep", "30"])))) "mutantkit run: the unmutated project ran past the baseline deadline of 300 ms [EXEC-PIPELINE]"
     expect (startsWith(baselineStop(project, 4, listConcat h (thenTest ["/no/such/test"])), "mutantkit run: the test command could not run on the unmutated project (")) true
     expect (startsWith(baselineStop(project, 5, listConcat h ["--build", "/no/such/build", "--test", "true"]), "mutantkit run: the test command could not run on the unmutated project (")) true
-    expect (endsWith((cliMain ["report", "${wsBase ()}/red0"]).text, incomplete "0 of 1")) true
+    expect (endsWith((cliMain ["report", "${wsBase ()}/red0"]).text, "${incomplete "0 of 1"}\n${reportPathsLine "${wsBase ()}/red0"}")) true
     finishCalcTest project
 
 buildFail(project, n, extra, script) =

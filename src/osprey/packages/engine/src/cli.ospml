@@ -51,9 +51,9 @@ reportExit(events, threshold, maxCompileErrorPercent) =
         true => runExit(scoreOf (finishedOf events), threshold, maxCompileErrorPercent)
         false => exitCouldNotRun ()
 
-reportOutcome(folder, threshold, maxCompileErrorPercent) =
+reportOutcomeWithNote(folder, threshold, maxCompileErrorPercent, note) =
     match rebuildReports folder
-        Success events => CliOutcome(code = reportExit(events, threshold, maxCompileErrorPercent), text = terminalReport(events, maxCompileErrorPercent))
+        Success events => CliOutcome(code = reportExit(events, threshold, maxCompileErrorPercent), text = terminalReport(events, maxCompileErrorPercent, folder, note))
         Error why => cmdFailed("report", why)
 
 runFailed why = cmdFailed("run", why)
@@ -66,7 +66,7 @@ withNote(outcome, note) =
 // A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
 afterRun(a, result) =
     match result
-        Success done => withNote(reportOutcome(a.out, a.threshold, a.maxCompileError), done.note)
+        Success done => reportOutcomeWithNote(a.out, a.threshold, a.maxCompileError, done.note)
         Error why =>
             match readPlainInFolder(a.out, eventsFileName ())
                 Success _ => withNote(runFailed why, baselineLogNote a.out)
@@ -87,7 +87,7 @@ runOutcome a =
 reportArgsOutcome(folder, rest) =
     s = splitOptions(rest, "report", [])
     match s.rest
-        [] => reportOutcome(folder, thresholdOf s.options, maxCompileErrorOf s.options)
+        [] => reportOutcomeWithNote(folder, thresholdOf s.options, maxCompileErrorOf s.options, "")
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
 
 // Exit 0 with the output, or 2 with the reason it could not run.

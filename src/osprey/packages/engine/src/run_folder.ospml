@@ -5,6 +5,8 @@ eventsFileName () = "events.jsonl"
 
 elementsFileName () = "mutation-report.json"
 
+htmlFileName () = "mutation-report.html"
+
 encodeEach(events, acc) =
     match events
         [] => Success(value = acc)
@@ -117,11 +119,13 @@ cleanDir dir =
 // Remove any scratch workspace left behind by a killed engine or a failed cleanup [SAFETY-CLEANUP].
 cleanScratchWorkspace folder = cleanDir (workspaceDir folder)
 
-// Write the elements report beside the events and return the terminal report.
+// Write the elements JSON and self-contained HTML reports beside the events and return the decoded events.
 rebuildReports folder =
     use events <- andThen (readEvents folder)
     use _ <- andThen (cleanScratchWorkspace folder)
     root = canonical (rootOf events) ?: ""
-    use json <- andThen (elementsJson(events, \p => sourceUnder(root, p)))
+    sourceOf = \p => sourceUnder(root, p)
+    use json <- andThen (elementsJson(events, sourceOf))
     use _ <- andThen (writePlainInFolder(folder, elementsFileName (), json))
+    use _ <- andThen (writePlainInFolder(folder, htmlFileName (), htmlReport(events, sourceOf)))
     Success(value = events)

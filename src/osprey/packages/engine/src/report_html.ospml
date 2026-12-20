@@ -1,0 +1,288 @@
+// Self-contained HTML reporter: one offline file with inline CSS from docs/design/mutantkit.css, both score
+// percentages, counts per status, survivors first with jump links and nearby kills, per-file totals, and every
+// file's source with every mutant at its line. Every untrusted byte is HTML-escaped [REPORT-FORMATS]
+// [REPORT-SURVIVOR] [REPORT-EVENTS] [SAFETY-INPUT] [SCORE-DEFINITION] [SCORE-HONEST].
+
+isPlainHtmlByte b =
+    (b >= 32 && b < 127 && b != 38 && b != 60 && b != 62 && b != 34 && b != 39) || b == 9 || b == 10
+
+// Advance `i` while `pred` holds on the byte at `i`, bounding at `n`.
+scanWhile(text, i, n, pred) =
+    match i >= n
+        true => i
+        false =>
+            match pred (byteAt text i ?: 0)
+                true => scanWhile(text, wrapAdd i 1, n, pred)
+                false => i
+
+// Only called for non-plain ASCII bytes (`&`, `<`, `>`, `"`, `'`, DEL, or C0 controls other than `\t`/`\n`).
+escapeHtmlSpecial(text, i) =
+    b = byteAt text i ?: 0
+    match b
+        38 => "&amp;"
+        60 => "&lt;"
+        62 => "&gt;"
+        34 => "&quot;"
+        39 => "&#39;"
+        _ => "\\x${hexByte b}"
+
+pairJoin(items, sep, acc) =
+    match items
+        [] => acc
+        [only] => listAppend acc only
+        [a, b, ...rest] => pairJoin(rest, sep, listAppend acc "${a}${sep}${b}")
+
+// Balanced O(N log N) string join so large source files never hit quadratic string concatenation.
+joinBalanced(items, sep) =
+    match items
+        [] => ""
+        [only] => only
+        _ => joinBalanced(pairJoin(items, sep, []), sep)
+
+escapeHtmlChunks(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            runEnd = scanWhile(text, i, n, isPlainHtmlByte)
+            match runEnd > i
+                true => escapeHtmlChunks(text, runEnd, n, listAppend acc (substring(text, i, runEnd) ?: ""))
+                false =>
+                    step = escapedStepWith(text, i, n, \(t, idx) => escapeHtmlSpecial(t, idx))
+                    escapeHtmlChunks(text, step.next, n, listAppend acc step.piece)
+
+// Chunk size balancing `substring` calls against `byteAt` scans on large source files.
+htmlEscapeChunkBytes () = 1024
+
+escapeHtmlChunked(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            end = scanWhile(text, min (wrapAdd i (htmlEscapeChunkBytes ())) n, n, isCont)
+            chunk = substring(text, i, end) ?: ""
+            pieces = escapeHtmlChunks(chunk, 0, byteLength chunk, [])
+            escapeHtmlChunked(text, end, n, listAppend acc (joinBalanced(pieces, "")))
+
+// Escape HTML specials, C0 controls (except tab and line feed), DEL and C1 controls; keep UTF-8 [SAFETY-INPUT].
+escapeHtml text = joinBalanced(escapeHtmlChunked(text, 0, byteLength text, []), "")
+
+statusLabel status =
+    match status
+        Killed _ => "Killed"
+        Survived _ => "Survived"
+        NoCoverage => "No coverage"
+        Timeout _ => "Timeout"
+        CompileError _ => "Compile error"
+        RuntimeError _ => "Runtime error"
+        Ignored _ => "Ignored"
+
+joinPrefixed(prefix, ids) =
+    match ids
+        [] => ""
+        _ => "${prefix}${joinWith(ids, ", ")}"
+
+htmlStatusDetail status =
+    match status
+        Killed t => joinPrefixed("killed by: ", t.ids)
+        Survived t => joinPrefixed("passed: ", t.ids)
+        NoCoverage => ""
+        Timeout d => "deadline ${d.millis} ms"
+        CompileError why => why
+        RuntimeError why => why
+        Ignored reason => skipText reason
+
+badgeHtml status =
+    "<span class=\"mk-badge\" data-status=\"${statusName status}\">${statusLabel status}</span>"
+
+detailSpan text =
+    match text == ""
+        true => ""
+        false => " <span class=\"mk-reason\">${escapeHtml text}</span>"
+
+diffHtml m =
+    "<code class=\"mk-orig\">${escapeHtml m.original}</code> <span class=\"mk-arrow\">→</span> <code class=\"mk-repl\">${escapeHtml m.replacement}</code>"
+
+type FileReport =
+    path : string
+    results : List<MutantResult>
+    score : Score
+
+fileSurvivors s = wrapAdd s.survived s.noCoverage
+
+// Files with survivors/uncovered come first; ties break by more mutants so empty files sit last.
+compareFileReports(a, b) =
+    gap = wrapSub (fileSurvivors b.score) (fileSurvivors a.score)
+    match gap == 0
+        true => wrapSub (totalOf b.score) (totalOf a.score)
+        false => gap
+
+fileReportFor(results, f) =
+    rs = filterList results (\r => r.mutant.file == f.path)
+    FileReport(path = f.path, results = rs, score = scoreOf rs)
+
+buildFileReports(events, results) =
+    raw = mapList (reportFiles(events, results)) (\f => fileReportFor(results, f))
+    listSortBy raw (\(a, b) => compareFileReports(a, b))
+
+stepFileIndex(path, st, f) =
+    found = listGet st 0 ?: 0
+    idx = listGet st 1 ?: 0
+    match found == 1
+        true => st
+        false =>
+            match f.path == path
+                true => [1, idx]
+                false => [0, wrapAdd idx 1]
+
+fileIndex(files, path) =
+    listGet (foldList files [0, 0] (\(st, f) => stepFileIndex(path, st, f))) 1 ?: 0
+
+alertDiv msg = "<div class=\"mk-alert\" role=\"alert\">${escapeHtml msg}</div>"
+
+alertsHtml(events, results, s) =
+    msgs = listConcat (incompleteLines(events, results)) (honestyLines(s, defaultMaxCompileErrorPercent ()))
+    joinWith(mapList msgs alertDiv, "\n")
+
+scoreMeter p =
+    match p
+        Some v => "<progress class=\"mk-meter\" aria-label=\"Mutation score\" max=\"100\" value=\"${percentNum v}\">${percentNum v}%</progress>"
+        _ => "<p class=\"mk-prose\">No scored mutants</p>"
+
+statCard(status, n) =
+    "<div class=\"mk-stat\"><span class=\"mk-stat-val mk-mono\">${n}</span>${badgeHtml status}</div>"
+
+summaryHtml(events, s) =
+    stats = [statCard(Killed(_0 = TestIds(ids = [])), s.killed), statCard(Timeout(_0 = Deadline(millis = 0)), s.timeout), statCard(Survived(_0 = TestIds(ids = [])), s.survived), statCard(NoCoverage, s.noCoverage), statCard(CompileError(_0 = ""), s.compileErrors), statCard(RuntimeError(_0 = ""), s.runtimeErrors), statCard(Ignored(_0 = OutOfScope), s.ignored)]
+    "<section class=\"mk-panel mk-summary\" aria-label=\"Mutation summary\"><div class=\"mk-scores\"><div class=\"mk-score-main\"><div class=\"mk-label\">Mutation score</div><div class=\"mk-score-val mk-mono\">${percentText s.mutationScore}</div>${scoreMeter s.mutationScore}<div class=\"mk-score-sub mk-mono\">Covered score: <strong>${percentText s.coveredScore}</strong> · ${totalOf s} mutants${filesNote events}</div></div><div class=\"mk-stats\">${joinWith(stats, "")}</div></div></section>"
+
+nearbyItemHtml o =
+    m = o.mutant
+    "<li>killed nearby by the same tests: <span class=\"mk-mono\">${escapeHtml m.file}:${atLeastOne m.span.startLine}:${atLeastOne m.span.startColumn}</span> <code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code> ${diffHtml m}</li>"
+
+nearbyListHtml(results, r) =
+    match nearestKills(results, r)
+        [] => ""
+        kills => "<ul class=\"mk-nearby\">${joinWith(mapList kills nearbyItemHtml, "")}</ul>"
+
+survivorItemHtml(files, results, r) =
+    m = r.mutant
+    idx = fileIndex(files, m.file)
+    line = atLeastOne m.span.startLine
+    col = atLeastOne m.span.startColumn
+    detail = htmlStatusDetail r.status
+    meta = match detail == ""
+        true => ""
+        false => "<div class=\"mk-meta mk-mono\">${escapeHtml detail}</div>"
+    "<li class=\"mk-survivor\" data-status=\"${statusName r.status}\"><div class=\"mk-row\">${badgeHtml r.status}<a class=\"mk-mono mk-loc\" href=\"#file-${idx}-line-${line}\">${escapeHtml m.file}:${line}:${col}</a><code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code></div><div class=\"mk-diff mk-mono\">${diffHtml m}</div>${meta}${nearbyListHtml(results, r)}</li>"
+
+survivorsSectionHtml(events, files, results) =
+    ordered = survivorsOrdered(defaultOps (runStartOfEvents events), results)
+    body = match ordered
+        [] => "<p class=\"mk-prose\">No survivors.</p>"
+        _ => "<ul class=\"mk-survivor-list\">${joinWith(mapList ordered (\r => survivorItemHtml(files, results, r)), "\n")}</ul>"
+    "<section class=\"mk-panel\" id=\"survivors\" aria-label=\"Survivors\"><h2 class=\"mk-heading\">Survivors (${listLength ordered})</h2>${body}</section>"
+
+mapIndexed(items, idx, acc, render) =
+    match items
+        [] => acc
+        [head, ...tail] => mapIndexed(tail, wrapAdd idx 1, listAppend acc (render(head, idx)), render)
+
+fileSummaryRow(f, idx) =
+    s = f.score
+    "<tr><td><a class=\"mk-mono\" href=\"#file-${idx}\">${escapeHtml f.path}</a></td><td>${percentText s.mutationScore}</td><td>${percentText s.coveredScore}</td><td>${totalOf s}</td><td>${s.killed}</td><td>${s.timeout}</td><td>${s.survived}</td><td>${s.noCoverage}</td><td>${s.compileErrors}</td><td>${s.runtimeErrors}</td><td>${s.ignored}</td></tr>"
+
+filesSummaryHtml files =
+    head = "<thead><tr><th>File</th><th>Score</th><th>Covered</th><th>Total</th><th>Killed</th><th>Timeout</th><th>Survived</th><th>No cov</th><th>Compile</th><th>Runtime</th><th>Ignored</th></tr></thead>"
+    rows = joinWith(mapIndexed(files, 0, [], \(f, idx) => fileSummaryRow(f, idx)), "\n")
+    "<section class=\"mk-panel\" id=\"files-summary\" aria-label=\"Files\"><h2 class=\"mk-heading\">Files (${listLength files})</h2><div class=\"mk-table-wrap\"><table class=\"mk-table\">${head}<tbody>${rows}</tbody></table></div></section>"
+
+trimCr line =
+    match endsWith(line, "\r")
+        true => dropLastByte line
+        false => line
+
+splitSourceLines src =
+    match src == ""
+        true => []
+        false =>
+            body = match endsWith(src, "\n")
+                true => dropLastByte src
+                false => src
+            mapList (split(body, "\n") ?: []) trimCr
+
+mutantRowHtml(r, idAttr) =
+    m = r.mutant
+    line = atLeastOne m.span.startLine
+    col = atLeastOne m.span.startColumn
+    "<tr class=\"mk-mut-row\"${idAttr} data-status=\"${statusName r.status}\"><td class=\"mk-ln\"></td><td class=\"mk-mut\">${badgeHtml r.status} <code class=\"mk-mono mk-op\">${escapeHtml m.operatorId}</code> <span class=\"mk-mono mk-loc\">L${line}:${col}</span> ${diffHtml m}${detailSpan (htmlStatusDetail r.status)}</td></tr>"
+
+lineHighlightClass ms =
+    hasSurv = foldList ms false (\(acc, r) => acc || statusKey r.status == "survived")
+    hasNoCov = foldList ms false (\(acc, r) => acc || statusKey r.status == "noCoverage")
+    match hasSurv
+        true => " mk-line-survived"
+        false =>
+            match hasNoCov
+                true => " mk-line-nocov"
+                false => ""
+
+renderSourceLines(fileIdx, lines, lineNo, results, acc) =
+    match lines
+        [] => acc
+        [head, ...tail] =>
+            here = filterList results (\r => atLeastOne r.mutant.span.startLine == lineNo)
+            lineRow = "<tr class=\"mk-line${lineHighlightClass here}\" id=\"file-${fileIdx}-line-${lineNo}\"><td class=\"mk-ln\">${lineNo}</td><td class=\"mk-src\"><pre>${escapeHtml head}</pre></td></tr>"
+            mutRows = mapList here (\r => mutantRowHtml(r, ""))
+            renderSourceLines(fileIdx, tail, wrapAdd lineNo 1, results, listConcat (listAppend acc lineRow) mutRows)
+
+overflowRows(fileIdx, lineCount, results) =
+    extra = filterList results (\r => atLeastOne r.mutant.span.startLine > lineCount)
+    mapList extra (\r => mutantRowHtml(r, " id=\"file-${fileIdx}-line-${atLeastOne r.mutant.span.startLine}\""))
+
+fileCodeHtml(fileIdx, f, src) =
+    lines = splitSourceLines src
+    n = listLength lines
+    rows = listConcat (renderSourceLines(fileIdx, lines, 1, f.results, [])) (overflowRows(fileIdx, n, f.results))
+    notice = match n == 0
+        true => "<p class=\"mk-prose mk-unavail\">Source unavailable</p>"
+        false => ""
+    table = match rows
+        [] => ""
+        _ => "<div class=\"mk-table-wrap\"><table class=\"mk-code\"><tbody>${joinBalanced(rows, "\n")}</tbody></table></div>"
+    "${notice}${table}"
+
+fileCardHtml(sourceOf, f, idx) =
+    s = f.score
+    openAttr = match fileSurvivors s > 0
+        true => " open"
+        false => ""
+    meta = "${percentText s.mutationScore} (covered ${percentText s.coveredScore}) · ${s.survived} survived · ${s.noCoverage} no coverage · ${counted(totalOf s, "mutant")}"
+    "<details class=\"mk-file mk-panel\" id=\"file-${idx}\"${openAttr}><summary class=\"mk-file-head\"><span class=\"mk-mono mk-file-path\">${escapeHtml f.path}</span><span class=\"mk-mono mk-file-meta\">${meta}</span></summary>${fileCodeHtml(idx, f, sourceOf f.path)}</details>"
+
+sourceSectionHtml(sourceOf, files) =
+    toolbar = "<div class=\"mk-row mk-toolbar\"><h2 class=\"mk-heading\">Source</h2><label class=\"mk-filter\"><input type=\"checkbox\" id=\"mk-survivors-only\"><span>Survivors &amp; uncovered only</span></label></div>"
+    cards = joinBalanced(mapIndexed(files, 0, [], \(f, idx) => fileCardHtml(sourceOf, f, idx)), "\n")
+    "<section class=\"mk-files\" id=\"source-files\" aria-label=\"Source files\">${toolbar}${cards}</section>"
+
+// Inline CSS using only tokens and colours from docs/design/mutantkit.css (light and dark palettes).
+htmlCssTokens () =
+    joinWith([".mk{--mk-ink:#090a10;--mk-paper:#ffffff;--mk-cobalt:#203cff;--mk-canvas:#f5f6f9;--mk-surface:#ffffff;--mk-text:#090a10;--mk-secondary:#52596a;--mk-line:#d6d9e2;--mk-border:#777f90;--mk-action:#203cff;--mk-hover:#142bcc;--mk-on-action:#ffffff;--mk-positive:#006644;--mk-negative:#af2636;--mk-warning:#885000;--mk-error:#7c27ae;--mk-sans:\"Helvetica Neue\",Helvetica,Arial,sans-serif;--mk-mono:\"SFMono-Regular\",Menlo,Consolas,monospace;color-scheme:light;color:var(--mk-text);background:var(--mk-canvas);font:1rem/1.5 var(--mk-sans)}", ".mk[data-theme=\"dark\"]{color-scheme:dark;--mk-canvas:#0c0e15;--mk-surface:#161923;--mk-text:#f6f7fd;--mk-secondary:#b4bacb;--mk-line:#353a49;--mk-border:#888fa2;--mk-action:#98acff;--mk-hover:#beccff;--mk-on-action:#090a10;--mk-positive:#63dfb3;--mk-negative:#ff919d;--mk-warning:#ffc364;--mk-error:#d5a0ff}", ".mk *,.mk *::before,.mk *::after{box-sizing:border-box}body{margin:0}.mk a{color:var(--mk-action)}.mk :focus-visible{outline:3px solid var(--mk-action);outline-offset:3px}"], "\n")
+
+htmlCssLayout () =
+    joinWith([".mk-wrap{max-width:1280px;margin:0 auto;padding:24px 16px;display:grid;gap:20px}.mk-header,.mk-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.mk-brand{display:flex;align-items:baseline;gap:12px}", ".mk-wordmark{font:italic 900 1.5rem/1 \"Arial Black\",var(--mk-sans);letter-spacing:-.04em;color:var(--mk-cobalt)}.mk[data-theme=\"dark\"] .mk-wordmark{color:var(--mk-action)}", ".mk-heading{font-size:1.25rem;font-weight:700;letter-spacing:-.025em;margin:0 0 12px}.mk-toolbar .mk-heading{margin:0}.mk-label{font:600 .75rem/1.4 var(--mk-mono);text-transform:uppercase;letter-spacing:.08em;color:var(--mk-secondary)}", ".mk-mono{font:0.8125rem/1.5 var(--mk-mono)}.mk-prose{color:var(--mk-secondary);margin:8px 0 0}.mk-panel{border:1px solid var(--mk-line);background:var(--mk-surface);padding:20px;border-radius:4px}.mk-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}", ".mk-button{display:inline-flex;align-items:center;padding:8px 14px;border-radius:4px;font:600 .875rem/1.25 var(--mk-sans);cursor:pointer;background:var(--mk-surface);color:var(--mk-text);border:1px solid var(--mk-border)}.mk-button:hover{border-color:var(--mk-action)}", ".mk-alert{border:2px solid var(--mk-negative);background:color-mix(in srgb,var(--mk-negative) 10%,var(--mk-surface));color:var(--mk-negative);padding:12px 16px;border-radius:4px;font:600 .875rem/1.5 var(--mk-mono)}", ".mk-scores{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:20px;align-items:center}@media(max-width:760px){.mk-scores{grid-template-columns:1fr}}.mk-score-val{font-size:2.5rem;font-weight:700;line-height:1.1;margin:4px 0 8px}.mk-score-sub{color:var(--mk-secondary);margin-top:8px}", ".mk-meter{display:block;width:100%;height:8px;background:var(--mk-line);border:0;appearance:none}.mk-meter::-webkit-progress-bar{background:var(--mk-line)}.mk-meter::-webkit-progress-value{background:var(--mk-action)}.mk-meter::-moz-progress-bar{background:var(--mk-action)}", ".mk-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.mk-stat{border:1px solid var(--mk-line);padding:10px;border-radius:4px;display:grid;gap:6px;justify-items:start}.mk-stat-val{font-size:1.4rem;font-weight:700}"], "\n")
+
+htmlCssBadgesAndCode () =
+    joinWith([".mk-badge{--tone:var(--mk-secondary);display:inline-flex;gap:6px;align-items:center;color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,var(--mk-surface));padding:2px 8px;border-radius:4px;font:600 .8125rem/1.4 var(--mk-mono);white-space:nowrap}.mk-badge::before{content:\"–\"/\"\";font-weight:700}", ".mk-badge[data-status=\"Killed\"]{--tone:var(--mk-positive)}.mk-badge[data-status=\"Killed\"]::before{content:\"✓\"/\"\"}.mk-badge[data-status=\"Survived\"]{--tone:var(--mk-negative)}.mk-badge[data-status=\"Survived\"]::before{content:\"◆\"/\"\"}.mk-badge[data-status=\"NoCoverage\"]{--tone:var(--mk-warning)}.mk-badge[data-status=\"NoCoverage\"]::before{content:\"○\"/\"\"}.mk-badge[data-status=\"Timeout\"]{--tone:var(--mk-action)}.mk-badge[data-status=\"Timeout\"]::before{content:\"◷\"/\"\"}.mk-badge:is([data-status=\"CompileError\"],[data-status=\"RuntimeError\"]){--tone:var(--mk-error)}.mk-badge:is([data-status=\"CompileError\"],[data-status=\"RuntimeError\"])::before{content:\"!\"/\"\"}", ".mk-table-wrap{overflow-x:auto}.mk-table{border-collapse:collapse;width:100%;font:0.8125rem/1.5 var(--mk-mono);font-variant-numeric:tabular-nums}.mk-table th,.mk-table td{text-align:left;border-bottom:1px solid var(--mk-line);padding:8px}.mk-table th{color:var(--mk-secondary);font-weight:600}", ".mk-survivor-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}.mk-survivor{border:1px solid var(--mk-line);border-left:4px solid var(--mk-negative);padding:12px;border-radius:4px;display:grid;gap:6px}.mk-survivor[data-status=\"NoCoverage\"]{border-left-color:var(--mk-warning)}", ".mk-diff{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px}.mk-orig{color:var(--mk-negative);background:color-mix(in srgb,var(--mk-negative) 9%,var(--mk-surface));padding:1px 5px;border-radius:3px;white-space:pre-wrap}.mk-repl{color:var(--mk-positive);background:color-mix(in srgb,var(--mk-positive) 9%,var(--mk-surface));padding:1px 5px;border-radius:3px;white-space:pre-wrap}", ".mk-op,.mk-meta,.mk-reason{color:var(--mk-secondary)}.mk-nearby{margin:4px 0 0 18px;padding:0;font:0.8125rem/1.5 var(--mk-mono);color:var(--mk-secondary)}.mk-filter{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:.875rem}.mk-files{display:grid;gap:12px}", ".mk-file{padding:0}.mk-file-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 18px;cursor:pointer;list-style:none}.mk-file-head::-webkit-details-marker{display:none}.mk-file-path{font-weight:700}.mk-file-meta{color:var(--mk-secondary)}.mk-unavail{padding:0 18px 14px}", ".mk-code{border-collapse:collapse;width:100%;border-top:1px solid var(--mk-line);font:0.8125rem/1.45 var(--mk-mono)}.mk-ln{width:1%;white-space:nowrap;text-align:right;padding:2px 12px;color:var(--mk-secondary);border-right:1px solid var(--mk-line);user-select:none;vertical-align:top}.mk-src{padding:2px 12px}.mk-src pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}", ".mk-line-survived{background:color-mix(in srgb,var(--mk-negative) 10%,var(--mk-surface))}.mk-line-nocov{background:color-mix(in srgb,var(--mk-warning) 10%,var(--mk-surface))}.mk-mut-row td.mk-mut{padding:6px 12px;border-bottom:1px solid var(--mk-line);background:var(--mk-canvas)}.mk-mut-row[hidden]{display:none}.mk-footer{color:var(--mk-secondary);text-align:center;padding:8px 0}", "@media(forced-colors:active){.mk-badge,.mk-meter,.mk-alert{border:1px solid CanvasText}}"], "\n")
+
+htmlScript () =
+    "(()=>{const r=document.documentElement,b=document.getElementById(\"mk-theme\"),f=document.getElementById(\"mk-survivors-only\");const set=d=>{r.dataset.theme=d?\"dark\":\"light\";b.textContent=d?\"Light theme\":\"Dark theme\"};set(matchMedia(\"(prefers-color-scheme: dark)\").matches);b.addEventListener(\"click\",()=>set(r.dataset.theme!==\"dark\"));f.addEventListener(\"change\",()=>{const only=f.checked;document.querySelectorAll(\".mk-mut-row\").forEach(row=>{const st=row.dataset.status;row.hidden=only&&st!==\"Survived\"&&st!==\"NoCoverage\"})})})();"
+
+htmlReport(events, sourceOf) =
+    results = finishedOf events
+    s = scoreOf results
+    files = buildFileReports(events, results)
+    css = joinWith([htmlCssTokens (), htmlCssLayout (), htmlCssBadgesAndCode ()], "\n")
+    alerts = alertsHtml(events, results, s)
+    header = "<header class=\"mk-header\"><div class=\"mk-brand\"><span class=\"mk-wordmark\">MutantKit</span><span class=\"mk-label\">Mutation Testing Report</span></div><button id=\"mk-theme\" class=\"mk-button\" type=\"button\">Dark theme</button></header>"
+    parts = filterList [header, alerts, summaryHtml(events, s), survivorsSectionHtml(events, files, results), filesSummaryHtml files, sourceSectionHtml(sourceOf, files), "<footer class=\"mk-footer mk-mono\">Generated by MutantKit</footer>"] (\p => p != "")
+    body = joinWith(parts, "\n")
+    "<!DOCTYPE html>\n<html lang=\"en\" class=\"mk\" data-theme=\"light\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>MutantKit — Mutation Testing Report</title>\n<style>\n${css}\n</style>\n</head>\n<body>\n<div class=\"mk-wrap\">\n${body}\n</div>\n<script>${htmlScript ()}</script>\n</body>\n</html>\n"

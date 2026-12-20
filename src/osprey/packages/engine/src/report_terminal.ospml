@@ -27,28 +27,28 @@ type EscapedStep =
     piece : string
     next : int
 
-// One escaped token starting at byte `i`: C1 controls become `\u00HH`, ASCII controls/DEL/`\` become `\xHH`/`\\`,
+// One escaped token starting at byte `i`: C1 controls become `\u00HH`, ASCII bytes go through `onAscii`,
 // and valid multi-byte UTF-8 characters stay intact as one unit so truncation never splits them [SAFETY-INPUT].
-escapedStep(text, i, n) =
+escapedStepWith(text, i, n, onAscii) =
     match isC1(text, i)
         true => EscapedStep(piece = c1Escape (byteAt text (wrapAdd i 1) ?: 0), next = wrapAdd i 2)
         false =>
             b = byteAt text i ?: 0
             match b < 128
-                true => EscapedStep(piece = escapeByte(text, i), next = wrapAdd i 1)
+                true => EscapedStep(piece = onAscii(text, i), next = wrapAdd i 1)
                 false =>
                     end = min (wrapAdd i (utf8Width b)) n
                     EscapedStep(piece = substring(text, i, end) ?: "", next = end)
 
-escapeFrom(text, i, n, acc) =
+escapeAllWith(text, i, n, acc, onAscii) =
     match i >= n
         true => acc
         false =>
-            step = escapedStep(text, i, n)
-            escapeFrom(text, step.next, n, "${acc}${step.piece}")
+            step = escapedStepWith(text, i, n, onAscii)
+            escapeAllWith(text, step.next, n, "${acc}${step.piece}", onAscii)
 
 // Control bytes, C1 controls and `\` become visible escapes; everything else, UTF-8 included, is kept.
-escapeTerminal text = escapeFrom(text, 0, byteLength text, "")
+escapeTerminal text = escapeAllWith(text, 0, byteLength text, "", \(t, i) => escapeByte(t, i))
 
 // Maximum escaped bytes shown for the first line of a mutant's original or replacement [REPORT-TERMINAL].
 maxSnippetBytes () = 60
@@ -61,7 +61,7 @@ snippetFrom(text, i, n, acc) =
             match b == 10 || b == 13
                 true => "${acc}..."
                 false =>
-                    step = escapedStep(text, i, n)
+                    step = escapedStepWith(text, i, n, \(t, idx) => escapeByte(t, idx))
                     match wrapAdd (byteLength acc) (byteLength step.piece) > maxSnippetBytes ()
                         true => "${acc}..."
                         false => snippetFrom(text, step.next, n, "${acc}${step.piece}")
@@ -145,7 +145,7 @@ nearbyInto(r, acc, other) =
 
 keepNearest(acc, other) =
     match listLength acc < maxNearbyKills
-        true => listAppend acc "    killed nearby by the same tests: ${editText other.mutant}"
+        true => listAppend acc other
         false => acc
 
 // Nearest line first; at the same distance, earlier in the file first, so the order never depends on the sort.
@@ -155,30 +155,28 @@ closer(r, a, b) =
         true => wrapSub a.mutant.span.startByte b.mutant.span.startByte
         false => gap
 
-survivorLines(results, r) =
+nearestKills(results, r) =
     kills = foldList results [] (\(acc, o) => nearbyInto(r, acc, o))
     nearest = listSortBy kills (\(a, b) => closer(r, a, b))
-    listConcat [survivorLine r] (foldList nearest [] (\(acc, o) => keepNearest(acc, o)))
+    foldList nearest [] (\(acc, o) => keepNearest(acc, o))
 
-lineIfRank(ops, results, rank, acc, r) =
-    match survivorRank(ops, r) == rank
-        true => listConcat acc (survivorLines(results, r))
-        false => acc
+survivorLines(results, r) =
+    near = mapList (nearestKills(results, r)) (\o => "    killed nearby by the same tests: ${editText o.mutant}")
+    listConcat [survivorLine r] near
 
-linesOfRank(ops, results, rank) =
-    foldList results [] (\(acc, r) => lineIfRank(ops, results, rank, acc, r))
+survivorsOfRank(ops, results, rank) =
+    filterList results (\r => survivorRank(ops, r) == rank)
 
-countSurvivor(ops, n, r) =
-    match survivorRank(ops, r) < 0
-        true => n
-        false => wrapAdd n 1
-
-survivorCount(ops, results) = foldList results 0 (\(n, r) => countSurvivor(ops, n, r))
+// Survivors in [REPORT-SURVIVOR] actionable order: covered before uncovered, default operators before others.
+survivorsOrdered(ops, results) =
+    foldList [0, 1, 2, 3] [] (\(acc, rank) => listConcat acc (survivorsOfRank(ops, results, rank)))
 
 // One decimal, rounded down, so a score is never shown higher than it is.
+percentNum v = "${floor (v * 10.0) / 10.0}"
+
 percentText p =
     match p
-        Some v => "${floor (v * 10.0) / 10.0}%"
+        Some v => "${percentNum v}%"
         _ => "n/a"
 
 listedCountInto(acc, e) =
@@ -226,13 +224,24 @@ incompleteLines(events, results) =
         true => []
         false => ["RUN INCOMPLETE: no RunFinished event, so ${wrapSub (listLength results) (scoreOf results).ignored} of ${foldList events "an unknown number of" (\(acc, e) => toRunInto(acc, e))} mutants to run have a verdict and the score is partial [SCORE-HONEST]"]
 
-terminalReport(events, maxCompileErrorPercent) =
+reportPathsLine folder =
+    dir = trimSlash folder
+    "Reports: ${escapeTerminal "${dir}/${htmlFileName ()}"}, ${escapeTerminal "${dir}/${elementsFileName ()}"}"
+
+optionalNoteLines note =
+    match note == ""
+        true => []
+        false => [note]
+
+terminalReport(events, maxCompileErrorPercent, folder, note) =
     results = finishedOf events
     ops = defaultOps (runStartOfEvents events)
-    survivors = foldList [0, 1, 2, 3] [] (\(acc, rank) => listConcat acc (linesOfRank(ops, results, rank)))
+    ordered = survivorsOrdered(ops, results)
+    survivors = foldList ordered [] (\(acc, r) => listConcat acc (survivorLines(results, r)))
     s = scoreOf results
-    head = match survivors
+    head = match ordered
         [] => ["No survivors."]
-        _ => listConcat ["Survivors (${survivorCount(ops, results)}):"] survivors
+        _ => listConcat ["Survivors (${listLength ordered}):"] survivors
     tail = ["MutantKit: ${countsLine(s, events)}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
-    joinWith(listConcat (listConcat (listConcat head tail) (honestyLines(s, maxCompileErrorPercent))) (incompleteLines(events, results)), "\n")
+    body = listConcat (listConcat (listConcat head tail) (honestyLines(s, maxCompileErrorPercent))) (incompleteLines(events, results))
+    joinWith(listConcat (listConcat body (optionalNoteLines note)) [reportPathsLine folder], "\n")

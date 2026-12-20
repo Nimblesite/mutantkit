@@ -932,4 +932,183 @@ theorem valid_ascii_non_nul_accepted (bs : List Nat) (h : ∀ b ∈ bs, 1 ≤ b 
       simp only [Bool.false_or, hne]
       exact ih (fun b hb => h b (List.mem_cons_of_mem b0 hb))
 
+/-! ## HTML reporter escaping and mutant-line placement [REPORT-FORMATS] [SAFETY-INPUT] [MODEL-SKIP] -/
+
+/-- Hex digit ASCII byte (`'0'..'9'`, `'a'..'f'`) for `n < 16`, mirroring `hexDigit` in `report_terminal.ospml`. -/
+def hexDigitByte (n : Nat) : Nat :=
+  if n < 10 then 48 + n else 87 + n
+
+/-- Safe ASCII byte for HTML text/attribute content: never `<`, `>`, `"`, `'`, DEL, or a raw C0 control
+other than horizontal tab (`\t`) and line feed (`\n`) [SAFETY-INPUT]. -/
+def isHtmlSafeByte (b : Nat) : Prop :=
+  b ≠ 60 ∧ b ≠ 62 ∧ b ≠ 34 ∧ b ≠ 39 ∧ (b ≥ 32 ∨ b = 9 ∨ b = 10) ∧ b ≠ 127
+
+private theorem hexDigitByte_safe (n : Nat) (hn : n < 16) : isHtmlSafeByte (hexDigitByte n) := by
+  unfold hexDigitByte isHtmlSafeByte
+  split <;> omega
+
+/-- `escapeHtmlByte` in `report_html.ospml` for any ASCII byte `b < 128`. -/
+def escapeHtmlByte (b : Nat) : List Nat :=
+  if b = 38 then [38, 97, 109, 112, 59]           -- `&amp;`
+  else if b = 60 then [38, 108, 116, 59]          -- `&lt;`
+  else if b = 62 then [38, 103, 116, 59]          -- `&gt;`
+  else if b = 34 then [38, 113, 117, 111, 116, 59] -- `&quot;`
+  else if b = 39 then [38, 35, 51, 57, 59]        -- `&#39;`
+  else if b = 9 || b = 10 then [b]
+  else if b < 32 || b = 127 then [92, 120, hexDigitByte (b / 16), hexDigitByte (b % 16)]
+  else [b]
+
+/-- `c1Escape` in `report_html.ospml` / `report_terminal.ospml` for the second byte of a C1 control (`U+0080..U+009F`). -/
+def escapeC1Bytes (next : Nat) : List Nat :=
+  [92, 117, 48, 48, hexDigitByte (next / 16), hexDigitByte (next % 16)]
+
+/-- `escapeHtmlFrom` in `report_html.ospml`: escapes HTML specials, C0 controls (except `\t`/`\n`), DEL and C1
+controls (`0xC2 0x80..0x9F`), keeping valid non-control UTF-8 bytes intact [SAFETY-INPUT]. -/
+def escapeHtmlBytes : List Nat → List Nat
+  | [] => []
+  | b :: rest =>
+    if b = 194 then
+      match rest with
+      | b1 :: tl =>
+        if 128 ≤ b1 ∧ b1 < 160 then escapeC1Bytes b1 ++ escapeHtmlBytes tl
+        else 194 :: escapeHtmlBytes (b1 :: tl)
+      | [] => [194]
+    else
+      (if b < 128 then escapeHtmlByte b else [b]) ++ escapeHtmlBytes rest
+termination_by bs => bs.length
+
+private theorem escapeHtmlByte_safe (b : Nat) (hb : b < 128) :
+    ∀ c ∈ escapeHtmlByte b, isHtmlSafeByte c := by
+  unfold escapeHtmlByte
+  split
+  · intro c hc; simp [isHtmlSafeByte] at hc ⊢; omega
+  · split
+    · intro c hc; simp [isHtmlSafeByte] at hc ⊢; omega
+    · split
+      · intro c hc; simp [isHtmlSafeByte] at hc ⊢; omega
+      · split
+        · intro c hc; simp [isHtmlSafeByte] at hc ⊢; omega
+        · split
+          · intro c hc; simp [isHtmlSafeByte] at hc ⊢; omega
+          · split
+            · rename_i h910; intro c hc; simp at hc; subst hc; simp [isHtmlSafeByte] at h910 ⊢; omega
+            · split
+              · intro c hc
+                simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+                rcases hc with rfl | rfl | rfl | rfl
+                · simp [isHtmlSafeByte]
+                · simp [isHtmlSafeByte]
+                · exact hexDigitByte_safe (b / 16) (by omega)
+                · exact hexDigitByte_safe (b % 16) (by omega)
+              · rename_i h1 h2 h3 h4 h5 h6 h7
+                intro c hc; simp at hc; subst hc
+                simp only [Bool.or_eq_true, decide_eq_true_eq] at h6 h7
+                unfold isHtmlSafeByte; omega
+
+private theorem escapeC1Bytes_safe (b : Nat) (hb : b < 256) :
+    ∀ c ∈ escapeC1Bytes b, isHtmlSafeByte c := by
+  intro c hc
+  simp only [escapeC1Bytes, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · simp [isHtmlSafeByte]
+  · exact hexDigitByte_safe (b / 16) (by omega)
+  · exact hexDigitByte_safe (b % 16) (by omega)
+
+/-- No untrusted byte sequence can ever emit raw `<`, `>`, `"`, `'`, DEL, or a raw C0 control (other than
+`\t` and `\n`) through `escapeHtmlBytes` [SAFETY-INPUT]. -/
+theorem html_escape_no_dangerous_byte (bs : List Nat) (hbound : ∀ b ∈ bs, b < 256) :
+    ∀ c ∈ escapeHtmlBytes bs, isHtmlSafeByte c := by
+  match bs with
+  | [] => intro c hc; simp [escapeHtmlBytes] at hc
+  | b :: rest =>
+    intro c hc
+    unfold escapeHtmlBytes at hc
+    split at hc
+    · cases rest with
+      | nil =>
+        simp at hc; subst hc; simp [isHtmlSafeByte]
+      | cons b1 tl =>
+        dsimp only at hc
+        split at hc
+        · rcases List.mem_append.mp hc with hhead | htail
+          · exact escapeC1Bytes_safe b1 (hbound b1 (by simp)) c hhead
+          · exact html_escape_no_dangerous_byte tl (fun x hx => hbound x (by simp [hx])) c htail
+        · rcases List.mem_cons.mp hc with rfl | htail
+          · simp [isHtmlSafeByte]
+          · exact html_escape_no_dangerous_byte (b1 :: tl) (fun x hx => hbound x (by simp [hx])) c htail
+    · rcases List.mem_append.mp hc with hhead | htail
+      · split at hhead
+        · rename_i hlt; exact escapeHtmlByte_safe b hlt c hhead
+        · rename_i hge; simp at hhead; subst hhead; unfold isHtmlSafeByte; omega
+      · exact html_escape_no_dangerous_byte rest (fun x hx => hbound x (by simp [hx])) c htail
+termination_by bs.length
+
+/-- Printable ASCII outside `& < > " '` passes through `escapeHtmlByte` unchanged. -/
+theorem html_escape_preserves_safe_ascii (b : Nat)
+    (hlo : 32 ≤ b) (hhi : b < 127)
+    (hamp : b ≠ 38) (hlt : b ≠ 60) (hgt : b ≠ 62) (hq : b ≠ 34) (hap : b ≠ 39) :
+    escapeHtmlByte b = [b] := by
+  unfold escapeHtmlByte
+  have hnot1 : (b = 9 || b = 10) = false := by simp; omega
+  have hnot2 : (b < 32 || b = 127) = false := by simp; omega
+  simp [hamp, hlt, hgt, hq, hap, hnot1, hnot2]
+
+/-- `atLeastOne` in `report_elements.ospml` / `report_html.ospml`: lines count from 1, whatever an untrusted
+event span reports. -/
+def clampedLine (n : Int) : Nat := if n < 1 then 1 else n.toNat
+
+theorem clampedLine_pos (n : Int) : 1 ≤ clampedLine n := by
+  unfold clampedLine
+  split <;> omega
+
+/-- Mutants placed on 1-based line `line`. -/
+def mutantsAtLine (line : Nat) (ms : List Int) : Nat :=
+  (ms.filter (fun l => clampedLine l == line)).length
+
+/-- Mutants whose line falls past the end of the source (`lineCount = 0` when source is unavailable). -/
+def mutantsAfterEnd (lineCount : Nat) (ms : List Int) : Nat :=
+  (ms.filter (fun l => lineCount < clampedLine l)).length
+
+/-- Total mutants rendered across lines `1..lineCount`. -/
+def mutantsInLines : Nat → List Int → Nat
+  | 0, _ => 0
+  | n + 1, ms => mutantsInLines n ms + mutantsAtLine (n + 1) ms
+
+private theorem mutantsAtLine_add_afterEnd (n : Nat) (ms : List Int) :
+    mutantsAtLine (n + 1) ms + mutantsAfterEnd (n + 1) ms = mutantsAfterEnd n ms := by
+  unfold mutantsAtLine mutantsAfterEnd
+  induction ms with
+  | nil => simp
+  | cons m rest ihr =>
+    simp only [List.filter_cons]
+    by_cases h1 : clampedLine m = n + 1
+    · simp [h1]; omega
+    · by_cases h2 : n + 1 < clampedLine m
+      · have hgt0 : n < clampedLine m := by omega
+        simp [h1, h2, hgt0]; omega
+      · have hgt0 : ¬(n < clampedLine m) := by omega
+        simp [h1, h2, hgt0]; exact ihr
+
+/-- Every mutant of a file is rendered at exactly one place — on its 1-based source line or in the trailing
+overflow section when source is shorter or unavailable: nothing disappears and nothing is duplicated
+[REPORT-FORMATS] [MODEL-SKIP]. -/
+theorem html_lines_partition_mutants (lineCount : Nat) (ms : List Int) :
+    mutantsInLines lineCount ms + mutantsAfterEnd lineCount ms = ms.length := by
+  induction lineCount with
+  | zero =>
+    simp only [mutantsInLines, Nat.zero_add, mutantsAfterEnd]
+    have hall : ms.filter (fun l => decide (0 < clampedLine l)) = ms := by
+      apply List.filter_eq_self.mpr
+      intro l _
+      have := clampedLine_pos l
+      simp; omega
+    simpa using congrArg List.length hall
+  | succ n ih =>
+    have hsplit := mutantsAtLine_add_afterEnd n ms
+    simp only [mutantsInLines]
+    omega
+
 end MutantKit

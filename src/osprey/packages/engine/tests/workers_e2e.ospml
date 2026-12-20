@@ -67,8 +67,9 @@ testRunParallelWorkers () =
     cmd = ["--build", "sh", "build.sh", "--test", "sh", "-c", "grep -q HANG calc.src && sleep 30; grep -q 'a + b' calc.src && grep -q 'é + c' \"data é.src\""]
     r1 = runJobs(project, "j1", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], cmd)
     expect r1.code 0
+    body1 = reportBodyFor(r1, "${base}/j1")
     sig1 = eventSignature "${base}/j1"
-    forEachList [["j4", "--jobs", "4"], ["j10", "--jobs", "10"], ["jdef"]] (\cfg => checkSameRun(project, base, skip, cmd, cfg, r1.text, sig1))
+    forEachList [["j4", "--jobs", "4"], ["j10", "--jobs", "10"], ["jdef"]] (\cfg => checkSameRun(project, base, skip, cmd, cfg, body1, sig1))
     checkOutOfOrderAndSpeedup(project, base)
     checkZeroRunnable(project, base, skip)
     expect [textOf "${project}/calc.src", textOf "${project}/data é.src"] [calcText (), dataText ()]
@@ -78,11 +79,11 @@ expectRunClean(folder, wantSig) =
     expect (eventSignature folder) wantSig
     noWorkspace folder
 
-checkSameRun(project, base, skip, cmd, cfg, wantText, wantSig) =
+checkSameRun(project, base, skip, cmd, cfg, wantBody, wantSig) =
     name = listGet cfg 0 ?: ""
     flags = listConcat (listDrop cfg 1) ["--threshold", "50"]
     out = runJobs(project, name, mainMutants (), [skip], flags, cmd)
-    expect (outcomeText out) "0|${wantText}"
+    expect (reportBodyFor(out, "${base}/${name}")) wantBody
     expectRunClean("${base}/${name}", wantSig)
 
 parRun(project, name, marks, mode) =
@@ -131,7 +132,7 @@ checkJobsPair(project, base, mutants, wantSig, code, threshold, tag, suffix, cmd
     r1 = runOne "1"
     r2 = runOne "2"
     expect [r1.code, r2.code] [code, code]
-    expect (outcomeText r2) "${code}|${r1.text}${suffix}"
+    expect (reportBodyFor(r2, "${base}/${tag}2")) "${reportBodyFor(r1, "${base}/${tag}1")}${suffix}"
     expect [eventSignature "${base}/${tag}1", eventSignature "${base}/${tag}2"] [wantSig, wantSig]
     forEachList ["${tag}1", "${tag}2"] (\n => noWorkspace "${base}/${n}")
 
@@ -204,7 +205,7 @@ testRunLoadIsNeverAKill () =
     base = wsBase ()
     alone = loadRun(project, "load1", "1", [freshDir "${base}/locks1"])
     beside = loadRun(project, "load2", "2", [freshDir "${base}/locks2"])
-    expect (outcomeText beside) (outcomeText alone)
+    expect (reportBodyFor(beside, "${base}/load2")) (reportBodyFor(alone, "${base}/load1"))
     expect [eventSignature "${base}/load1", eventSignature "${base}/load2"] [allSurvived (), allSurvived ()]
     forEachList ["load1", "load2"] (\n => noWorkspace "${base}/${n}")
     red = loadRun(project, "load3", "2", [freshDir "${base}/locks3", "unstable"])
@@ -217,7 +218,7 @@ testRunLoadIsNeverAKill () =
 conflictCmd(base, dir, limit, mode) =
     thenTest ["sh", "conflict.sh", "${base}/${dir}", limit, mode]
 
-checkDowngrade(project, base, mutants, aloneText, wantSig, row) =
+checkDowngrade(project, base, mutants, aloneBody, wantSig, row) =
     name = listGet row 0 ?: ""
     jobs = listGet row 1 ?: ""
     mode = listGet row 4 ?: ""
@@ -226,7 +227,7 @@ checkDowngrade(project, base, mutants, aloneText, wantSig, row) =
         false => ["--jobs", jobs]
     out = runJobs(project, name, mutants, [], extra, conflictCmd(base, listGet row 2 ?: "", listGet row 3 ?: "", mode))
     note = "Ran ${listGet row 5 ?: ""}, not ${jobs}: the unmutated tests failed when ${jobs} copies ran at once"
-    expect (outcomeText out) "0|${aloneText}\n${note}"
+    expect (reportBodyFor(out, "${base}/${name}")) "${aloneBody}\n${note}"
     expectRunClean("${base}/${name}", wantSig)
 
 // Side-by-side unmutated baseline halves workers when N copies conflict or time out (down to 2 or 1), keeping exact
@@ -238,10 +239,11 @@ testRunLoadedBaselineAndHalving () =
     mutants = listConcat [killer ()] (firstOf(taggedMutants (), 3))
     alone = runJobs(project, "cf1", mutants, [], ["--jobs", "1"], conflictCmd(base, "c1", "1", "fail"))
     expect alone.code 0
+    aloneBody = reportBodyFor(alone, "${base}/cf1")
     sig = ["k:killed", "m0:survived", "m1:survived", "m2:survived"]
     expect (eventSignature "${base}/cf1") sig
     cases = [["cf4-1", "4", "c41", "1", "fail", "1 worker"], ["cf4-2", "4", "c42", "2", "fail", "2 workers"], ["cf2-to", "2", "c2t", "1", "hang", "1 worker"]]
-    forEachList cases (\row => checkDowngrade(project, base, mutants, alone.text, sig, row))
+    forEachList cases (\row => checkDowngrade(project, base, mutants, aloneBody, sig, row))
     runsLog = "${base}/slowload.log"
     loaded = runWith(project, "slow2", firstOf(taggedMutants (), 2), [], listConcat ["--exec", helperForTests (), "--jobs", "2", "--deadline-factor", "150", "--deadline-slack", "100"] (thenTest ["sh", "slowload.sh", runsLog]))
     expect [loaded.code, count(textOf runsLog, "worker-")] [0, 2]

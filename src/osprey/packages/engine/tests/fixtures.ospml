@@ -153,9 +153,15 @@ runCat(project, out, reply, extra) =
 // The run's scratch workspace folder is gone [SAFETY-CLEANUP].
 noWorkspace folder = noDir "${folder}/workspace"
 
+// Terminal report body before the final `Reports: ...` line for `folder`, asserting that final line matches.
+reportBodyFor(out, folder) =
+    suffix = "\n${reportPathsLine folder}"
+    expect (endsWith(out.text, suffix)) true
+    "${out.code}|${substring(out.text, 0, wrapSub (byteLength out.text) (byteLength suffix)) ?: ""}"
+
 // An unfinished run folder rebuilds as incomplete and leaves no workspace behind [SCORE-HONEST] [SAFETY-CLEANUP].
 expectIncomplete(folder, what) =
-    expect (endsWith((cliMain ["report", folder]).text, incomplete what)) true
+    expect (endsWith((cliMain ["report", folder]).text, "${incomplete what}\n${reportPathsLine folder}")) true
     noWorkspace folder
 
 // The run folder's events file contains `needle`.
