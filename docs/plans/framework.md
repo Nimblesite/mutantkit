@@ -72,7 +72,8 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 ## Phase 5: reports people act on [REPORT-SURVIVOR]
 
-- [ ] `html`, `junit`, `markdown`, `events` reporters ([REPORT-FORMATS]); `mutantkit report` rebuilds them from a run folder ([REPORT-EVENTS])
+- [x] `html` reporter (`mutation-report.html`, self-contained offline file with MutantKit tokens, both scores, counts, survivors first, per-file totals, and source lines with every mutant at its line; rebuilt by `mutantkit report` from `events.jsonl`) ([REPORT-FORMATS], [REPORT-HTML], [REPORT-EVENTS]): `report_html.ospml` (0a0e943, f547dd0)
+- [ ] `junit`, `markdown` reporters ([REPORT-FORMATS]); `mutantkit report` rebuilds them from a run folder ([REPORT-EVENTS])
 - [ ] Survivor tasks and `mutantkit run --mutant <id>` ([REPORT-AGENT])
 - [ ] `--threshold` and `--ratchet` ([SCORE-THRESHOLD])
 - [ ] Presets ([CONFIG-PRESET]); `mutantkit plugins`
