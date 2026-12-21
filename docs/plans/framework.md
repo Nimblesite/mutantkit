@@ -9,16 +9,16 @@ Rust is banned. Nothing is added to `src/toolchain/`; each crate is replaced in 
 - [x] `mutantkit-ospreyast` → an Osprey program over `osprey --ast-json` (`src/osprey/packages/generator-osprey`); its e2e tests and the Osprey conformance fixture pass unchanged against the port, and the legacy Rust crate is deleted ([GENERATOR-OSPREY]) (8d98ad1, fa636d9)
 - [x] The `python` example generator in Osprey over the project interpreter's `ast` (rank 2b), on the shared generator library; `tests/fixtures/conform/python` and every list and run step of the round trip pass on it with the same survivors ([GENERATOR-EXAMPLES], [GENERATOR-SHARED], [CONFORM-SUITE]) (ede2f27, 375ae10)
 - [x] `mutantkit-treesitter`, `packs/` and every Dart fixture that needs them deleted, in the commit after the `python` generator lands; nothing in this repository parses Dart ([GENERATOR-PARSER], [GENERATOR-EXAMPLES]) (ce57dfc)
-- [ ] `mutantkit-exec` → Osprey's process builtins when osprey#786, #787 and #788 ship; its e2e cases become engine tests ([RUNNER-COMMAND-EXEC])
-- [x] `mutantkit-model` deleted; the round trip is Osprey against the shared conformance corpus, and the helper's tests assert its exact status JSON ([MODEL-SOURCE])
-- [ ] `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor deleted; the version moves to the Osprey package manifest ([RELEASE-VERSION]); `make _lint` fails on any `.rs` or `Cargo.toml` in the tree
+- [x] `mutantkit-exec` → Osprey's process builtins (`spawnArgv`, `killProcess`, `awaitProcess`, `cleanupProcess`) on Osprey `0.49.0` (`osprey#786`, `#787`, `#788`); its e2e cases moved into engine `process_exec_e2e.ospml` ([RUNNER-COMMAND-EXEC]) (596477b)
+- [x] `mutantkit-model` deleted; the round trip is Osprey against the shared conformance corpus, and the helper's tests assert its exact status JSON ([MODEL-SOURCE]) (633b6b9)
+- [x] `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor deleted; the version moved to the Osprey package manifests (`src/osprey/packages/*/osprey.toml`, [RELEASE-VERSION]); `make _lint` fails on any `.rs`, `Cargo.toml` or `Cargo.lock` in the tree (596477b)
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
-Full 0.47.0 gap list, upstream issues and temporary workarounds live in [osprey-gaps.md](osprey-gaps.md).
+Full 0.49.0 gap list, upstream issues and temporary workarounds live in [osprey-gaps.md](osprey-gaps.md).
 
-- [ ] Delete `mutantkit-exec` and run/kill from Osprey ([RUNNER-COMMAND-EXEC]): 0.47.0 shipped process-group `killProcess` ([osprey#765](https://github.com/Nimblesite/osprey/issues/765)) and parent-death cleanup ([osprey#770](https://github.com/Nimblesite/osprey/issues/770)), still blocked on killable `argv`+`cwd` with file/null stdio and no pipe hang ([osprey#786](https://github.com/Nimblesite/osprey/issues/786)), new-session descendants ([osprey#787](https://github.com/Nimblesite/osprey/issues/787)), and exit-vs-signal status ([osprey#788](https://github.com/Nimblesite/osprey/issues/788)). Worked around until then (787b8d1)
-- [ ] Unblock Rank 1 in-process C-interface generators when C FFI ships multi-parameter externs, structs by value, and pointer reads ([osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798), [GENERATOR-PARSER])
+- [x] Delete `mutantkit-exec` and run/kill from Osprey ([RUNNER-COMMAND-EXEC]): `osprey#786`, `#787` and `#788` shipped in `0.48.0`/`0.49.0`; remaining edge cases tracked in [osprey#818](https://github.com/Nimblesite/osprey/issues/818) (596477b)
+- [x] Unblock Rank 1 in-process C-interface generators: C FFI multi-parameter ML externs, structs by value, and `Ptr` reads shipped in `0.48.0`/`0.49.0` ([osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798), [GENERATOR-PARSER]) (596477b)
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
@@ -27,7 +27,7 @@ Full 0.47.0 gap list, upstream issues and temporary workarounds live in [osprey-
 
 ## Phase 2: a walking skeleton, slow and correct
 
-The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Running end to end; process kills go through `mutantkit-exec` until Phase 0 ships.
+The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Running end to end directly on Osprey's process builtins.
 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
 - [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (9205dfc)
@@ -56,7 +56,7 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 - [x] The shared generator library: contract and framing, mutant ids, `core/` operator tables, suppression comments, the span check and the input checks, lifted out of `generator-osprey` so a generator is a parser binding and a walk ([GENERATOR-SHARED]) (431b400, 375ae10)
 - [x] The `python` example generator (Phase R) ([GENERATOR-EXAMPLES]) (ede2f27, 375ae10)
-- [ ] One example generator over a first-party C interface, in process (rank 1, blocked on [osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798)): candidates Prism for Ruby and libclang for C, dynamically loaded from the project's toolchain rather than bundled; its spec declaring its rank, corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
+- [ ] One example generator over a first-party C interface, in process (rank 1, unblocked by Osprey 0.48.0/0.49.0): candidates Prism for Ruby and libclang for C, dynamically loaded from the project's toolchain rather than bundled; its spec declaring its rank, corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
 - [x] Generator conformance reports, per generator, the share of default mutants that did not compile; enforces per-generator rank specs, build-before-test for untyped generators, Rank 3 corpus-compile proof, and Rank 4 written-reason checks ([GENERATOR-PARSER], [GENERATOR-CONTRACT], [OPERATOR-DEFAULT-SET]) (2593eca)
 - [ ] `mutantkit.suppress.toml` (suppress by mutant id with mandatory reason, error on unmatched suppression) and equivalence-rule soundness corpus checks in generator conformance ([FILTER-SUPPRESS], [FILTER-ARID], [FILTER-EQUIV-RULES])
 
@@ -98,7 +98,7 @@ Done in the dart_mutant repository, by its own pull requests.
 
 The generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
 
-- [x] Osprey AST generator program plugin (`mutantkit-ospreyast`, now in Osprey under `src/osprey/packages/generator-osprey`) over `osprey --ast-json`, verifying exact byte spans across flavors, with an Osprey conformance fixture proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8)
+- [x] Osprey AST generator program plugin (`mutantkit-ospreyast`, in Osprey under `src/osprey/packages/generator-osprey`) over first-party `osprey --ast-json` (rank 2b) verifying exact byte spans across both main flavors (ML `.ospml` and Default `.osp`), with end-to-end conformance fixtures proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`, `tests/fixtures/conform/osprey-default`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8, c67565c, d423099)
 - [ ] The type-aware Osprey generator in the Osprey repository over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
 - [ ] `osprey mutate` as the `osprey` preset ([MIGRATE-OSPREY], [CONFIG-PRESET])
 - [ ] Generator conformance per flavor, and the Dart flavor compared with dart_mutant's `dart` generator on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])
@@ -132,7 +132,7 @@ From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduce
 
 Toolchain review leads (`v0.3.0` release review):
 
-- [ ] T1. `mutantkit-exec` on Windows: `cmd.spawn()` runs before `AssignProcessToJobObject` (`CREATE_SUSPENDED` race), `Instant::now() + Duration::from_millis(u64::MAX)` can overflow QPC after spawn, no `SetConsoleCtrlHandler`, and `open_parent()` uses `CreateToolhelp32Snapshot` after startup ([RUNNER-COMMAND-EXEC], [SAFETY-CLEANUP]) — Windows-only (round-2 L-new-4); cannot reproduce on macOS, verify and fix on a Windows runner
+- ~~T1. `mutantkit-exec` on Windows~~ — deleted: `mutantkit-exec` was replaced by Osprey `0.49.0`'s native `spawnArgv` and deleted in `596477b` ([ARCH-OSPREY-ONLY], [RUNNER-COMMAND-EXEC]).
 - [x] T2. `mutantkit-exec` `--stdin` followed symlinks instead of refusing them like `--status`/`--stdout`/`--stderr` ([SAFETY-INPUT]) (5c621f2)
 - [x] T5. `packs/dart/queries/enclosing.scm` omitted `member_declaration`, so editing a sibling method in a class shifted constructor mutant IDs ([MODEL-MUTANT-ID]) (5c621f2)
 - [x] T6 (round-2 L-new-1). `mutantkit-exec` left an empty newly created `--stdout` file behind when `--stderr` or `--stdin` setup failed ([SAFETY-CLEANUP]) — fixed by opening `--stdin` before output files and removing `--stdout` if `--stderr` fails (c4efe33)

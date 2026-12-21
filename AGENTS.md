@@ -2,11 +2,11 @@
 
 **MutantKit:** a mutation testing framework for any language and any test tool. The engine is Osprey (ML flavor by default; another flavor where it is simpler). Languages are generators, test tools are runners, both behind one contract. [dart_mutant](https://github.com/Nimblesite/dart_mutant) and Osprey's own mutation testing are thin layers over it.
 
-🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. The Rust under `src/toolchain/` is legacy: its only allowed change is being replaced in Osprey and deleted ([the plan](docs/plans/framework.md), first workstream). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
+🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. Zero Rust remains in the tree (`make _lint` rejects any `.rs` or `Cargo.toml`). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey`) are in code; Phase R removes the last legacy Rust crate (`mutantkit-exec`). Until osprey#786, #787 and #788 ship, every command runs under `mutantkit-exec` ([docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md)): ❌ a `runArgv` of a user command without it; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
+**Stage:** Phase R (zero Rust) is done; Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey` over `osprey --ast-json` for both default `.osp` and ML `.ospml` flavors) are in code. Every build, test and program-plugin command runs through Osprey 0.49.0's `spawnArgv` + `killProcess` + `cleanupProcess` (`runner_command.ospml`): ❌ a raw `runArgv` of a user command without deadlines and tree cleanup; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
@@ -20,7 +20,7 @@
 - 🎯 `make _help` first: `make _lint`, `make _ci`
 - 🛠️ **Skills** (`.agents/skills`, linked from `.claude/skills`): `/factory` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` (runs `/release-review`, then verifies and closes issues). Upkeep: `/update-docs` (docs, specs, model, research), `/code-dedup`
 - 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
-- 📍 `src/osprey/` = everything: the engine, the generators, the plugins. `src/toolchain/` = legacy Rust, banned, being replaced in Osprey and deleted ([ARCH-OSPREY-ONLY]): ❌ add to it
+- 📍 `src/osprey/` = everything: the engine, the generators, the plugins ([ARCH-OSPREY-ONLY])
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
 - 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md) ([DEPEND-OSPREY]). ❌ work around it silently
 - 🧾 Specs and plans: `docs/`. Spec IDs are hierarchical slugs, each defined once

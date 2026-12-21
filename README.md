@@ -35,7 +35,7 @@
 
 <h2>Status</h2>
 
-<p><b>Mutants are generated, run and reported — all in Osprey.</b> Two example generators in Osprey prove the contract on unrelated languages using each language's own parser (<a href="docs/specs/framework.md">the specification</a>, <i>How a generator reads code</i>): <code>mutantkit-ospreyast</code> mutates Osprey through <code>osprey --ast-json</code>, and <code>mutantkit-python</code> mutates Python through the project interpreter's <code>ast</code> module. Nothing in this repository parses Dart (Dart's generator moves to <code>dart_mutant</code> on the Dart SDK's analyzer). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs a build and test command per mutant across parallel workers (<code>mutantkit run</code>), scores the outcomes, and writes and rebuilds the self-contained HTML report (<code>mutation-report.html</code>), the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (<code>mutation-report.json</code>, validated in CI against the pinned schema) and the terminal report from a run's event log (<code>mutantkit report</code>). Osprey 0.47.0 shipped process-group kill (<a href="https://github.com/Nimblesite/osprey/issues/765">osprey#765</a>) and parent-death cleanup (<a href="https://github.com/Nimblesite/osprey/issues/770">osprey#770</a>), and until <a href="https://github.com/Nimblesite/osprey/issues/786">osprey#786</a>, <a href="https://github.com/Nimblesite/osprey/issues/787">#787</a> and <a href="https://github.com/Nimblesite/osprey/issues/788">#788</a> ship, every command runs under the legacy <code>mutantkit-exec</code> helper, which kills it at its deadline and when the engine dies. Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
+<p><b>Mutants are generated, run and reported — all in Osprey.</b> Two example generators in Osprey prove the contract on unrelated languages using each language's own parser (<a href="docs/specs/framework.md">the specification</a>, <i>How a generator reads code</i>): <code>mutantkit-ospreyast</code> mutates Osprey's default (<code>.osp</code>) and ML (<code>.ospml</code>) flavors through <code>osprey --ast-json</code>, and <code>mutantkit-python</code> mutates Python through the project interpreter's <code>ast</code> module. Nothing in this repository parses Dart (Dart's generator moves to <code>dart_mutant</code> on the Dart SDK's analyzer). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs every build, test and generator command directly through Osprey 0.49.0's non-shell <code>spawnArgv</code> and whole-tree <code>killProcess</code> across parallel workers (<code>mutantkit run</code>), scores the outcomes, and writes and rebuilds the self-contained HTML report (<code>mutation-report.html</code>), the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (<code>mutation-report.json</code>, validated in CI against the pinned schema) and the terminal report from a run's event log (<code>mutantkit report</code>). Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
 
 <h2>Use it</h2>
 
@@ -43,7 +43,6 @@
 
 <pre><code>mutantkit run tests/fixtures/conform/python/project run-folder python .py \
   --exclude 'test_*.py' \
-  --exec mutantkit-exec \
   --generator mutantkit-python \
   --build python3 -I -m py_compile calc.py test_calc.py \
   --test sh test.sh
@@ -67,7 +66,7 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
   <tr><td>Your language</td><td>A generator over your language's own parser and, if you want speed, a runner. Until then the <code>command</code> runner works with any test command</td></tr>
 </table>
 
-<p><b>MutantKit is written in Osprey. Rust is banned.</b> One legacy Rust crate remains under <code>src/toolchain/</code> from before that rule (<code>mutantkit-exec</code>): nothing is added to it, and it will be deleted once <a href="https://github.com/Nimblesite/osprey/issues/786">osprey#786</a>, <a href="https://github.com/Nimblesite/osprey/issues/787">#787</a> and <a href="https://github.com/Nimblesite/osprey/issues/788">#788</a> ship. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
+<p><b>MutantKit is written in Osprey. Rust is banned.</b> Zero Rust remains in this repository: every package, generator and CLI lives under <code>src/osprey/</code>, and <code>make _lint</code> rejects any <code>.rs</code> or <code>Cargo.toml</code> file. See <a href="docs/specs/framework.md">the specification</a>, <i>Osprey only</i>.</p>
 
 <h2>What it promises</h2>
 
@@ -85,9 +84,9 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
 
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
-  <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, neutrality, pins, duplication, the pinned elements schema, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
-  <tr><td><code>make _models</code></td><td>Regenerate the model code from <code>docs/models/mutation.td</code> (Osprey, and the legacy Rust until it is deleted)</td></tr>
-  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, build, Rust, Osprey and round-trip tests, the coverage gate. Until the legacy Rust is replaced in Osprey and deleted it also needs Rust and <a href="https://github.com/taiki-e/cargo-llvm-cov">cargo-llvm-cov</a>; Osprey and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
+  <tr><td><code>make _lint</code></td><td>Links, spec IDs, the model, neutrality, the Rust ban, pins, duplication, the pinned elements schema, shell, Python and workflows. Needs <code>python3</code>, <code>node</code> and <a href="https://docs.astral.sh/uv/">uv</a></td></tr>
+  <tr><td><code>make _models</code></td><td>Regenerate the Osprey model code from <code>docs/models/mutation.td</code></td></tr>
+  <tr><td><code>make _ci</code></td><td>Everything CI runs: lint, proofs, build, Osprey and round-trip conformance tests, and the coverage gate. Osprey, Lean and deslop install themselves at the versions in <code>scripts/pins</code></td></tr>
   <tr><td><code>make _help</code></td><td>Every target</td></tr>
 </table>
 
