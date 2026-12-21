@@ -105,7 +105,7 @@ before=$(git status --porcelain -- "$conform")
 "$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --generator "$python_gen_bin" > /dev/null
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-run" python .py \
   --exclude 'test_*.py' --threshold 70 --generator "$python_gen_bin" --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
-sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | sort > "$work/conform-run-survivors.txt"
+sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | LC_ALL=C sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
 grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the project"; exit 1; }
@@ -151,7 +151,7 @@ run_osprey_conform() {
   "$work/mutantkit${exe}" list "$conform/project" "$lang" "$suffix" --source src --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
   "$work/mutantkit${exe}" run "$PWD/$conform/project" "$run_dir" "$lang" "$suffix" \
     --source src --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "${run_dir}.txt"
-  sed -n 's/^  SURVIVED //p' "${run_dir}.txt" | sort > "${run_dir}-survivors.txt"
+  sed -n 's/^  SURVIVED //p' "${run_dir}.txt" | LC_ALL=C sort > "${run_dir}-survivors.txt"
   diff -u "$conform/survivors.txt" "${run_dir}-survivors.txt"
   grep -qx "$expected_summary" "${run_dir}.txt"
   [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the Osprey ${label} project"; exit 1; }
