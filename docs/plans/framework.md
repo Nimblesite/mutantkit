@@ -4,21 +4,11 @@ How [the framework spec](../specs/framework.md) gets built. Phases run in order;
 
 ## Phase R: remove Rust [ARCH-OSPREY-ONLY]
 
-Rust is banned. Nothing is added to `src/toolchain/`; each crate is replaced in Osprey, proved by the same end-to-end tests and fixtures, and deleted in the same commit as its replacement lands.
-
-- [x] `mutantkit-ospreyast` → an Osprey program over `osprey --ast-json` (`src/osprey/packages/generator-osprey`); its e2e tests and the Osprey conformance fixture pass unchanged against the port, and the legacy Rust crate is deleted ([GENERATOR-OSPREY]) (8d98ad1, fa636d9)
-- [x] The `python` example generator in Osprey over the project interpreter's `ast` (rank 2b), on the shared generator library; `tests/fixtures/conform/python` and every list and run step of the round trip pass on it with the same survivors ([GENERATOR-EXAMPLES], [GENERATOR-SHARED], [CONFORM-SUITE]) (ede2f27, 375ae10)
-- [x] `mutantkit-treesitter`, `packs/` and every Dart fixture that needs them deleted, in the commit after the `python` generator lands; nothing in this repository parses Dart ([GENERATOR-PARSER], [GENERATOR-EXAMPLES]) (ce57dfc)
-- [x] `mutantkit-exec` → Osprey's process builtins (`spawnArgv`, `killProcess`, `awaitProcess`, `cleanupProcess`) on Osprey `0.49.0` (`osprey#786`, `#787`, `#788`); its e2e cases moved into engine `process_exec_e2e.ospml` ([RUNNER-COMMAND-EXEC]) (596477b)
-- [x] `mutantkit-model` deleted; the round trip is Osprey against the shared conformance corpus, and the helper's tests assert its exact status JSON ([MODEL-SOURCE]) (633b6b9)
-- [x] `Cargo.toml`, the Rust CI jobs, clippy, `cargo-llvm-cov` and the Rust coverage floor deleted; the version moved to the Osprey package manifests (`src/osprey/packages/*/osprey.toml`, [RELEASE-VERSION]); `make _lint` fails on any `.rs`, `Cargo.toml` or `Cargo.lock` in the tree (596477b)
+Completed and verified in `v0.3.0`: zero Rust remains in the tree and `make _lint` rejects any `.rs`, `Cargo.toml` or `Cargo.lock`.
 
 ## Phase 0: what Osprey must have first [DEPEND-OSPREY]
 
-Full 0.49.0 gap list, upstream issues and temporary workarounds live in [osprey-gaps.md](osprey-gaps.md).
-
-- [x] Delete `mutantkit-exec` and run/kill from Osprey ([RUNNER-COMMAND-EXEC]): `osprey#786`, `#787` and `#788` shipped in `0.48.0`/`0.49.0`; remaining edge cases tracked in [osprey#818](https://github.com/Nimblesite/osprey/issues/818) (596477b)
-- [x] Unblock Rank 1 in-process C-interface generators: C FFI multi-parameter ML externs, structs by value, and `Ptr` reads shipped in `0.48.0`/`0.49.0` ([osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798), [GENERATOR-PARSER]) (596477b)
+Process builtins (`#786`, `#787`, `#788`) and C FFI (`#795`, `#796`, `#798`) shipped in Osprey `0.48.0`/`0.49.0` and were verified in `v0.3.0`. Remaining 0.49.0 gaps, upstream issues and temporary workarounds live in [osprey-gaps.md](osprey-gaps.md).
 
 ## Phase 1: the model in code [MODEL-SOURCE]
 
@@ -27,42 +17,24 @@ Full 0.49.0 gap list, upstream issues and temporary workarounds live in [osprey-
 
 ## Phase 2: a walking skeleton, slow and correct
 
-The smallest thing that gives a true verdict: one worker, the `command` runner, a generator that reads mutants from a file. Running end to end directly on Osprey's process builtins.
+Core pipeline, safety, command runner, `list`/`run`/`report`, `elements-json` and `terminal` reporters, and conformance fixtures shipped in `v0.3.0`. Remaining:
 
 - [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
-- [x] A path from a plugin reply or source file that is empty, absolute, non-canonical or climbs out of the root is refused ([SAFETY-INPUT]): safety.ospml (9205dfc)
-- [x] A source file that is a link, to a file outside the root or a second name for one inside, is refused before it is read, by an end-to-end test per kind of link ([SAFETY-INPUT]): discover.ospml (6f3f3c1)
-- [x] The workspace copy keeps every link a link and never reads through one ([SAFETY-INPUT]): workspace.ospml (090127c); `find` and `cp -P` go when an entry kind that does not follow links ships ([osprey#493](https://github.com/Nimblesite/osprey/issues/493))
 - [ ] The same path check on every configuration path, with [CONFIG-FILE]
-- [x] Workspace copy, splice, restore ([EXEC-WORKSPACE]): byte-exact copy that skips version control and the run folder, the mutant written only into the copy and the original put back: workspace.ospml (211ef7b)
-- [x] A test that kills the engine mid-run and finds the project untouched ([SAFETY-SOURCE-UNTOUCHED]) and no process left ([SAFETY-CLEANUP]): round trip Step 10 (4071ea3)
-- [x] The `command` runner with a deadline that kills the process tree ([RUNNER-COMMAND], [RUNNER-TIMEOUT]), behind the runner contract: it declares its capabilities, and each outcome maps to one status, a build failure never a kill ([RUNNER-CONTRACT], [RUNNER-CAPS], [RUNNER-OUTCOME], [RUNNER-COMMAND-EXEC]): runner_command.ospml (b26f1fb)
-- [x] Discover and hash the files in scope; a generator reply read from a file, refused whole when it names a file it was not sent ([EXEC-PIPELINE], [MODEL-SOURCE-FILE], [SAFETY-INPUT]): discover.ospml (0614e80)
-- [x] Baseline, and a red baseline stopping the run ([EXEC-PIPELINE]): run.ospml (b26f1fb)
-- [x] Statuses and score ([SCORE-DEFINITION], [SCORE-INVALID], [SCORE-HONEST]), and each runner outcome to one status ([RUNNER-OUTCOME]): `@mutantkit/engine` score.ospml (1c2a2ca)
-- [x] A mutant is applied by byte span only when its `original` is there, else `RuntimeError` ([MODEL-MUTANT], [EXEC-WORKSPACE]): splice.ospml (1c2a2ca)
-- [x] Exit codes from the score, the threshold and honesty ([CLI-EXIT]): exit_code.ospml (9205dfc)
-- [x] `mutantkit list` from arguments, proved in CI on a real generator's reply ([CLI-COMMANDS], [CLI-EXIT]): cli.ospml (c6be9d4)
-- [x] The `events` reporter writes the run folder; `mutantkit report` rebuilds the elements and terminal reports from it ([REPORT-EVENTS], [REPORT-FORMATS]): run_folder.ospml (0ffe3bc)
-- [x] `mutantkit run` ([CLI-COMMANDS]): run.ospml, run_args.ospml (b26f1fb, 15c41b1)
 - [ ] `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
-- [x] The `elements-json` reporter over the event stream ([REPORT-ELEMENTS], [REPORT-EVENTS]); its output checked by hand against the published schema with `check-jsonschema` (620b3ec)
-- [x] The `terminal` reporter: survivors first, covered and default operators before others, every untrusted text escaped ([REPORT-SURVIVOR], [SAFETY-INPUT]): report_terminal.ospml (afc61f7)
-- [x] CI validates the elements JSON against a pinned copy of the published schema ([REPORT-ELEMENTS]) (dddd98c); survivors list the nearby mutants their tests killed ([REPORT-SURVIVOR]) (673934c)
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE]). Waits for [osprey#775](https://github.com/Nimblesite/osprey/issues/775): no theorem can name a package's functions yet
-- [x] The first end-to-end fixture: a project tested by a plain shell command, with a known set of survivors ([CONFORM-SUITE]): `tests/fixtures/conform/python` (36ed5eb); `mutantkit run` reports exactly its survivors in CI (15c41b1)
 
 ## Phase 3: generators on first-party parsers [GENERATOR-PARSER]
 
-- [x] The shared generator library: contract and framing, mutant ids, `core/` operator tables, suppression comments, the span check and the input checks, lifted out of `generator-osprey` so a generator is a parser binding and a walk ([GENERATOR-SHARED]) (431b400, 375ae10)
-- [x] The `python` example generator (Phase R) ([GENERATOR-EXAMPLES]) (ede2f27, 375ae10)
+Shared generator library (`generator-shared`), `generator-python` and conformance reporting shipped in `v0.3.0`. Remaining:
+
 - [ ] One example generator over a first-party C interface, in process (rank 1, unblocked by Osprey 0.48.0/0.49.0): candidates Prism for Ruby and libclang for C, dynamically loaded from the project's toolchain rather than bundled; its spec declaring its rank, corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
-- [x] Generator conformance reports, per generator, the share of default mutants that did not compile; enforces per-generator rank specs, build-before-test for untyped generators, Rank 3 corpus-compile proof, and Rank 4 written-reason checks ([GENERATOR-PARSER], [GENERATOR-CONTRACT], [OPERATOR-DEFAULT-SET]) (2593eca)
 - [ ] `mutantkit.suppress.toml` (suppress by mutant id with mandatory reason, error on unmatched suppression) and equivalence-rule soundness corpus checks in generator conformance ([FILTER-SUPPRESS], [FILTER-ARID], [FILTER-EQUIV-RULES])
 
 ## Phase 4: fast [SCHED-SELECT]
 
-- [x] `--jobs N` workers on fibers ([EXEC-WORKERS]): workers.ospml, run_args.ospml (44cd172)
+`--jobs N` parallel workers on fibers shipped in `v0.3.0`. Remaining:
+
 - [ ] `dart-test` and `flutter-test` runners with per-test coverage and selection ([RUNNER-SHIPPED])
 - [ ] `osprey-test` runner, under GC, ARC and ownership ([RUNNER-SHIPPED])
 - [ ] Test selection and ordering, stop at first kill ([SCHED-ORDER], [RUNNER-CAP-SELECT])
@@ -76,7 +48,8 @@ The smallest thing that gives a true verdict: one worker, the `command` runner, 
 
 ## Phase 5: reports people act on [REPORT-SURVIVOR]
 
-- [x] `html` reporter (`mutation-report.html`, self-contained offline file with MutantKit tokens, both scores, counts, survivors first, per-file totals, and source lines with every mutant at its line; rebuilt by `mutantkit report` from `events.jsonl`) ([REPORT-FORMATS], [REPORT-HTML], [REPORT-EVENTS]): `report_html.ospml` (0a0e943, f547dd0)
+Offline `html` reporter (`mutation-report.html`) shipped in `v0.3.0`. Remaining:
+
 - [ ] `junit`, `markdown` reporters ([REPORT-FORMATS]); `mutantkit report` rebuilds them from a run folder ([REPORT-EVENTS])
 - [ ] Survivor tasks and `mutantkit run --mutant <id>` ([REPORT-AGENT])
 - [ ] `--threshold` and `--ratchet` ([SCORE-THRESHOLD])
@@ -96,9 +69,8 @@ Done in the dart_mutant repository, by its own pull requests.
 
 ## Phase 7: Osprey on MutantKit [MIGRATE-OSPREY]
 
-The generator lives here until the Osprey repository ships its own type-aware one; the rest is done in the Osprey repository.
+Dual-flavor `mutantkit-ospreyast` over `osprey --ast-json` (ML `.ospml` and Default `.osp`) and both conformance fixtures shipped in `v0.3.0`. Remaining (in the Osprey repository):
 
-- [x] Osprey AST generator program plugin (`mutantkit-ospreyast`, in Osprey under `src/osprey/packages/generator-osprey`) over first-party `osprey --ast-json` (rank 2b) verifying exact byte spans across both main flavors (ML `.ospml` and Default `.osp`), with end-to-end conformance fixtures proved by the oracle and `mutantkit run` (`tests/fixtures/conform/osprey`, `tests/fixtures/conform/osprey-default`) ([GENERATOR-OSPREY], [CONFORM-SUITE]) (06829a1, 475f575, 84e56c8, c67565c, d423099)
 - [ ] The type-aware Osprey generator in the Osprey repository over `--ast-json`, with spans for every flavor ([GENERATOR-OSPREY])
 - [ ] `osprey mutate` as the `osprey` preset ([MIGRATE-OSPREY], [CONFIG-PRESET])
 - [ ] Generator conformance per flavor, and the Dart flavor compared with dart_mutant's `dart` generator on one corpus ([GENERATOR-OSPREY], [CONFORM-SUITE])
@@ -114,41 +86,12 @@ The generator lives here until the Osprey repository ships its own type-aware on
 
 ## Review leads
 
-From [engine-review-leads.md](engine-review-leads.md), ranked. Each is reproduced by a failing end-to-end test, then fixed; a lead that does not reproduce is deleted with the reason.
+Remaining open leads from [engine-review-leads.md](engine-review-leads.md) and the `v0.3.0` release review:
 
-- [x] 5. A Timeout reached beside other mutants is judged again alone ([EXEC-LOAD]) (6acd5e0)
-- [x] 12. A link planted in the copy by a build or test makes the engine write the mutant into the user's tree ([SAFETY-SOURCE-UNTOUCHED]) (c14e7cc)
-- [x] 1. No limit on the share of mutants left out as CompileError: a run with most of them excluded passes ([SCORE-HONEST]) (a2e9916)
 - [ ] 2. `--build` is taken on trust: a build step that compiles nothing leaves false kills ([RUNNER-OUTCOME])
-- [x] 3. The build deadline comes from one warm build; each extra worker's first build is cold ([EXEC-LOAD], side-by-side baseline) (3134f27)
-- [x] 4, 8. File times in the copy: a same-second, same-size mutant is invisible to a cache keyed on time and size; the copy makes stale artifacts look fresh ([EXEC-WORKSPACE]) (008a6d2)
-- [x] 6, 7. What a build or test leaves in the copy is never reset, and the copy is never checked against discovery again ([EXEC-WORKSPACE]) (406bff2)
-- [x] 10. The helper kills the process group, not the tree: a child in a new session survives and can hang the engine ([SAFETY-CLEANUP], [RUNNER-COMMAND-EXEC]) (6976f64)
-- [x] 11. A test process killed by a signal the mutant caused is a RuntimeError, not a kill ([RUNNER-OUTCOME]) (8edc7e7)
-- [x] 13. The same edit under two ids, or in both lists, runs and counts twice ([MODEL-MUTANT-ID]) (a35e77e)
-- [x] 14. A killed engine leaves `workspace/` behind; a failed removal is swallowed ([SAFETY-CLEANUP]) (fd80490)
-- [x] 15. A file name in another Unicode normal form refuses the whole reply ([SAFETY-INPUT]) (fd80490)
 - [ ] 16. Speed: the events file is rewritten for every event (osprey#778), copies are made one after another, no test selection ([SCHED-SELECT])
-
-Toolchain review leads (`v0.3.0` release review):
-
-- ~~T1. `mutantkit-exec` on Windows~~ — deleted: `mutantkit-exec` was replaced by Osprey `0.49.0`'s native `spawnArgv` and deleted in `596477b` ([ARCH-OSPREY-ONLY], [RUNNER-COMMAND-EXEC]).
-- [x] T2. `mutantkit-exec` `--stdin` followed symlinks instead of refusing them like `--status`/`--stdout`/`--stderr` ([SAFETY-INPUT]) (5c621f2)
-- [x] T5. `packs/dart/queries/enclosing.scm` omitted `member_declaration`, so editing a sibling method in a class shifted constructor mutant IDs ([MODEL-MUTANT-ID]) (5c621f2)
-- [x] T6 (round-2 L-new-1). `mutantkit-exec` left an empty newly created `--stdout` file behind when `--stderr` or `--stdin` setup failed ([SAFETY-CLEANUP]) — fixed by opening `--stdin` before output files and removing `--stdout` if `--stderr` fails (c4efe33)
 - [ ] T7 (round-2 L-new-3). Model `stampUnchanged` (size + sub-second mtime fast path guarding whole-second stamps with `isCoarse`) explicitly in `proofs/MutantKit.lean` alongside `copyClean`'s full-hash assumption ([PROOF-ENGINE], [EXEC-WORKSPACE])
-- ~~T3. `mutantkit-exec` Unix `tracked` PID set never removes exited PIDs during a run~~ — deleted: retaining exited intermediate PIDs in `tracked` is intentional so `setsid()` grandchildren still match `tracked.contains(&pgid)` after their session leader exits, and PID wraparound does not reproduce within a single mutant deadline.
-- ~~T4. `mutantkit-ospreyast` does not run `osprey --check` per mutant (e.g. `"hi" + a` -> `"hi" - a`)~~ — deleted: type-dependent non-compiling mutants are intentionally caught by the required `--build` stage as `CompileError` ([RUNNER-OUTCOME]) rather than duplicating full compilation inside the interim generator; type-aware filtering belongs in the Osprey-repo generator ([GENERATOR-OSPREY]).
-- ~~T8 (round-2 L-new-2). `packs/dart/queries/exclude_boolean_const.scm` does not exclude booleans nested inside `const` constructor elements (`const s = {C(true), C(false)};`) or non-local `const bool` aliases in const map keys~~ — deleted: whether `{C(true), C(false)}` or a named `const bool` alias triggers `EQUAL_ELEMENTS_IN_CONST_SET` depends on const-evaluation and non-local types; excluding all booleans nested inside set/map literals would suppress live mutants in non-const sets and map values, and `--build` already reports genuine const-set collisions cleanly as `CompileError` ([RUNNER-OUTCOME]).
-
-Engine review leads (`v0.3.0` release review):
-
-- [x] L1. Concurrent `events.jsonl` truncation race against `discoveredFilesOf` ([EXEC-WORKSPACE]) — fixed by carrying discovered `TrackedFile` metadata in memory in `RunContext` and deleting `discoveredFilesOf` (24fa411)
-- [x] L4. `seedSlots` incremented `inFlight` even on empty job lists ([EXEC-WORKERS]) — fixed by unifying seeding and refill through `dispatchNext` with `Channel (atLeastOne used)` (24fa411)
 - [ ] L5 (round-2 NL4). `writeWithFreshMtime` advances file mtimes monotonically (+2 s per mutant) until [osprey#782](https://github.com/Nimblesite/osprey/issues/782) provides sub-second `setFileMtime`; long runs on one file can push mtimes minutes ahead of wall clock ([EXEC-WORKSPACE], [DEPEND-OSPREY])
 - [ ] NL2. `sourceDrift` skips SHA-256 when `(size, ns-mtime)` matches and is non-coarse (`!isCoarse`), so a build/test that rewrites a discovered source file while forging both exact byte size and nanosecond mtime (`touch -r`) bypasses fast-path drift detection; tracked alongside T7 to model `stampUnchanged` explicitly in `proofs/MutantKit.lean` ([EXEC-WORKSPACE], [PROOF-ENGINE])
 - [ ] NL3. `runList` keys its temporary scratch directory on `monotonicMillis ()` (so two concurrent `mutantkit list` runs on the same root in the same millisecond can collide on `makeDirExclusive`) and discards `cleanDir scratch`'s error ([SAFETY-CLEANUP], [CLI-COMMANDS])
-- ~~L2. Lean `percent` models `Nat` division instead of `toFloat` / `floor(v * 10.0) / 10.0`~~ — deleted: exhaustive check over `1 <= den <= 2000` found zero display discrepancies, and `percentText` truncates downward so reported scores never exceed the true ratio ([SCORE-DEFINITION]).
-- ~~L3. `mutantkit report` does not deduplicate `MutantFinished` events~~ — deleted: engine runs flush each mutant index once and refuse existing run folders, so valid event streams cannot contain duplicate `MutantFinished` records ([REPORT-EVENTS]).
-- ~~NL1. `mutantBudget` 1-week (604,800,000 ms) cap vs `deadlineFor` theoretical max (`8.64e10` ms) and outer `budget + 60 s` fiber timeout~~ — deleted: a 7-day single-mutant deadline does not reproduce in practice, and `mutantkit-exec` enforces its own per-command deadline and kills the child process tree so `runArgv` does not block >60 s past `budget` ([EXEC-WORKERS], [RUNNER-COMMAND-EXEC]).
 
