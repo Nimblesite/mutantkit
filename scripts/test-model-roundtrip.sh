@@ -143,21 +143,30 @@ for _ in $(seq 1 30); do kill -0 "$gc" 2> /dev/null || break; sleep 0.1; done
 ! kill -0 "$gc" 2> /dev/null || { kill -9 "$gc" 2> /dev/null || true; echo "setsid grandchild $gc outlived the killed engine"; exit 1; }
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "the killed run changed the project"; exit 1; }
 
-echo "==> Step 9: Osprey ML flavor conformance fixture driven by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
+run_osprey_conform() {
+  local label=$1 conform=$2 lang=$3 suffix=$4 expected_summary=$5
+  local before run_dir
+  before=$(git status --porcelain -- "$conform")
+  run_dir="$work/osprey-conform-${label}"
+  "$work/mutantkit${exe}" list "$conform/project" "$lang" "$suffix" --source src --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
+  "$work/mutantkit${exe}" run "$PWD/$conform/project" "$run_dir" "$lang" "$suffix" \
+    --source src --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "${run_dir}.txt"
+  sed -n 's/^  SURVIVED //p' "${run_dir}.txt" | sort > "${run_dir}-survivors.txt"
+  diff -u "$conform/survivors.txt" "${run_dir}-survivors.txt"
+  grep -qx "$expected_summary" "${run_dir}.txt"
+  [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the Osprey ${label} project"; exit 1; }
+  uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "${run_dir}/mutation-report.json"
+  python3 -I scripts/conform-oracle.py "$conform/project" "${run_dir}/events.jsonl" \
+    --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "${run_dir}-oracle.txt"
+  diff -u "$conform/survivors.txt" "${run_dir}-oracle.txt"
+}
+
+echo "==> Step 9: Osprey ML (.ospml) and Default (.osp) flavor conformance fixtures driven by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
 "$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
 ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
-osprey_conform=tests/fixtures/conform/osprey
-osprey_before=$(git status --porcelain -- "$osprey_conform")
-"$work/mutantkit${exe}" list "$osprey_conform/project" osprey-ml .ospml --source src --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
-"$work/mutantkit${exe}" run "$PWD/$osprey_conform/project" "$work/osprey-conform-run" osprey-ml .ospml \
-  --source src --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-run.txt"
-sed -n 's/^  SURVIVED //p' "$work/osprey-conform-run.txt" | sort > "$work/osprey-conform-run-survivors.txt"
-diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-run-survivors.txt"
-grep -qx "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/osprey-conform-run.txt"
-[ "$(git status --porcelain -- "$osprey_conform")" = "$osprey_before" ] || { echo "mutantkit run changed the Osprey ML project"; exit 1; }
-uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/osprey-conform-run/mutation-report.json"
-python3 -I scripts/conform-oracle.py "$osprey_conform/project" "$work/osprey-conform-run/events.jsonl" \
-  --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-survivors.txt"
-diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-survivors.txt"
+run_osprey_conform ml tests/fixtures/conform/osprey osprey-ml .ospml \
+  "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
+run_osprey_conform default tests/fixtures/conform/osprey-default osprey .osp \
+  "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
 
-echo "Osprey model round trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python and Osprey conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"
+echo "Osprey model round trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python and Osprey (ML + default) conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"

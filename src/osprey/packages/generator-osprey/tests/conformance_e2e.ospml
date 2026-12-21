@@ -62,6 +62,8 @@ testCompileShareConformance () =
     dir = freshDir "osprey-conform-share"
     calcSrc = readRepoFile "tests/fixtures/conform/osprey/project/src/calc.ospml"
     assertZeroCompileErrors(runOspreyConformance(compiler, dir, [ce("calc.ospml", calcSrc, "osprey-ml")]), 12, 12)
+    pricingSrc = readRepoFile "tests/fixtures/conform/osprey-default/project/src/pricing.osp"
+    assertZeroCompileErrors(runOspreyConformance(compiler, dir, [ce("pricing.osp", pricingSrc, "osprey")]), 16, 16)
     multi = [ce("clean.osp", ospreyCleanDefaultFixture (), "osprey"), ce("clean.ospml", ospreyCleanMlFixture (), "osprey-ml")]
     assertZeroCompileErrors(runOspreyConformance(compiler, dir, multi), 0, 30)
     verifyPinnedTypedFailures(compiler, dir)
