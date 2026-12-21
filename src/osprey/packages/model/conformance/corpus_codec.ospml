@@ -21,20 +21,20 @@ corpusFromJson j =
     use rRep <- andThen (corpusListField(j, "runnerReplies", runnerReplyFromJson))
     use evts <- andThen (corpusListField(j, "events", eventFromJson))
     Success(value = ProtocolCorpus(
-        generatorRequests = gReq,
-        generatorReplies = gRep,
-        runnerRequests = rReq,
-        runnerReplies = rRep,
-        events = evts
+    generatorRequests = gReq,
+    generatorReplies = gRep,
+    runnerRequests = rReq,
+    runnerReplies = rRep,
+    events = evts
     ))
 
 corpusToJson c =
     JsonObject [
-        corpusListMember("generatorRequests", c.generatorRequests, generatorRequestToJson),
-        corpusListMember("generatorReplies", c.generatorReplies, generatorReplyToJson),
-        corpusListMember("runnerRequests", c.runnerRequests, runnerRequestToJson),
-        corpusListMember("runnerReplies", c.runnerReplies, runnerReplyToJson),
-        corpusListMember("events", c.events, eventToJson)
+    corpusListMember("generatorRequests", c.generatorRequests, generatorRequestToJson),
+    corpusListMember("generatorReplies", c.generatorReplies, generatorReplyToJson),
+    corpusListMember("runnerRequests", c.runnerRequests, runnerRequestToJson),
+    corpusListMember("runnerReplies", c.runnerReplies, runnerReplyToJson),
+    corpusListMember("events", c.events, eventToJson)
     ]
 
 decodeCorpus text = jsonDecodeAnd(text, corpusFromJson)

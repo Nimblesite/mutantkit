@@ -1,0 +1,113 @@
+// Load is never a kill [EXEC-LOAD] [SCORE-HONEST]. Mutants run side by side slow each other, and a slow command is
+// stopped at its deadline or starved until it dies; neither says anything about the mutant. Such a verdict is held
+// back (`flushReady`) and, when every worker has stopped, the mutant is run again alone, in worker 0's copy, under
+// deadlines taken from a new run of the unmutated project. Only that verdict is recorded.
+
+// A verdict slowness or build contention can produce: a deadline passed, a runner that died, or any build failure
+// reached while another mutant was running [EXEC-LOAD] [SCORE-HONEST].
+slowShaped status =
+    match status
+        Timeout _ => true
+        RuntimeError _ => true
+        CompileError _ => true
+        _ => false
+
+// Never shorter than the first: the longer of each pair of deadlines.
+longerDeadlines(first, again) =
+    mapList [0, 1] (\i => max (listGet first i ?: 1) (listGet again i ?: 1))
+
+// The unmutated project, alone. It passed before the mutants ran, so red now means the machine or the suite is not
+// stable: the run ends unfinished, never with a score.
+aloneContext(a, ctx) =
+    timed = runCommands(ctx.commands, [a.baselineMillis, a.baselineMillis], ctx.workspace.root)
+    match baselineRefusal(timed.verdict, a.baselineMillis)
+        Some why => Error(message = "judging alone [EXEC-LOAD]: the unmutated project passed before the mutants ran and not after, so the machine or the tests are not stable and no verdict is given: ${why}")
+        _ =>
+            match workspaceDrift(ctx.workspace.root, ctx.files)
+                Some why => Error(message = why)
+                _ => Success(value = withDeadlines(ctx, longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, timed))))
+
+// The outcome `r`'s mutant has alone; a verdict slowness cannot produce stands as it is (never a runner crash).
+aloneOutcome(ctx, index, r) =
+    match slowShaped r.status
+        false => Success(value = JobOutcome(result = r, ran = true, crashed = false))
+        true => judgeInWorkspace(ctx, ctx.workspace, IndexedMutant(index = index, mutant = r.mutant))
+
+judgeHeldOne(f, crashes, r) =
+    use out <- andThen (aloneOutcome(f.ctx, f.nextIndex, r))
+    use next <- andThen (recordNext(f, out.result))
+    nextCrashes = nextCrashCount(false, crashes, out)
+    match nextCrashes >= 2 && mapContains(next.pending, "${next.nextIndex}")
+        true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
+        false => judgeHeld(next, nextCrashes)
+
+// Record every held result in mutant order, each slow-shaped one judged alone first [REPORT-EVENTS] [EXEC-LOAD].
+// Two consecutive runner crashes when judged alone retire the alone worker and stop the run [EXEC-WORKERS].
+judgeHeld(f, crashes) = withNextPending(f, \r => judgeHeldOne(f, crashes, r))
+
+// After every worker has stopped: nothing held means nothing to do.
+judgeAlone(a, f) =
+    match mapContains(f.pending, "${f.nextIndex}")
+        false => Success(value = f)
+        true =>
+            use ctx <- andThen (aloneContext(a, f.ctx))
+            judgeHeld(FlushState(ctx = ctx, pending = f.pending, nextIndex = f.nextIndex, results = f.results, beside = false), 0)
+
+// The proven worker set, loaded deadlines, and any downgrade note for the terminal [EXEC-LOAD] [EXEC-WORKERS].
+type ProvedPool =
+    workspaces : List<Workspace>
+    deadlines : List<int>
+    note : string
+
+isGreen timed =
+    match timed.verdict
+        Survived _ => true
+        _ => false
+
+allGreen results = foldList results true (\(ok, t) => ok && isGreen t)
+
+probeBudget baselineMillis =
+    min (satAdd (satMul 2 baselineMillis) 10000) (maxWorkerBudgetMillis ())
+
+probeOne(ctx, baselineMillis, ws) =
+    runCommands(ctx.commands, [baselineMillis, baselineMillis], ws.root)
+
+// Run the unmutated build and tests in every active workspace copy at the same moment [EXEC-LOAD].
+runLoadedBaseline(ctx, baselineMillis, workspaces) =
+    budget = probeBudget baselineMillis
+    fibers = mapList workspaces (\ws => spawn(deadline: budget) probeOne(ctx, baselineMillis, ws))
+    mapList fibers (\f => await f ?: Timed(verdict = RuntimeError(_0 = "probe fiber failed"), buildMillis = 0, testMillis = 0))
+
+slowestLoaded results =
+    Timed(verdict = Survived(_0 = TestIds(ids = [])), buildMillis = foldList results 0 (\(m, t) => max m t.buildMillis), testMillis = foldList results 0 (\(m, t) => max m t.testMillis))
+
+downgradeNote(actual, requested) =
+    match actual == requested
+        true => ""
+        false => "Ran ${counted(actual, "worker")}, not ${requested}: the unmutated tests failed when ${requested} copies ran at once"
+
+singleWorkerList(a, ctx, requested, prior) =
+    match requested == 1
+        true => Success(value = [ctx.workspace])
+        false => makeFreshWorkspaces(a.root, ctx.scratch, prior, 1)
+
+poolDrift(workspaces, files) =
+    firstRefusalOf(workspaces, \ws => workspaceDrift(ws.root, files))
+
+// Prove that `trying` cold unmutated copies build and pass side by side (including worker 0, from the same cold
+// state); any source drift stops the run immediately, otherwise halve on failure down to 1 [EXEC-LOAD]
+// [EXEC-WORKSPACE] [SCORE-HONEST].
+provePool(a, ctx, requested, trying, prior) =
+    match trying <= 1
+        true =>
+            use workspaces <- andThen (singleWorkerList(a, ctx, requested, prior))
+            Success(value = ProvedPool(workspaces = workspaces, deadlines = ctx.deadlines, note = downgradeNote(1, requested)))
+        false =>
+            use active <- andThen (makeFreshWorkspaces(a.root, ctx.scratch, prior, trying))
+            results = runLoadedBaseline(ctx, a.baselineMillis, active)
+            match poolDrift(active, ctx.files)
+                Some why => Error(message = why)
+                _ =>
+                    match allGreen results
+                        true => Success(value = ProvedPool(workspaces = active, deadlines = longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, slowestLoaded results)), note = downgradeNote(trying, requested)))
+                        false => provePool(a, ctx, requested, intDiv trying 2, trying)

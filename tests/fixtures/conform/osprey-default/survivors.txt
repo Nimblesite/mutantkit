@@ -1,0 +1,4 @@
+src/pricing.osp:12:12 core/relational.boundary: `<` -> `<=`
+src/pricing.osp:21:22 core/relational.boundary: `>=` -> `>`
+src/pricing.osp:2:14 core/relational.boundary: `>=` -> `>`
+src/pricing.osp:4:21 core/relational.boundary: `>` -> `>=`

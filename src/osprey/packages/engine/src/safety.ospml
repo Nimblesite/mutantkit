@@ -1,0 +1,45 @@
+// Untrusted paths [SAFETY-INPUT] [MODEL-SOURCE-FILE]. A path in a configuration, a plugin reply or a source file is
+// relative to the project root, in canonical form with `/` separators. Anything else could leave the root or the
+// scratch folder, or name one file two ways, so it is refused before it is used.
+
+isDrive path =
+    byteLength path >= 2 && (byteAt path 1 ?: 0) == 58
+
+segmentRefusal seg =
+    match seg == "" || seg == "." || seg == ".."
+        true => Some(value = "has a `${seg}` segment")
+        false => None
+
+// The first refusal wins; later ones are not computed.
+keepFirst(acc, next) =
+    match acc
+        Some _ => acc
+        _ => next ()
+
+shapeRefusal path =
+    match path == "" || contains(path, "\\")
+        true => Some(value = "is empty or uses `\\`")
+        false =>
+            match startsWith(path, "/") || isDrive path
+                true => Some(value = "is absolute")
+                false => foldList (split(path, "/") ?: [""]) None (\(acc, seg) => keepFirst(acc, \() => segmentRefusal seg))
+
+// Why `path` is refused, or None when it is a canonical path under the root.
+pathRefusal path =
+    match shapeRefusal path
+        Some why => Some(value = "path `${path}` ${why}, so it could leave the project root [SAFETY-INPUT]")
+        _ => None
+
+checkedPath path =
+    match pathRefusal path
+        Some why => Error(message = why)
+        _ => Success(value = path)
+
+// A generator reply is refused whole when any mutant names a path outside the root: the plugin failed.
+mutantFile (m : Mutant) = m.file
+
+// The first refusal `check` gives for any of `items`.
+firstRefusalOf(items, check) =
+    foldList items None (\(acc, x) => keepFirst(acc, \() => check x))
+
+mutantsRefusal mutants = firstRefusalOf(mutants, \m => pathRefusal (mutantFile m))

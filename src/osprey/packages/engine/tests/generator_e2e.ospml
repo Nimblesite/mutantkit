@@ -1,0 +1,50 @@
+// End-to-end generator program execution for `mutantkit list` and `mutantkit run`: the engine discovers files,
+// writes the model GeneratorRequest to a new file in scratch, runs `--generator <program> <arg>...` directly via
+// `spawnArgv` with file stdin and exclusive file stdout under a deadline, and validates the reply
+// [GENERATOR-CONTRACT] [PROTOCOL-FRAMING] [RUNNER-COMMAND-EXEC] [SCORE-HONEST] [SAFETY-INPUT] [SAFETY-CLEANUP].
+
+// Reads stdin (GeneratorRequest), saves it to $1, verifies Generate + file hash, and prints the reply from $2.
+echoGenScript () = "cat > \"$1\"\ngrep -q '\"Generate\":' \"$1\" || exit 11\ngrep -q '\"contentHash\":\"0d0ce1eb20f9641b6d7543a2d357affd0a1c756697abe96298d7c1caa27eb186\"' \"$1\" || exit 12\ncat \"$2\"\n"
+
+// Prints a valid reply and still exits non-zero: must never be accepted [SCORE-HONEST].
+partialExitScript () = "cat \"$1\"\nexit 7\n"
+
+// `mutantkit list` and `mutantkit run` drive a real stdin/stdout generator program via `--generator`.
+testGeneratorProgram () =
+    project = shellProject ()
+    base = wsBase ()
+    reply = replyFile("gen-reply.json", generatedJson([killer (), survivorEdit ()], []))
+    gen = scriptFile(base, "gen.sh", echoGenScript ())
+    reqList = "${base}/req-list.json"
+    listed = listExec(project, [], ["sh", gen, reqList, reply])
+    expect listed.code 0
+    hasAll(listed.text, ["k calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`", "2 mutants in 2 files, 2 to run"])
+    hasAll(textOf reqList, ["\"Generate\":", "\"path\":\"calc.src\"", "\"path\":\"data é.src\"", "\"language\":\"alpha\"", "\"operatorIds\":[]"])
+    reqRun = "${base}/req-run.json"
+    runArgs = listConcat ["run", project, "${base}/gen-run", "alpha", ".src", "--jobs", "1", "--generator", "sh", gen, reqRun, reply] (testOnly ())
+    ran = cliMain runArgs
+    expect ran.code 0
+    hasAll(ran.text, ["MutantKit: 2 mutants in 2 files: 1 killed, 0 timeout, 1 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"])
+    hasAll(textOf reqRun, ["\"Generate\":", "\"path\":\"calc.src\""])
+    noWorkspace "${base}/gen-run"
+    finishCalcTest project
+
+checkGenFail(project, base, name, extra, genCmd, needle) =
+    checkListAndRunFail(project, base, name, extra, genCmd, needle)
+
+// A generator that exits non-zero, times out, dies, cannot start, or writes bad output stops `list` and `run`
+// with exit 2 and leaves no run folder behind [SCORE-HONEST] [SAFETY-INPUT] [SAFETY-CLEANUP].
+testGeneratorFailures () =
+    project = shellProject ()
+    base = wsBase ()
+    reply = replyFile("partial.json", generatedJson([killer ()], []))
+    badExit = scriptFile(base, "partial.sh", partialExitScript ())
+    checkGenFail(project, base, "g-exit", [], ["sh", "-c", "exit 5"], "the generator exited 5 [SCORE-HONEST]")
+    checkGenFail(project, base, "g-partial", [], ["sh", badExit, reply], "the generator exited 7 [SCORE-HONEST]")
+    checkGenFail(project, base, "g-timeout", ["--generator-deadline", "300"], ["sleep", "30"], "the generator ran past its deadline of 300 ms [SCORE-HONEST]")
+    checkGenFail(project, base, "g-signal", [], ["sh", "-c", "kill -9 $$"], "the generator failed (killed by signal 9) [SCORE-HONEST]")
+    checkGenFail(project, base, "g-missing", [], ["/no/such/generator"], "the generator failed (")
+    checkGenFail(project, base, "g-empty", [], ["true"], "malformed GeneratorReply:")
+    checkGenFail(project, base, "g-refused", [], ["sh", "-c", "printf '{\"GeneratorRefused\":\"nope\"}\\n'"], "the generator refused: nope")
+    expectEachCli(["list", project, "alpha", ".src"], [[], ["--generator"], ["--exec", "x", "--generator", "true"], ["--generator-deadline", "0", "--generator", "true"], ["--generator-deadline", "86400001", "--generator", "true"], ["--nope", "1", "--generator", "true"]], "2|${usageText ()}")
+    finishCalcTest project

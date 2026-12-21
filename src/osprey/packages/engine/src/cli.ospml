@@ -1,0 +1,100 @@
+// The `mutantkit` command [CLI-COMMANDS] [CLI-EXIT]. `list` runs steps 1 and 2 only: it prints the mutants and
+// runs nothing. Until the configuration file lands [CONFIG-FILE], its inputs are arguments.
+
+type CliOutcome =
+    code : int
+    text : string
+
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+
+mutantLine m = "${escapeTerminal m.id} ${editText m}"
+
+skippedLine s = "${mutantLine s.mutant} (skipped: ${escapeTerminal (skipText s.reason)})"
+
+counted(n, noun) =
+    match n == 1
+        true => "1 ${noun}"
+        false => "${n} ${noun}s"
+
+listText(files, g) =
+    listing = listingOf(files, g)
+    lines = listConcat (mapList g.mutants mutantLine) (mapList g.skipped skippedLine)
+    summary = "${counted(listing.total, "mutant")} in ${counted(listLength files, "file")}, ${listing.toRun} to run"
+    joinWith(listConcat lines [summary], "\n")
+
+runList a =
+    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
+    scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
+    use _ <- andThen (makeDirExclusive scratch)
+    use realScratch <- andThen (canonical scratch)
+    res = generateInScratch(realScratch, a.root, files, a.generator, a.generatorMillis)
+    match cleanVerifiedDir realScratch
+        _ =>
+            use g <- andThen res
+            Success(value = listText(files, g))
+
+cmdFailed(cmd, why) = CliOutcome(code = exitCouldNotRun (), text = "mutantkit ${cmd}: ${escapeTerminal why}")
+
+parsedOutcome(parsed, run) =
+    match parsed
+        Success a => run a
+        Error why => CliOutcome(code = exitCouldNotRun (), text = why)
+
+listOutcome a =
+    match runList a
+        Success text => CliOutcome(code = exitMet (), text = text)
+        Error why => cmdFailed("list", why)
+
+// The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
+// A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
+reportExit(events, threshold, maxCompileErrorPercent) =
+    match isComplete events
+        true => runExit(scoreOf (finishedOf events), threshold, maxCompileErrorPercent)
+        false => exitCouldNotRun ()
+
+reportOutcomeWithNote(folder, threshold, maxCompileErrorPercent, note) =
+    match rebuildReports(folder, maxCompileErrorPercent)
+        Success events => CliOutcome(code = reportExit(events, threshold, maxCompileErrorPercent), text = terminalReport(events, maxCompileErrorPercent, folder, note))
+        Error why => cmdFailed("report", why)
+
+runFailed why = cmdFailed("run", why)
+
+withNote(outcome, note) =
+    match note == ""
+        true => outcome
+        false => CliOutcome(code = outcome.code, text = "${outcome.text}\n${note}")
+
+// A run that recorded nothing leaves no run folder behind; one that recorded events keeps them for `report`.
+afterRun(a, realOut, result) =
+    match result
+        Success done => reportOutcomeWithNote(a.out, a.threshold, a.maxCompileError, done.note)
+        Error why =>
+            match readPlainInVerified(realOut, eventsFileName ())
+                Success _ => withNote(runFailed why, baselineLogNote(a.out, realOut))
+                Error _ =>
+                    match cleanVerifiedDir realOut
+                        _ => runFailed why
+
+// Run in a new run folder, then report from it as `mutantkit report` would. The workspace copy is always unlocked
+// and removed, and only what this run created is ever removed [SAFETY-CLEANUP].
+runOutcome a =
+    match newRunFolder a
+        Error why => runFailed why
+        Success realOut =>
+            result = runProject(a, realOut)
+            match cleanVerifiedScratch realOut
+                _ => afterRun(a, realOut, result)
+
+reportArgsOutcome(folder, rest) =
+    s = splitOptions(rest, "report", [])
+    match s.rest
+        [] => reportOutcomeWithNote(folder, thresholdOf s.options, maxCompileErrorOf s.options, "")
+        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())
+
+// Exit 0 with the output, or 2 with the reason it could not run.
+cliMain argv =
+    match argv
+        ["list", root, language, suffixes, ...rest] => parsedOutcome(parseList([root, language, suffixes], rest), \a => listOutcome a)
+        ["run", root, out, language, suffixes, ...rest] => parsedOutcome(parseRun([root, out, language, suffixes], rest), \a => runOutcome a)
+        ["report", folder, ...rest] => reportArgsOutcome(folder, rest)
+        _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())

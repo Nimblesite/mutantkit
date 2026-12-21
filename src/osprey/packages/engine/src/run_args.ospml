@@ -1,0 +1,210 @@
+// The arguments of `mutantkit list`, `mutantkit run` and `mutantkit report` until the configuration file lands
+// [CONFIG-FILE] [CLI-COMMANDS]. Options come first, each a flag and one value; then `--generator` and its command
+// (and for `run`, `--build` and `--test`).
+
+// What `mutantkit list` needs.
+type ListArgs =
+    root : string
+    language : string
+    suffixes : List<string>
+    scope : FileScope
+    generator : List<string>
+    generatorMillis : int
+
+// What a run needs.
+type RunArgs =
+    root : string
+    out : string
+    language : string
+    suffixes : List<string>
+    scope : FileScope
+    generator : List<string>
+    commands : Commands
+    jobs : int
+    threshold : Option<float>
+    maxCompileError : int
+    rule : DeadlineRule
+    baselineMillis : int
+    generatorMillis : int
+
+// The baseline gets ten minutes a command unless `--baseline-deadline` says otherwise [RUNNER-TIMEOUT].
+defaultBaselineMillis () = 600000
+
+// No deadline is longer than a day, and no factor above a thousand times, so a deadline never overflows.
+maxMillis () = 86400000
+
+maxFactorPercent () = 100000
+
+maxJobs () = 1024
+
+// Half the host's cores, at least 1 [EXEC-WORKERS]. Osprey has no CPU-count builtin yet (osprey#780), so
+// NUMBER_OF_PROCESSORS (Windows) or POSIX `getconf _NPROCESSORS_ONLN` answers, falling back to 1 [DEPEND-OSPREY].
+halfCores n = atLeastOne (intDiv n 2)
+
+hostCores () =
+    raw = env "NUMBER_OF_PROCESSORS" ?: (toolOutput("getconf", ["_NPROCESSORS_ONLN"]) ?: "")
+    parseInt raw ?: 1
+
+defaultJobs () = halfCores (hostCores ())
+
+// A whole number from `least` to `most`: `1.5` is not one.
+wholeWithin(text, least, most) =
+    match parseInt text
+        Success n => n >= least && n <= most
+        Error _ => false
+
+isPercent text =
+    match parseFloat text
+        Success v => v >= 0.0 && v <= 100.0
+        Error _ => false
+
+runWhole(mode, value, least, most) = mode == "run" && wholeWithin(value, least, most)
+
+// A flag known to `mode` (`"list"`, `"run"` or `"report"`), with a value of its kind and in its range.
+flagFits(mode, flag, value) =
+    match flag
+        "--source" => mode != "report"
+        "--exclude" => mode != "report"
+        "--generator-deadline" => mode != "report" && wholeWithin(value, 1, maxMillis ())
+        "--threshold" => mode != "list" && isPercent value
+        "--max-compile-error" => mode != "list" && wholeWithin(value, 0, 100)
+        "--jobs" => runWhole(mode, value, 1, maxJobs ())
+        "--baseline-deadline" => runWhole(mode, value, 1, maxMillis ())
+        "--deadline-slack" => runWhole(mode, value, 0, maxMillis ())
+        "--deadline-factor" => runWhole(mode, value, 0, maxFactorPercent ())
+        _ => false
+
+// The value of the last `flag` given, if any.
+optionValue(options, flag) =
+    foldList options None (\(acc, kv) => keepIfFlag(acc, kv, flag))
+
+keepIfFlag(acc, kv, flag) =
+    match (listGet kv 0 ?: "") == flag
+        true => Some(value = listGet kv 1 ?: "")
+        false => acc
+
+intOption(options, flag, fallback) =
+    match optionValue(options, flag)
+        Some text => parseInt text ?: fallback
+        _ => fallback
+
+jobsOf options =
+    match optionValue(options, "--jobs")
+        Some text => parseInt text ?: 1
+        _ => defaultJobs ()
+
+thresholdOf options =
+    match optionValue(options, "--threshold")
+        Some text => Some(value = parseFloat text ?: 0.0)
+        _ => None
+
+// Without a build step, a mutant that does not compile fails the tests and would count as killed, so a run must
+// have one [RUNNER-OUTCOME] [SCORE-HONEST].
+buildRequired () = "mutantkit run: --build <program> <arg>... is required: without a build step, a mutant that does not compile would fail the tests and count as killed [RUNNER-OUTCOME] [SCORE-HONEST]"
+
+type SplitOptions =
+    options : List<List<string>>
+    rest : List<string>
+
+// Consume leading `--flag value` pairs accepted for `mode`, returning the options and the remaining argv.
+splitOptions(rest, mode, options) =
+    match rest
+        [flag, value, ...tail] =>
+            match flagFits(mode, flag, value)
+                true => splitOptions(tail, mode, listAppend options [flag, value])
+                false => SplitOptions(options = options, rest = rest)
+        _ => SplitOptions(options = options, rest = rest)
+
+listGenerator rest =
+    match rest
+        ["--generator", first, ...more] => Success(value = listConcat [first] more)
+        _ => Error(message = usageText ())
+
+emptySuffixRefusal s =
+    match s == ""
+        true => Some(value = "suffixes must not be empty [SCOPE-FILES]")
+        false => None
+
+parseSuffixes(mode, raw) =
+    parts = split(raw, ",") ?: [""]
+    match firstRefusalOf(parts, emptySuffixRefusal)
+        Some why => Error(message = "mutantkit ${mode}: ${why}")
+        _ => Success(value = parts)
+
+generatorMillisOf options = intOption(options, "--generator-deadline", defaultBaselineMillis ())
+
+flagItems(options, flag) =
+    foldList options [] (\(acc, kv) => appendIfFlag(acc, kv, flag))
+
+appendIfFlag(acc, kv, flag) =
+    match (listGet kv 0 ?: "") == flag
+        true => listAppend acc (listGet kv 1 ?: "")
+        false => acc
+
+checkedFlagItems(mode, options, flag) =
+    items = flagItems(options, flag)
+    match firstRefusalOf(items, pathRefusal)
+        Some why => Error(message = "mutantkit ${mode}: ${escapeTerminal why}")
+        _ => Success(value = items)
+
+parseScope(mode, options) =
+    use srcs <- andThen (checkedFlagItems(mode, options, "--source"))
+    use excls <- andThen (checkedFlagItems(mode, options, "--exclude"))
+    Success(value = FileScope(sources = srcs, excludes = excls))
+
+argAt(xs, i) = listGet xs i ?: ""
+
+parseScoped(mode, rawSuffixes, rest, parseTail, build) =
+    s = splitOptions(rest, mode, [])
+    use tail <- andThen (parseTail s.rest)
+    use suffixes <- andThen (parseSuffixes(mode, rawSuffixes))
+    use scope <- andThen (parseScope(mode, s.options))
+    Success(value = build(s.options, suffixes, scope, tail))
+
+parseList(fixed, rest) =
+    parseScoped("list", argAt(fixed, 2), rest, listGenerator, \(o, suffixes, scope, gen) => ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 1), suffixes = suffixes, scope = scope, generator = gen, generatorMillis = generatorMillisOf o))
+
+nonEmptyCmd(cmd, next) =
+    match cmd
+        [] => Error(message = usageText ())
+        _ => next ()
+
+// The build command runs up to `--test`; the test command is everything after it. Neither may be empty.
+buildThenTest(items, build) =
+    match items
+        ["--test", first, ...more] => nonEmptyCmd(build, \() => Success(value = Commands(build = build, test = listConcat [first] more)))
+        [head, ...tail] => buildThenTest(tail, listAppend build head)
+        _ => Error(message = usageText ())
+
+type ParsedCmds =
+    generator : List<string>
+    commands : Commands
+
+finishGenBuild(gen, tail) =
+    use cmds <- andThen (buildThenTest(tail, []))
+    Success(value = ParsedCmds(generator = gen, commands = cmds))
+
+// The generator command runs up to `--build`; a missing `--build` before `--test` explains why it is required.
+genThenBuild(items, gen) =
+    match items
+        ["--test", _, ..._] => Error(message = buildRequired ())
+        ["--build", ...tail] => nonEmptyCmd(gen, \() => finishGenBuild(gen, tail))
+        [head, ...tail] => genThenBuild(tail, listAppend gen head)
+        _ => Error(message = usageText ())
+
+commandsOf rest =
+    match rest
+        ["--generator", ...tail] => genThenBuild(tail, [])
+        ["--test", _, ..._] => Error(message = buildRequired ())
+        _ => Error(message = usageText ())
+
+maxCompileErrorOf options = intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ())
+
+runArgsOf(fixed, o, suffixes, c, scope) =
+    def = defaultDeadlineRule ()
+    rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", def.factorPercent), slackMillis = intOption(o, "--deadline-slack", def.slackMillis))
+    RunArgs(root = argAt(fixed, 0), out = argAt(fixed, 1), language = argAt(fixed, 2), suffixes = suffixes, scope = scope, generator = c.generator, commands = c.commands, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), generatorMillis = generatorMillisOf o)
+
+// `run`'s four fixed arguments, then options and commands; or what to print instead.
+parseRun(fixed, rest) =
+    parseScoped("run", argAt(fixed, 3), rest, commandsOf, \(o, suffixes, scope, c) => runArgsOf(fixed, o, suffixes, c, scope))

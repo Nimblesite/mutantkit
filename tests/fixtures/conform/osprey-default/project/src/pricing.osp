@@ -1,0 +1,25 @@
+fn discountRate(items: int, member: bool) -> int =
+    if items >= 10 || member {
+        15
+    } else if items > 3 {
+        5
+    } else {
+        0
+    }
+
+fn adjustedTotal(subtotal: int, fee: int, rebate: int) -> int = {
+    let raw = try (subtotal + fee - rebate) ?: 0
+    if raw < 0 { 0 } else { raw }
+}
+
+fn withinBudget(cost: int, limit: int) -> bool =
+    cost <= limit && cost != 0
+
+fn tierOf(points: int) -> int =
+    if points == 100 {
+        3
+    } else if points >= 50 {
+        2
+    } else {
+        1
+    }

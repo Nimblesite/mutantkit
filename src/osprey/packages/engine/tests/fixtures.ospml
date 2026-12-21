@@ -1,0 +1,204 @@
+// Shared fixtures for the engine's end-to-end tests. Every test drives `cliMain` on real files and real processes;
+// these only build inputs and read outputs.
+
+spanAt(a, b) = Span(startByte = a, endByte = b, startLine = 1, startColumn = a, endLine = 1, endColumn = b)
+
+mutantWith(id, file, sp, orig, repl, op) =
+    Mutant(id = id, file = file, span = sp, original = orig, replacement = repl, operatorId = op, generator = "gen-a", description = "a + b becomes a - b", confidence = None)
+
+editAt(id, file, sp, orig, repl) = mutantWith(id, file, sp, orig, repl, "core/arithmetic.add-sub")
+
+// `+` becomes `-` at byte `at` of `file`.
+plusAt(id, file, at) = editAt(id, file, spanAt(at, wrapAdd at 1), "+", "-")
+
+resultFor(m, status) = MutantResult(mutant = m, status = status, durationMillis = 7, cached = false)
+
+isError res =
+    match res
+        Success _ => false
+        Error _ => true
+
+repeat(n, x) =
+    match n <= 0
+        true => []
+        false => listConcat [x] (repeat(wrapSub n 1, x))
+
+firstOf(items, n) = takeFirst(items, n)
+
+// The start of a run by `gen-a` 1.2.3 with `ops`, judged by `run-b` 0.9, in `root`.
+runStartWith(root, ops) =
+    gen = GeneratorInfo(name = "gen-a", version = "1.2.3", modelVersion = 2, languages = ["alpha"], suffixes = [".a"], operators = ops, schemata = false)
+    run = RunnerInfo(name = "run-b", version = "0.9", modelVersion = 2, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
+    RunStarted(_0 = RunStart(root = root, generators = [gen], runner = run))
+
+// The RunFinished event that ends `events`, with the score of its results.
+runFinishedFor events = RunFinished(_0 = RunEnd(score = scoreOf (finishedOf events), wallMillis = 1))
+
+// One test folder per checkout, named after where the tests run, so two checkouts testing at once never share one.
+wsBase () = "${tempDir ()}/mutantkit-engine-test${joinWith(split(canonical "." ?: "", "/") ?: [], "-")}"
+
+succeeds res = expect (isError res) false
+
+textOf path = readFile path ?: "MISSING"
+
+has(text, needle) =
+    match indexOf(text, needle)
+        Success _ => true
+        Error _ => false
+
+afterMatch(text, i, needle) = substring(text, wrapAdd i (byteLength needle), byteLength text) ?: ""
+
+count(text, needle) =
+    match indexOf(text, needle)
+        Error _ => 0
+        Success i => wrapAdd 1 (count(afterMatch(text, i, needle), needle))
+
+outcomeText o = "${o.code}|${o.text}"
+
+copiedFiles () = ["a.src", "ü é.src", "sub/b.src", "sub/deep/c.src"]
+
+skippedFiles () = [".git/HEAD", ".hg/x"]
+
+// Clean test base and return the fresh project path inside it.
+resetProjectDir () =
+    base = wsBase ()
+    succeeds (removeTree base)
+    "${base}/project"
+
+// A fresh base folder holding a project with nested, unicode, binary and version-control files.
+freshProject () =
+    project = resetProjectDir ()
+    base = wsBase ()
+    forEachList [base, project, "${project}/sub", "${project}/sub/deep", "${project}/.git", "${project}/.hg"] (\d => succeeds (makeDir d))
+    forEachList (listConcat (copiedFiles ()) (skippedFiles ())) (\f => succeeds (writeFile("${project}/${f}", "${f} = a + b\n")))
+    expect (writeFileBytes("${project}/sub/blob.bin", [0, 255, 10, 13, 0, 128])) (Success(value = 6))
+    project
+
+replyFile(name, text) =
+    path = "${wsBase ()}/${name}"
+    succeeds (writeFile(path, text))
+    path
+
+generatedJson(mutants, skipped) =
+    encodeGeneratorReply (Generated(_0 = Generation(mutants = mutants, skipped = skipped))) ?: "ENCODE FAILED"
+
+// A run folder under the base holding `text` as its events file.
+writeRunFolder(name, text) =
+    folder = "${wsBase ()}/${name}"
+    succeeds (makeDir (wsBase ()))
+    succeeds (makeDir folder)
+    succeeds (writeFile("${folder}/${eventsFileName ()}", text))
+    folder
+
+// `mutantkit report` of a run folder holding `events`, with any extra arguments.
+reportOf(name, events, extra) =
+    cliMain (listConcat ["report", writeRunFolder(name, eventsText events ?: "ENCODE FAILED")] extra)
+
+cleanBase () = succeeds (removeTree (wsBase ()))
+
+// Every one of `needles` is somewhere in `text`.
+hasAll(text, needles) = forEachList needles (\n => expect (has(text, n)) true)
+
+// The line a report ends with when the run never finished.
+incomplete what = "RUN INCOMPLETE: no RunFinished event, so ${what} mutants to run have a verdict and the score is partial [SCORE-HONEST]"
+
+// The stream with RunFinished appended.
+finishStream stream = listAppend stream (runFinishedFor stream)
+
+// The events of `stream` with RunFinished at the end, as the events file holds them.
+finishedText stream = eventsText (finishStream stream) ?: ""
+
+// The command could not run, or ran and must not pass, and says `needle`.
+failsWith(out, needle) =
+    expect out.code 2
+    expect (has(out.text, needle)) true
+
+// A run's start and its listing, the head of every events file the tests write.
+startAndListing(project, total, toRun, files) = [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = total, toRun = toRun, files = files))]
+
+// In `project`, each [target, name] becomes a link `name` to `target`.
+linkEach(project, pairs) =
+    forEachList pairs (\l => succeeds (runArgv("ln", ["-s", listGet l 0 ?: "", "${project}/${listGet l 1 ?: ""}"], project)))
+
+// The run judged its one mutant killed and passed.
+expectOneKilled out =
+    lines = split(out.text, "\n") ?: []
+    summary = listGet lines 1 ?: ""
+    expect [(listGet lines 0 ?: "") == "No survivors.", startsWith(summary, "MutantKit: 1 mutants in "), endsWith(summary, ": 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"), out.code == 0] [true, true, true, true]
+
+// A build that always passes, then the test command `argv`: for runs whose mutants never break the build.
+thenTest argv = listConcat ["--build", "true", "--test"] argv
+
+// Every file pair `[name, content]` written into `dir`.
+writeFiles(dir, files) =
+    forEachList files (\f => succeeds (writeFile("${dir}/${listGet f 0 ?: ""}", listGet f 1 ?: "")))
+
+// Fresh project with `src/` created and each `[rel, content]` written into it.
+projectWithSrc files =
+    project = freshProject ()
+    succeeds (makeDir "${project}/src")
+    writeFiles(project, files)
+    project
+
+// `path` does not exist as a directory.
+noDir path = expect (isError (listDir path)) true
+
+// `path` does not exist as a readable file.
+noFile path = expect (isError (readFile path)) true
+
+// Every argv formed by prefixing `head` to each item of `tails` yields `want`.
+expectEachCli(head, tails, want) =
+    forEachList tails (\t => expect (outcomeText (cliMain (listConcat head t))) want)
+
+// `mutantkit run` with a canned reply printed by `cat` and extra command args.
+runCat(project, out, reply, extra) =
+    cliMain (listConcat ["run", project, out, "alpha", ".src", "--generator", "cat", reply] extra)
+
+// The run's scratch workspace folder is gone [SAFETY-CLEANUP].
+noWorkspace folder = noDir "${folder}/workspace"
+
+// Terminal report body before the final `Reports: ...` line for `folder`, asserting that final line matches.
+reportBodyFor(out, folder) =
+    suffix = "\n${reportPathsLine folder}"
+    expect (endsWith(out.text, suffix)) true
+    "${out.code}|${substring(out.text, 0, wrapSub (byteLength out.text) (byteLength suffix)) ?: ""}"
+
+// An unfinished run folder rebuilds as incomplete and leaves no workspace behind [SCORE-HONEST] [SAFETY-CLEANUP].
+expectIncomplete(folder, what) =
+    expect (endsWith((cliMain ["report", folder]).text, "${incomplete what}\n${reportPathsLine folder}")) true
+    noWorkspace folder
+
+// The run folder's events file contains `needle`.
+hasEvent(folder, needle) = expect (has(textOf "${folder}/${eventsFileName ()}", needle)) true
+
+// Set file permissions on `path` inside `cwd`.
+chmodPath(mode, path, cwd) = succeeds (runArgv("chmod", [mode, path], cwd))
+
+// Create `path` and return it.
+freshDir path =
+    succeeds (makeDir path)
+    path
+
+alphaFile(path, hash) = SourceFile(path = path, contentHash = hash, language = "alpha")
+
+listExec(project, flags, genCmd) =
+    cliMain (listConcat (listConcat ["list", project, "alpha", ".src"] flags) (listConcat ["--generator"] genCmd))
+
+at(xs, i) = listGet xs i ?: ""
+
+scriptFile(dir, name, body) =
+    path = "${dir}/${name}"
+    succeeds (writeFile(path, body))
+    path
+
+seedSubFile(folder, sub, name, body) =
+    succeeds (makeDir folder)
+    succeeds (makeDir "${folder}/${sub}")
+    succeeds (writeFile("${folder}/${sub}/${name}", body))
+
+// Both `list` and `run` fail with `needle` and leave no run folder behind.
+checkListAndRunFail(project, base, name, flags, genCmd, needle) =
+    failsWith(listExec(project, flags, genCmd), needle)
+    runOut = cliMain (listConcat (listConcat ["run", project, "${base}/${name}", "alpha", ".src"] flags) (listConcat (listConcat ["--generator"] genCmd) (thenTest ["true"])))
+    failsWith(runOut, needle)
+    noDir "${base}/${name}"

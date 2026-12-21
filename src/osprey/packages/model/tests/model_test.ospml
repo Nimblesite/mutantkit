@@ -78,7 +78,7 @@ checkAllWrapperCodecs () =
     mj = MutantJob(workspace = ws, mutantId = "0123456789abcdef", testIds = [], deadlineMillis = 50)
     rb = RedBaseline(failedTestIds = ["t1"], output = "fail")
     rs = RunStart(root = "/tmp/w", generators = [gi], runner = ri)
-    li = Listing(total = 1, toRun = 1)
+    li = Listing(total = 1, toRun = 1, files = [sf])
     re = RunEnd(score = sc, wallMillis = 10)
     checkCycle(encodeSpan, decodeSpan, sp)
     checkCycle(encodeSourceFile, decodeSourceFile, sf)
@@ -168,30 +168,39 @@ testProtocolVersionAndRefusals () =
     expectCases(decodeGeneratorReplyChecked, [genDescJson 99], "version")
     expectCases(decodeGeneratorReplyChecked, ["{\"GeneratorRefused\":\"bad hash\"}"], "refused")
     expectCases(decodeGeneratorReplyChecked, ["{broken", "{\"Unknown\":1}", "{\"Generated\":{},\"Woven\":{}}"], "malformed")
-    expectCases(decodeGeneratorReplyChecked, [genDescJson 1, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
+    expectCases(decodeGeneratorReplyChecked, [genDescJson 2, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
     expectCases(decodeRunnerReplyChecked, [runDescJson 0], "version")
     expectCases(decodeRunnerReplyChecked, ["{\"RunnerRefused\":\"missing root\"}"], "refused")
     expectCases(decodeRunnerReplyChecked, ["42"], "malformed")
-    expectCases(decodeRunnerReplyChecked, [runDescJson 1, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
+    expectCases(decodeRunnerReplyChecked, [runDescJson 2, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
 
 mutantJson confPart =
     "{\"id\":\"a\",\"file\":\"b\",\"span\":{\"startByte\":0,\"endByte\":1,\"startLine\":1,\"startColumn\":1,\"endLine\":1,\"endColumn\":2},\"original\":\"x\",\"replacement\":\"y\",\"operatorId\":\"o\",\"generator\":\"g\",\"description\":\"d\"${confPart}}"
 
 testDecodeErrorBranches () =
-    badUnion = ["\"Nope\"", "123"]
+    badUnion = ["\"Nope\"", "123", "{\"A\":1,\"B\":2}"]
     rejectsAll(decodeSpan, ["{}", "123"])
     rejectsAll(decodeOperatorClass, ["\"Nope\"", "123", "{\"Unknown\":\"x\"}", "{\"Learned\":1,\"LanguageSpecific\":\"a\"}"])
     rejectsAll(decodeSkipReason, badUnion)
     rejectsAll(decodeStatus, badUnion)
-    rejectsAll(decodeRunOutcome, ["123"])
+    rejectsAll(decodeRunOutcome, badUnion)
+    rejectsAll(decodeRunnerReply, badUnion)
+    rejectsAll(decodeGeneratorReply, ["{\"A\":1,\"B\":2}", "123"])
+    rejectsAll(decodeCommandEnd, listConcat badUnion ["{\"Exited\":3}", "{\"Nope\":1}"])
+    rejectsAll(decodeExitCode, ["{}", "{\"code\":\"x\"}"])
     rejectsAll(decodeGeneratorRequest, badUnion)
     rejectsAll(decodeRunnerRequest, badUnion)
-    rejectsAll(decodeEvent, ["123"])
+    rejectsAll(decodeEvent, badUnion)
     rejectsAll(decodeMutant, [mutantJson ",\"confidence\":\"bad\""])
     rejectsAll(decodeTestIds, ["{\"ids\":\"not-list\"}", "{\"ids\":[123]}"])
     rejectsAll(decodeOperator, ["{\"id\":\"x\",\"category\":\"Arithmetic\",\"reportName\":\"r\",\"summary\":\"s\",\"inDefaultSet\":\"nope\"}"])
     rejectsAll(decodeGeneratorReply, ["{\"Generated\":{\"mutants\":\"bad\",\"skipped\":[]}}"])
     forEachList [mutantJson ",\"confidence\":1", mutantJson ""] (\s => expect (resTag (decodeMutant s)) "ok")
+    ends = [Exited(_0 = ExitCode(code = 3)), TimedOut(_0 = Deadline(millis = 6500)), Died(_0 = "spawn failed")]
+    expect (mapList ends (\e => encodeCommandEnd e ?: "")) ["{\"Exited\":{\"code\":3}}", "{\"TimedOut\":{\"millis\":6500}}", "{\"Died\":\"spawn failed\"}"]
+    forEachList ends (\e => expect (decodeCommandEnd (encodeCommandEnd e ?: "")) (Success(value = e)))
+    expect (encodeExitCode (ExitCode(code = 0))) (Success(value = "{\"code\":0}"))
+    expect (encodeRunOutcome (Crashed(_0 = "x"))) (Success(value = "{\"Crashed\":\"x\"}"))
 
 test "sha256 standard FIPS 180-4 vectors" testSha256Vectors
 test "mutantId reproduces shared conformance table" testSharedMutantIdTable

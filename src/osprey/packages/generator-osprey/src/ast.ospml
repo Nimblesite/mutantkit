@@ -1,0 +1,150 @@
+// Osprey `--ast-json` execution, AST walking, comment spans, and enclosing ranges [GENERATOR-OSPREY].
+
+type BinarySite =
+    line : int
+    column : int
+    op : string
+
+type ParsedAst =
+    binaries : List<BinarySite>
+    enclosing : List<ByteRange>
+    commentRanges : List<ByteRange>
+
+binaryUsesChars flavor = flavor == "ml"
+
+readNonNegInt(obj, key, relPath, label) =
+    reqNonNegInt(obj, key, "invalid ${label} in --ast-json for '${relPath}'")
+
+readLineCol(obj, relPath) =
+    use line <- andThen (readNonNegInt(obj, "line", relPath, "position.line"))
+    use col <- andThen (readNonNegInt(obj, "column", relPath, "position.column"))
+    Success(value = LineCol(line = line, col = col))
+
+memberValue m =
+    match m
+        JsonMember _ v => v
+
+isBinaryKind obj =
+    match jsonField obj "kind"
+        Success (JsonString "Binary") => true
+        Success _ => false
+        Error _ => false
+
+extractBinarySite(obj, relPath) =
+    match isBinaryKind obj
+        false => Success(value = None)
+        true =>
+            match jsonField obj "position"
+                Error _ => Success(value = None)
+                Success pos =>
+                    match jsonField obj "op"
+                        Success (JsonString op) =>
+                            use lc <- andThen (readLineCol(pos, relPath))
+                            Success(value = Some(value = BinarySite(line = lc.line, column = lc.col, op = op)))
+                        Success _ => Success(value = None)
+                        Error _ => Success(value = None)
+
+walkStack(stack, relPath, acc) =
+    match stack
+        [] => Success(value = acc)
+        [head, ...tail] =>
+            match head
+                JsonObject members =>
+                    use maybeSite <- andThen (extractBinarySite(head, relPath))
+                    nextAcc = match maybeSite
+                        Some site => listPrepend acc site
+                        None => acc
+                    children = mapList members memberValue
+                    walkStack(listConcat children tail, relPath, nextAcc)
+                JsonArray items => walkStack(listConcat items tail, relPath, acc)
+                _ => walkStack(tail, relPath, acc)
+
+compareBinarySite(a, b) =
+    firstNonZero [\() => compareInt(a.line, b.line), \() => compareInt(a.column, b.column), \() => compareStr(a.op, b.op)]
+
+sameBinarySite(a, b) = a.line == b.line && a.column == b.column && a.op == b.op
+
+sortDedupBinaries sites =
+    dedupSortedAcc(listSortBy(sites, compareBinarySite), None, (\(a, b) => sameBinarySite(a, b)), [])
+
+parseCommentItem(item, relPath, source, lineStarts) =
+    use lc <- andThen (readLineCol(item, relPath))
+    use text <- andThen (mapErr(jsonReqField(item, "text", jsonText), \_ => "invalid comment.text in --ast-json for '${relPath}'"))
+    match positionToByte(source, lineStarts, lc.line, lc.col, false)
+        None => Error(message = "invalid comment position ${lc.line}:${lc.col} in --ast-json for '${relPath}'")
+        Some start =>
+            endPos = wrapAdd start (byteLength text)
+            match endPos <= byteLength source && (substring(source, start, endPos) ?: "") == text
+                true => Success(value = ByteRange(lo = start, hi = endPos))
+                false => Error(message = "comment span mismatch at ${lc.line}:${lc.col} in --ast-json for '${relPath}'")
+
+collectCommentsAcc(items, relPath, source, lineStarts, acc) =
+    match items
+        [] => Success(value = acc)
+        [head, ...tail] =>
+            use r <- andThen (parseCommentItem(head, relPath, source, lineStarts))
+            collectCommentsAcc(tail, relPath, source, lineStarts, listAppend acc r)
+
+collectComments(root, relPath, source, lineStarts) =
+    match jsonField root "comments"
+        Error _ => Success(value = [])
+        Success (JsonArray items) => collectCommentsAcc(items, relPath, source, lineStarts, [])
+        Success _ => Error(message = "'comments' is not an array in --ast-json for '${relPath}'")
+
+findTrailingComment(comments, start, endPos) =
+    match comments
+        [] => None
+        [head, ...tail] =>
+            match head.lo >= start && head.lo < endPos && endPos <= head.hi
+                true => Some(value = head.lo)
+                false => findTrailingComment(tail, start, endPos)
+
+trimTrailingComments(source, start, endPos, comments) =
+    trimmed = wrapAdd start (byteLength (trimEnd (substring(source, start, endPos) ?: "")))
+    match findTrailingComment(comments, start, trimmed)
+        Some commentStart => trimTrailingComments(source, start, commentStart, comments)
+        None => trimmed
+
+collectStmtStarts(stmts, relPath, lineStarts, acc) =
+    match stmts
+        [] => Success(value = acc)
+        [head, ...tail] =>
+            match jsonField head "position"
+                Error _ => collectStmtStarts(tail, relPath, lineStarts, acc)
+                Success pos =>
+                    use lc <- andThen (readLineCol(pos, relPath))
+                    match lc.line >= 1 && lc.line <= listLength lineStarts
+                        false => Error(message = "statement line ${lc.line} out of range in --ast-json for '${relPath}'")
+                        true =>
+                            start = listGet lineStarts (wrapSub lc.line 1) ?: 0
+                            collectStmtStarts(tail, relPath, lineStarts, listAppend acc start)
+
+buildEnclosingRanges(starts, idx, total, source, comments, acc) =
+    match idx >= total
+        true => acc
+        false =>
+            start = listGet starts idx ?: 0
+            rawEnd = listGet starts (wrapAdd idx 1) ?: byteLength source
+            endPos = trimTrailingComments(source, start, rawEnd, comments)
+            buildEnclosingRanges(starts, wrapAdd idx 1, total, source, comments, listAppend acc (ByteRange(lo = start, hi = endPos)))
+
+collectEnclosing(program, relPath, source, lineStarts, comments) =
+    stmts = match jsonField program "statements"
+        Success (JsonArray xs) => xs
+        Success _ => []
+        Error _ => []
+    use rawStarts <- andThen (collectStmtStarts(stmts, relPath, lineStarts, []))
+    starts = dedupSortedAcc(listSort rawStarts, None, (\(a, b) => a == b), [])
+    Success(value = buildEnclosingRanges(starts, 0, listLength starts, source, comments, []))
+
+invokeCompiler(compiler, absPath, relPath, flavor) =
+    runCaptureChecked(compiler, [absPath, "--ast-json", "--flavor", flavor], (\err => "failed to run compiler '${compiler}' on '${relPath}': ${err}"), (\cap => "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}"))
+
+parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
+    use stdout <- andThen (invokeCompiler(compiler, absPath, relPath, flavor))
+    use root <- andThen (mapErr(jsonDecode stdout, \err => "invalid --ast-json for '${relPath}': ${err}"))
+    use program <- andThen (mapErr(jsonField root "program", \_ => "missing 'program' in --ast-json for '${relPath}'"))
+    use rawBins <- andThen (walkStack([program], relPath, []))
+    use comments <- andThen (collectComments(root, relPath, source, lineStarts))
+    use enclosing <- andThen (collectEnclosing(program, relPath, source, lineStarts, comments))
+    Success(value = ParsedAst(binaries = sortDedupBinaries rawBins, enclosing = enclosing, commentRanges = comments))

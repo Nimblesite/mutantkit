@@ -1,0 +1,5 @@
+[project]
+name = "conform_osprey_tests"
+source_roots = [".", "../src"]
+default_namespace = "conform_osprey"
+entry = "calc_test.ospml"

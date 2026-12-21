@@ -1,0 +1,146 @@
+// `mutantkit run`: discover, read the generator's reply, copy the project, baseline, then each mutant in the copy,
+// writing every event to the run folder as it happens [EXEC-PIPELINE] [REPORT-EVENTS] [SAFETY-SOURCE-UNTOUCHED].
+
+engineVersion () = "0.3.0"
+
+// Everything the mutant loop needs, fixed once the baseline is green.
+type RunContext =
+    scratch : string
+    workspace : Workspace
+    commands : Commands
+    deadlines : List<int>
+    files : List<TrackedFile>
+    events : string
+    out : string
+    realOut : string
+
+insideProject a = "run folder `${a.out}` is inside the project `${a.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
+
+// The folder a path is in: `.` for a bare name.
+parentOf path =
+    cut = wrapSub (wrapSub (byteLength path) (byteLength (lastSegment path))) 1
+    match cut < 0
+        true => "."
+        false => "${substring(path, 0, cut) ?: ""}/"
+
+// Made only when it is not there, so a run writes nothing old.
+claimRunFolder(a, root, out) =
+    match firstSegmentInside(root, out)
+        Some _ => Error(message = insideProject a)
+        _ =>
+            match makeDirExclusive out
+                Success _ => Success(value = out)
+                Error _ => Error(message = "run folder `${a.out}` already exists; a run starts from a new folder")
+
+// The run folder is new and outside the project, so a run writes nothing old and nothing in the user's tree. Both
+// are compared by canonical path before anything is made, so `..`, a link or a relative path that leads into the
+// project is refused too [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+newRunFolder a =
+    out = trimSlash a.out
+    match segmentRefusal (lastSegment out)
+        Some why => Error(message = "run folder `${a.out}` ${why}; name a new folder")
+        _ =>
+            use root <- andThen (canonical a.root)
+            use parent <- andThen (canonical (parentOf out))
+            claimRunFolder(a, root, joinParent(parent, lastSegment out))
+
+programGenerator a =
+    GeneratorInfo(name = lastSegment (listGet a.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
+
+runStartOf(a, realRoot) =
+    RunStarted(_0 = RunStart(root = realRoot, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
+
+// Judge how a generator process ended; only exit 0 is decoded, every other end stops the run [SCORE-HONEST].
+generatorResult(end, scratch, replyName, files) =
+    match end
+        Exited e =>
+            match e.code == 0
+                true => generationFromFile(scratch, replyName, files)
+                false => Error(message = "the generator exited ${e.code} [SCORE-HONEST]")
+        TimedOut d => Error(message = "the generator ran past its deadline of ${d.millis} ms [SCORE-HONEST]")
+        Died why => Error(message = "the generator failed (${why}) [SCORE-HONEST]")
+
+// Write the model GeneratorRequest to a new file in verified `realScratch`, run the generator directly via
+// `spawnArgv` with file stdin and exclusive file stdout, and validate the reply [GENERATOR-CONTRACT]
+// [PROTOCOL-FRAMING] [RUNNER-COMMAND-EXEC].
+generateInScratch(realScratch, root, files, generator, deadline) =
+    use realRoot <- andThen (canonical root)
+    reqName = "generator-request.json"
+    replyName = "generator-reply.json"
+    use reqJson <- andThen (encodeGeneratorRequest (Generate(_0 = GenerateJob(root = realRoot, files = files, operatorIds = []))))
+    use _ <- andThen (writePlainInVerified(realScratch, reqName, "${reqJson}\n"))
+    end = runUnderIO(realScratch, reqName, replyName, generator, deadline)
+    generatorResult(end, realScratch, replyName, files)
+
+baselineOf timed =
+    BaselineFinished(_0 = Baseline(tests = [], coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
+
+// Append one event to the run folder's events file.
+recordEvent(ctx, e) =
+    use line <- andThen (encodeEvent e)
+    text = match ctx.events == ""
+        true => line
+        false => "${ctx.events}\n${line}"
+    use _ <- andThen (writePlainInVerified(ctx.realOut, eventsFileName (), text))
+    Success(value = RunContext(scratch = ctx.scratch, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, files = ctx.files, events = text, out = ctx.out, realOut = ctx.realOut))
+
+// The deadlines [build, test] a timed run of the unmutated project gives [RUNNER-TIMEOUT].
+deadlinesFrom(rule, timed) = [deadlineFor(rule, timed.buildMillis), deadlineFor(rule, timed.testMillis)]
+
+withDeadlines(ctx, deadlines) =
+    RunContext(scratch = ctx.scratch, workspace = ctx.workspace, commands = ctx.commands, deadlines = deadlines, files = ctx.files, events = ctx.events, out = ctx.out, realOut = ctx.realOut)
+
+recordAll(ctx, events) =
+    match events
+        [] => Success(value = ctx)
+        [head, ...tail] =>
+            use next <- andThen (recordEvent(ctx, head))
+            recordAll(next, tail)
+
+resultSince(m, status, start) =
+    MutantResult(mutant = m, status = status, durationMillis = wrapSub (monotonicMillis ()) start, cached = false)
+
+// The run so far: the context with every event recorded, the results in order, and any terminal worker note.
+type Progress =
+    ctx : RunContext
+    results : List<MutantResult>
+    note : string
+
+// After a green baseline: every mutant across worker fibers, then RunFinished with the score [EXEC-WORKERS].
+runMutants(a, ctx, g, started) =
+    skipped = skippedResults g
+    use afterSkipped <- andThen (recordAll(ctx, mapList skipped (\r => MutantFinished(_0 = r))))
+    use done <- andThen (runPlanned(a, afterSkipped, skipped, g.mutants))
+    use _ <- andThen (recordEvent(done.ctx, RunFinished(_0 = RunEnd(score = scoreOf done.results, wallMillis = wrapSub (monotonicMillis ()) started))))
+    Success(value = done)
+
+runPlanned(a, ctx, skipped, mutants) =
+    match mutants
+        [] => Success(value = Progress(ctx = ctx, results = skipped, note = ""))
+        _ => runWorkerPool(a, ctx, skipped, mutants)
+
+// The baseline decides the deadlines; a red one or baseline source drift ends the run with its reason, and the run
+// folder says so [EXEC-PIPELINE] [EXEC-WORKSPACE] [SCORE-HONEST].
+afterBaseline(a, ctx, g, started, baseRun) =
+    timed = baseRun.timed
+    use recorded <- andThen (recordEvent(ctx, baselineOf timed))
+    match baselineRefusal(timed.verdict, a.baselineMillis)
+        Some why =>
+            match saveBaselineLog(ctx.realOut, ctx.scratch, baseRun.stage)
+                Error linkWhy => Error(message = linkWhy)
+                Success _ => Error(message = why)
+        _ =>
+            match workspaceDrift(ctx.workspace.root, ctx.files)
+                Some why => Error(message = why)
+                _ => runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, timed)), g, started)
+
+runProject(a, realOut) =
+    started = monotonicMillis ()
+    use realRoot <- andThen (canonical a.root)
+    use files <- andThen (discoverFiles(realRoot, a.suffixes, a.language, [], a.scope))
+    use realScratch <- andThen (exclusiveWorkspaceDir("${a.out}/workspace", "${realOut}/workspace"))
+    use g <- andThen (generateInScratch(realScratch, realRoot, files, a.generator, a.generatorMillis))
+    use ws <- andThen (makeWorkspaceInRealScratch(realRoot, realScratch, 0, []))
+    fresh = RunContext(scratch = realScratch, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out, realOut = realOut)
+    use ctx <- andThen (recordAll(fresh, [runStartOf(a, realRoot), MutantsListed(_0 = listingOf(files, g))]))
+    afterBaseline(a, ctx, g, started, runBaselineCommands(a.commands, a.baselineMillis, ws.root))

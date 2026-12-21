@@ -1,0 +1,219 @@
+// Parallel mutant execution across `--jobs N` Osprey fibers [EXEC-WORKERS] [EXEC-WORKSPACE] [REPORT-EVENTS].
+// Each worker owns one workspace copy (`worker-0 .. worker-(N-1)`), runs one mutant at a time inside a supervised
+// bounded fiber, restores its copy after every run, and retires after two consecutive runner crashes. The coordinator
+// buffers out-of-order replies and flushes `MutantFinished` events in exact mutant index order.
+
+type IndexedMutant =
+    index : int
+    mutant : Mutant
+
+type DoneInfo =
+    workspace : Workspace
+    crashes : int
+    index : int
+    result : MutantResult
+    retired : bool
+
+type WorkerReply =
+    WorkerDone
+        _0 : DoneInfo
+    WorkerFailed
+        _0 : string
+
+type JobOutcome =
+    result : MutantResult
+    ran : bool
+    crashed : bool
+
+type FlushState =
+    ctx : RunContext
+    pending : Map<string, MutantResult>
+    nextIndex : int
+    results : List<MutantResult>
+    beside : bool
+
+type CoordState =
+    remaining : List<IndexedMutant>
+    inFlight : int
+    fibers : List<Fiber<Result<int, DeadlineExceeded>>>
+    flush : FlushState
+    fatal : string
+
+type FlushStep =
+    flush : FlushState
+    fatal : string
+
+maxWorkerBudgetMillis () = 604800000
+
+totalFileBytes files = foldList files 0 (\(n, f) => satAdd n f.size)
+
+// Per-mutant fiber ceiling covering build + test deadlines plus drift verification overhead (including hashing
+// discovered source bytes), capped at one week [EXEC-WORKERS].
+mutantBudget(deadlines, files) =
+    cmd = satAdd (listGet deadlines 0 ?: 1) (listGet deadlines 1 ?: 1)
+    drift = satAdd 15000 (intDiv (totalFileBytes files) 1024)
+    min (satAdd cmd drift) (maxWorkerBudgetMillis ())
+
+isRunnerCrash status =
+    match status
+        RuntimeError _ => true
+        _ => false
+
+// A runner crash counts toward retiring a worker only when judged alone (not beside other mutants, where load can
+// kill a process); any other verdict resets the streak; an unapplied edit leaves it unchanged [EXEC-WORKERS] [EXEC-LOAD].
+nextCrashCount(beside, crashes, out) =
+    match beside || !out.ran
+        true => crashes
+        false =>
+            match out.crashed
+                true => wrapAdd crashes 1
+                false => 0
+
+// Write the mutant into this worker's copy, run the commands directly via `spawnArgv`, put the original back
+// [EXEC-WORKSPACE] [RUNNER-COMMAND-EXEC].
+judgeInWorkspace(ctx, ws, job) =
+    start = monotonicMillis ()
+    match editIn(ws, "${ctx.out}/workspace/worker-${ws.worker}", job.mutant)
+        Error why => Success(value = JobOutcome(result = resultSince(job.mutant, unappliedStatus why, start), ran = false, crashed = false))
+        Success e =>
+            use status <- andThen (withEdit(ws, ctx.files, e, \w => (runCommands(ctx.commands, ctx.deadlines, w.root)).verdict))
+            Success(value = JobOutcome(result = resultSince(job.mutant, status, start), ran = true, crashed = isRunnerCrash status))
+
+doneReply(beside, ws, job, crashes, out) =
+    next = nextCrashCount(beside, crashes, out)
+    WorkerDone(_0 = DoneInfo(workspace = ws, crashes = next, index = job.index, result = out.result, retired = next >= 2))
+
+// Run one mutant inside a bounded fiber and always post a reply to `doneCh`, so a cancelled or budget-exceeded
+// worker never leaves `coordLoop` waiting forever [EXEC-WORKERS].
+runOneJob(ctx, beside, ws, doneCh, job, budget, crashes) =
+    inner = spawn(deadline: budget) judgeInWorkspace(ctx, ws, job)
+    reply = match await inner
+        Error _ => WorkerFailed(_0 = "worker ${ws.worker} stopped without replying (exceeded ${budget} ms budget) on `${job.mutant.id}` [EXEC-WORKERS]")
+        Success res =>
+            match res
+                Error why => WorkerFailed(_0 = why)
+                Success out => doneReply(beside, ws, job, crashes, out)
+    send doneCh reply
+    0
+
+withNextPending(f, onReady) =
+    match mapGet(f.pending, "${f.nextIndex}")
+        Error _ => Success(value = f)
+        Success r => onReady r
+
+flushReadyOne(f, r) =
+    match f.beside && slowShaped r.status
+        true => Success(value = f)
+        false => flushNext(f, r)
+
+// Flush every contiguous ready mutant result starting at `f.nextIndex` into `events.jsonl` [REPORT-EVENTS]. A verdict
+// slowness or load can produce, reached beside other mutants, is held back with those after it until judged alone
+// [EXEC-LOAD].
+flushReady f = withNextPending(f, \r => flushReadyOne(f, r))
+
+recordNext(f, r) =
+    use nextCtx <- andThen (recordEvent(f.ctx, MutantFinished(_0 = r)))
+    Success(value = FlushState(ctx = nextCtx, pending = mapRemove(f.pending, "${f.nextIndex}"), nextIndex = wrapAdd f.nextIndex 1, results = listAppend f.results r, beside = f.beside))
+
+flushNext(f, r) =
+    use next <- andThen (recordNext(f, r))
+    flushReady next
+
+firstError(current, incoming) =
+    match current == ""
+        true => incoming
+        false => current
+
+// Spawn a supervised job fiber on `ws` for the next mutant if work remains and no fatal error stopped the run.
+dispatchNext(ctx, ws, doneCh, budget, crashes, st) =
+    match st.fatal == ""
+        false => st
+        true =>
+            match st.remaining
+                [] => st
+                [head, ...tail] =>
+                    f = spawn(deadline: satAdd budget 60000) runOneJob(ctx, st.flush.beside, ws, doneCh, head, budget, crashes)
+                    CoordState(remaining = tail, inFlight = wrapAdd st.inFlight 1, fibers = listAppend st.fibers f, flush = st.flush, fatal = st.fatal)
+
+// Flush newly ready results while healthy; a write failure turns fatal without abandoning in-flight workers
+// [EXEC-WORKERS] [REPORT-EVENTS].
+advanceFlush(st, d) =
+    match st.fatal == ""
+        false => FlushStep(flush = st.flush, fatal = st.fatal)
+        true =>
+            added = FlushState(ctx = st.flush.ctx, pending = mapSet(st.flush.pending, "${d.index}", d.result), nextIndex = st.flush.nextIndex, results = st.flush.results, beside = st.flush.beside)
+            match flushReady added
+                Success flushed => FlushStep(flush = flushed, fatal = "")
+                Error why => FlushStep(flush = st.flush, fatal = why)
+
+handleDone(ctx, doneCh, budget, st, d) =
+    step = advanceFlush(st, d)
+    base = CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, fibers = st.fibers, flush = step.flush, fatal = step.fatal)
+    next = match d.retired
+        true => base
+        false => dispatchNext(ctx, d.workspace, doneCh, budget, d.crashes, base)
+    coordLoop(ctx, doneCh, budget, next)
+
+// Never exits while any job is in flight: every active job is drained before `await` [EXEC-WORKERS].
+coordLoop(ctx, doneCh, budget, st) =
+    match st.inFlight <= 0
+        true => st
+        false =>
+            match recv doneCh
+                WorkerFailed why => coordLoop(ctx, doneCh, budget, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, fibers = st.fibers, flush = st.flush, fatal = firstError(st.fatal, why)))
+                WorkerDone d => handleDone(ctx, doneCh, budget, st, d)
+
+cleanWorkspaces(realScratch, next, count) =
+    match next >= count
+        true => Success(value = "")
+        false =>
+            use _ <- andThen (cleanVerifiedDir "${realScratch}/worker-${next}")
+            cleanWorkspaces(realScratch, wrapAdd next 1, count)
+
+makeWorkspaces(root, realScratch, next, total, acc) =
+    match next >= total
+        true => Success(value = acc)
+        false =>
+            use ws <- andThen (makeWorkspaceInRealScratch(root, realScratch, next, []))
+            makeWorkspaces(root, realScratch, wrapAdd next 1, total, listAppend acc ws)
+
+// Fresh cold copies for workers `0..total-1`: verify `realScratch` is still the exact plain directory, remove only
+// the copies `0..prior-1` the engine previously created, then create every worker exclusively [EXEC-WORKSPACE]
+// [EXEC-LOAD] [SAFETY-SOURCE-UNTOUCHED].
+makeFreshWorkspaces(root, realScratch, prior, total) =
+    use _ <- andThen (verifyRealDir(realScratch, notPlainFolder))
+    use _ <- andThen (cleanWorkspaces(realScratch, 0, prior))
+    makeWorkspaces(root, realScratch, 0, total, [])
+
+seedWorkers(ctx, workspaces, doneCh, budget, st) =
+    foldList workspaces st (\(acc, ws) => dispatchNext(ctx, ws, doneCh, budget, 0, acc))
+
+indexMutants mutants =
+    foldList mutants [] (\(acc, m) => listAppend acc (IndexedMutant(index = listLength acc, mutant = m)))
+
+// Held verdicts are judged alone first, so what is known is recorded even when the run then fails [EXEC-LOAD].
+finishPool(a, st, note) =
+    match st.fatal == ""
+        false => Error(message = st.fatal)
+        true =>
+            use f <- andThen (judgeAlone(a, st.flush))
+            match listLength st.remaining > 0
+                true => Error(message = "all workers retired after repeated runner crashes [EXEC-WORKERS]")
+                false => Success(value = Progress(ctx = f.ctx, results = f.results, note = note))
+
+// Run every mutant across the load-proved worker count (up to `min(jobs, len(mutants))`) with `budgetFor` computing
+// each job's fiber ceiling, and return results in order.
+runWorkerPoolWithBudget(a, ctx, skipped, mutants, budgetFor) =
+    count = min a.jobs (listLength mutants)
+    use proved <- andThen (provePool(a, ctx, count, count, 1))
+    used = listLength proved.workspaces
+    loadedCtx = withDeadlines(ctx, proved.deadlines)
+    use doneCh <- andThen (Channel (atLeastOne used))
+    budget = budgetFor(loadedCtx.deadlines, loadedCtx.files)
+    initial = seedWorkers(loadedCtx, proved.workspaces, doneCh, budget, CoordState(remaining = indexMutants mutants, inFlight = 0, fibers = [], flush = FlushState(ctx = loadedCtx, pending = Map (), nextIndex = 0, results = skipped, beside = used > 1), fatal = ""))
+    done = coordLoop(loadedCtx, doneCh, budget, initial)
+    _ = mapList done.fibers (\f => await f ?: 0)
+    finishPool(a, done, proved.note)
+
+runWorkerPool(a, ctx, skipped, mutants) =
+    runWorkerPoolWithBudget(a, ctx, skipped, mutants, mutantBudget)

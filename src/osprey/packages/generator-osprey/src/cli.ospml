@@ -1,0 +1,19 @@
+// CLI flag parsing for `mutantkit-ospreyast` [PROTOCOL-FRAMING] [GENERATOR-OSPREY].
+
+parseCliAcc(rest, compiler, flavor) =
+    match rest
+        [] =>
+            match compiler
+                Some path => Success(value = GeneratorConfig(compiler = path, flavor = flavor))
+                None => Error(message = "--compiler <path> is required")
+        ["--compiler"] => Error(message = "--compiler expects a path to osprey")
+        ["--compiler", path, ...tail] => parseCliAcc(tail, Some(value = path), flavor)
+        ["--flavor"] => Error(message = "--flavor expects a flavor name")
+        ["--flavor", val, ...tail] =>
+            use f <- andThen (parseFlavor val)
+            parseCliAcc(tail, compiler, Some(value = f))
+        [other, ..._] => Error(message = "unknown argument '${other}'")
+
+parseCliArgs argv =
+    use cleaned <- andThen (stripProtocolFlag argv)
+    parseCliAcc(cleaned, None, None)

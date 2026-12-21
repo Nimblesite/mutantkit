@@ -1,0 +1,62 @@
+// End-to-end run folder: the events reporter's file rebuilds every other report [REPORT-EVENTS] [REPORT-FORMATS]
+// [CLI-COMMANDS] [SAFETY-INPUT].
+
+folderStream project =
+    files = [alphaFile("a.src", "h"), alphaFile("../escape.src", "h")]
+    listConcat (startAndListing(project, 2, 2, files)) [MutantFinished(_0 = resultFor(plusAt("m1", "a.src", 8), survivedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), killedBy ["t1"]))]
+
+testRunFolderReport () =
+    project = freshProject ()
+    stream = folderStream project
+    text = eventsText stream ?: "ENCODE FAILED"
+    expect (listLength (split(text, "\n") ?: [])) 4
+    folder = writeRunFolder("run1", "${text}\n\n")
+    out = cliMain ["report", folder]
+    expect out.code 2
+    expect (startsWith(out.text, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")) true
+    expect (endsWith(out.text, "\n${incomplete "2 of 2"}\n${reportPathsLine folder}")) true
+    complete = writeRunFolder("run0", finishedText stream)
+    done = cliMain ["report", complete]
+    expect done.code 0
+    expect (has(done.text, "RUN INCOMPLETE")) false
+    short = writeRunFolder("run5", eventsText (startAndListing(project, 9, 7, [])) ?: "")
+    expectIncomplete(short, "0 of 7")
+    expectIncomplete(writeRunFolder("run6", ""), "0 of an unknown number of")
+    json = textOf "${folder}/${elementsFileName ()}"
+    hasAll(json, ["\"a.src\":{\"language\":\"alpha\",\"source\":\"a.src = a + b\\n\"", "\"../escape.src\":{\"language\":\"alpha\",\"source\":\"\"", "\"projectRoot\":\"${project}\""])
+    crlf = writeRunFolder("run2", joinWith(split(finishedText stream, "\n") ?: [], "\r\n"))
+    expect ((cliMain ["report", crlf]).code) 0
+    bad = writeRunFolder("run3", "${text}\n{\"Nope\":1}")
+    expect (cliMain ["report", bad]) (CliOutcome(code = 2, text = "mutantkit report: events.jsonl line 5: unknown Event variant"))
+    expect ((cliMain ["report", "${wsBase ()}/absent"]).code) 2
+    crash = MutantFinished(_0 = resultFor(editAt("m3", "a.src", spanAt(8, 9), "+", "/"), RuntimeError(_0 = "lost")))
+    dishonest = writeRunFolder("run4", eventsText (listAppend stream crash) ?: "")
+    expect ((cliMain ["report", dishonest]).code) 2
+    checkReportSymlinkRefusals complete
+    cleanBase ()
+
+checkReportLinkRefused(name, target, reportName) =
+    folder = writeRunFolder(name, "")
+    linkEach(folder, [[target, reportName]])
+    failsWith(cliMain ["report", folder], "[SAFETY-SOURCE-UNTOUCHED]")
+
+checkReportFileLinks(prefix, reportName) =
+    base = wsBase ()
+    victim = "${base}/${prefix}-victim.txt"
+    succeeds (writeFile(victim, "ORIGINAL_VICTIM\n"))
+    checkReportLinkRefused("${prefix}-live", victim, reportName)
+    expect (textOf victim) "ORIGINAL_VICTIM\n"
+    dangling = "${base}/${prefix}-must-not-create"
+    checkReportLinkRefused("${prefix}-dang", dangling, reportName)
+    noFile dangling
+
+// `mutantkit report` refuses symlinks (live or dangling) for `mutation-report.json`, `mutation-report.html` and
+// `events.jsonl`, leaving every outside target untouched [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+checkReportSymlinkRefusals complete =
+    checkReportFileLinks("rep-json", elementsFileName ())
+    checkReportFileLinks("rep-html", htmlFileName ())
+    evDir = freshDir "${wsBase ()}/rep-link-ev"
+    linkEach(evDir, [["${complete}/${eventsFileName ()}", eventsFileName ()]])
+    failsWith(cliMain ["report", evDir], "[SAFETY-SOURCE-UNTOUCHED]")
+    noFile "${evDir}/${elementsFileName ()}"
+    noFile "${evDir}/${htmlFileName ()}"

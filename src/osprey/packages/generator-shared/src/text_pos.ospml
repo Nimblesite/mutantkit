@@ -1,0 +1,224 @@
+// UTF-8 byte validation, line-offset indexing, column conversion, and token boundary helpers [GENERATOR-SHARED] [SAFETY-INPUT].
+
+type LineCol =
+    line : int
+    col : int
+
+mapErr(res, f) =
+    match res
+        Success v => Success(value = v)
+        Error msg => Error(message = f msg)
+
+compareInt(a, b) = satSub a b
+
+compareStr(a, b) =
+    match a < b
+        true => -1
+        false =>
+            match a > b
+                true => 1
+                false => 0
+
+firstNonZero steps =
+    match steps
+        [] => 0
+        [step, ...rest] =>
+            c = step ()
+            match c != 0
+                true => c
+                false => firstNonZero rest
+
+dedupSortedAcc(items, prev, sameFn, acc) =
+    match items
+        [] => acc
+        [head, ...tail] =>
+            dup = match prev
+                Some p => sameFn(p, head)
+                None => false
+            nextAcc = match dup
+                true => acc
+                false => listAppend acc head
+            dedupSortedAcc(tail, Some(value = head), sameFn, nextAcc)
+
+sliceFrom(text, start) = substring(text, start, byteLength text) ?: ""
+
+stripTrailingLf text =
+    n = byteLength text
+    match endsWith(text, "\n")
+        true => substring(text, 0, wrapSub n 1) ?: ""
+        false => text
+
+stripLineBreak text =
+    n = byteLength text
+    match n > 0
+        false => text
+        true =>
+            last = byteAt text (wrapSub n 1) ?: 0
+            match last == 10 || last == 13
+                true => stripLineBreak (substring(text, 0, wrapSub n 1) ?: "")
+                false => text
+
+firstErrorLine(stderrText, fallback) =
+    trimmed = trim stderrText
+    match trimmed == ""
+        true => fallback
+        false => listGet (lines trimmed) 0 ?: fallback
+
+isUtf8Cont b = b >= 128 && b <= 191
+
+decodeUtf8Tail(bytes, idx, n, rem, cp, minCp, maxCp, width) =
+    match rem == 0
+        true =>
+            ok = cp >= minCp && cp <= maxCp && (cp < 55296 || cp > 57343)
+            match ok
+                true => width
+                false => -1
+        false =>
+            b = listGet bytes idx ?: 0
+            match idx < n && isUtf8Cont b
+                false => -1
+                true => decodeUtf8Tail(bytes, wrapAdd idx 1, n, wrapSub rem 1, wrapAdd (wrapMul cp 64) (wrapSub b 128), minCp, maxCp, width)
+
+utf8SeqStep(bytes, i, n, b0) =
+    nextI = wrapAdd i 1
+    match b0 < 128
+        true =>
+            match b0 == 0
+                true => -2
+                false => 1
+        false =>
+            match b0 >= 192 && b0 <= 223
+                true => decodeUtf8Tail(bytes, nextI, n, 1, wrapSub b0 192, 128, 2047, 2)
+                false =>
+                    match b0 >= 224 && b0 <= 239
+                        true => decodeUtf8Tail(bytes, nextI, n, 2, wrapSub b0 224, 2048, 65535, 3)
+                        false =>
+                            match b0 >= 240 && b0 <= 247
+                                true => decodeUtf8Tail(bytes, nextI, n, 3, wrapSub b0 240, 65536, 1114111, 4)
+                                false => -1
+
+validateUtf8At(bytes, i, n) =
+    match i >= n
+        true => 0
+        false =>
+            step = utf8SeqStep(bytes, i, n, listGet bytes i ?: 256)
+            match step < 0
+                true => step
+                false => validateUtf8At(bytes, wrapAdd i step, n)
+
+checkUtf8Bytes bytes = validateUtf8At(bytes, 0, listLength bytes)
+
+utf8LeadWidth b =
+    match b >= 240
+        true => 4
+        false =>
+            match b >= 224
+                true => 3
+                false =>
+                    match b >= 192
+                        true => 2
+                        false => 1
+
+nextLineBreakRel tail =
+    nl = indexOf(tail, "\n")
+    cr = indexOf(tail, "\r")
+    match nl
+        Error _ => cr
+        Success nIdx =>
+            match cr
+                Error _ => Success(value = nIdx)
+                Success cIdx => Success(value = min nIdx cIdx)
+
+lineBreakWidth(source, brk, n) =
+    match (byteAt source brk ?: 0) == 13 && wrapAdd brk 1 < n && (byteAt source (wrapAdd brk 1) ?: 0) == 10
+        true => 2
+        false => 1
+
+lineStartsFrom(source, pos, n, acc) =
+    match pos >= n
+        true => acc
+        false =>
+            tail = substring(source, pos, n) ?: ""
+            match nextLineBreakRel tail
+                Error _ => acc
+                Success rel =>
+                    brk = wrapAdd pos rel
+                    nextStart = wrapAdd brk (lineBreakWidth(source, brk, n))
+                    lineStartsFrom(source, nextStart, n, listAppend acc nextStart)
+
+lineStartOffsets source = lineStartsFrom(source, 0, byteLength source, [0])
+
+isCharBoundary(source, pos) =
+    match pos == byteLength source
+        true => true
+        false => !isUtf8Cont (byteAt source pos ?: 128)
+
+nextCharPos(source, pos) = wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0))
+
+advanceChars(source, pos, lineEnd, remaining) =
+    match pos >= lineEnd
+        true => None
+        false =>
+            match remaining == 0
+                true => Some(value = pos)
+                false => advanceChars(source, nextCharPos(source, pos), lineEnd, wrapSub remaining 1)
+
+positionToByte(source, lineStarts, line, column, useChars) =
+    match line < 1 || line > listLength lineStarts || column < 0
+        true => None
+        false =>
+            lineStart = listGet lineStarts (wrapSub line 1) ?: 0
+            lineEnd = listGet lineStarts line ?: byteLength source
+            resolveColumn(source, lineStart, lineEnd, column, useChars)
+
+resolveColumn(source, lineStart, lineEnd, column, useChars) =
+    match useChars
+        true => advanceChars(source, lineStart, lineEnd, column)
+        false =>
+            absPos = wrapAdd lineStart column
+            match column <= wrapSub lineEnd lineStart && isCharBoundary(source, absPos)
+                true => Some(value = absPos)
+                false => None
+
+findLineIndex(lineStarts, offset, lo, hi) =
+    match lo >= hi
+        true => lo
+        false =>
+            mid = intDiv (wrapAdd (wrapAdd lo hi) 1) 2
+            match (listGet lineStarts mid ?: 0) <= offset
+                true => findLineIndex(lineStarts, offset, mid, hi)
+                false => findLineIndex(lineStarts, offset, lo, wrapSub mid 1)
+
+countCharsRange(source, pos, endPos, acc) =
+    match pos >= endPos
+        true => acc
+        false => countCharsRange(source, nextCharPos(source, pos), endPos, wrapAdd acc 1)
+
+byteToLineCol(source, lineStarts, byteOffset) =
+    idx = findLineIndex(lineStarts, byteOffset, 0, wrapSub (listLength lineStarts) 1)
+    lineStart = listGet lineStarts idx ?: 0
+    LineCol(line = wrapAdd idx 1, col = countCharsRange(source, lineStart, byteOffset, 1))
+
+reqNonNegInt(obj, key, errMsg) =
+    match jsonReqField(obj, key, jsonInt)
+        Error _ => Error(message = errMsg)
+        Success n =>
+            match n >= 0
+                true => Success(value = n)
+                false => Error(message = errMsg)
+
+isWordByte b =
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 36 || b >= 128
+
+bothWordBytes(a, b) = isWordByte a && isWordByte b
+
+separateTokenBoundaries(source, start, endPos, raw) =
+    needLeft = start > 0 && byteLength raw > 0 && bothWordBytes(byteAt source (wrapSub start 1) ?: 0, byteAt raw 0 ?: 0)
+    withLeft = match needLeft
+        true => " ${raw}"
+        false => raw
+    wlLen = byteLength withLeft
+    needRight = wlLen > 0 && endPos < byteLength source && bothWordBytes(byteAt withLeft (wrapSub wlLen 1) ?: 0, byteAt source endPos ?: 0)
+    match needRight
+        true => "${withLeft} "
+        false => withLeft

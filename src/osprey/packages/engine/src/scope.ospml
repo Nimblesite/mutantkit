@@ -1,0 +1,139 @@
+// File scope and glob matching for discovery [SCOPE-FILES] [SAFETY-INPUT]. Plain entries match a file or
+// everything under a directory (`path == p` or `p/...`); glob entries match `/`-separated segments with `**`
+// (zero or more segments), `*` (zero or more UTF-8 characters in one segment) and `?` (one UTF-8 character in one
+// segment). Two-pointer matching runs in polynomial worst-case time so untrusted patterns can never stall discovery.
+
+type FileScope =
+    sources : List<string>
+    excludes : List<string>
+
+hasWildcard pat = contains(pat, "*") || contains(pat, "?")
+
+// Byte length of one UTF-8 character from its leading byte.
+utf8Width b =
+    match b < 128
+        true => 1
+        false =>
+            match b < 224
+                true => 2
+                false =>
+                    match b < 240
+                        true => 3
+                        false => 4
+
+// Split a string into UTF-8 characters so `*` and `?` never split a multi-byte sequence [SCOPE-FILES].
+utf8CharsFrom(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            end = min (wrapAdd i (utf8Width (byteAt text i ?: 0))) n
+            utf8CharsFrom(text, end, n, listAppend acc (substring(text, i, end) ?: ""))
+
+utf8Chars text = utf8CharsFrom(text, 0, byteLength text, [])
+
+// Generic two-pointer wildcard matcher shared by segment-level (`**`) and character-level (`*`, `?`) globs.
+starStep(pLen, sLen, isStar, matchOne, pi, si, starP, starS) =
+    nextSi = match pi < pLen && si < sLen
+        true => matchOne(pi, si)
+        false => -1
+    match nextSi >= 0
+        true => starMatch(pLen, sLen, isStar, matchOne, wrapAdd pi 1, nextSi, starP, starS)
+        false =>
+            match pi == pLen && si == sLen
+                true => true
+                false =>
+                    match starP >= 0 && starS < sLen
+                        true => starMatch(pLen, sLen, isStar, matchOne, starP, wrapAdd starS 1, starP, wrapAdd starS 1)
+                        false => false
+
+starMatch(pLen, sLen, isStar, matchOne, pi, si, starP, starS) =
+    match pi < pLen && isStar pi
+        true => starMatch(pLen, sLen, isStar, matchOne, wrapAdd pi 1, si, wrapAdd pi 1, si)
+        false => starStep(pLen, sLen, isStar, matchOne, pi, si, starP, starS)
+
+stepWild(pats, items, eq, pi, si) =
+    match eq(listGet pats pi ?: "", listGet items si ?: "")
+        true => wrapAdd si 1
+        false => -1
+
+matchByWild(pats, items, wild, eq) =
+    starMatch(listLength pats, listLength items, \pi => (listGet pats pi ?: "") == wild, \(pi, si) => stepWild(pats, items, eq, pi, si), 0, 0, -1, 0)
+
+// Match one path segment against a segment pattern (`*` and `?`) over UTF-8 characters.
+segMatch(pat, seg) = matchByWild(utf8Chars pat, utf8Chars seg, "*", \(pc, sc) => pc == "?" || pc == sc)
+
+// Match `/`-separated path segments against a glob pattern (`**`, `*`, `?`).
+segsMatch(patSegs, pathSegs) = matchByWild(patSegs, pathSegs, "**", segMatch)
+
+plainMatches(pat, path) = path == pat || startsWith(path, "${pat}/")
+
+patternMatches(pat, path) =
+    match hasWildcard pat
+        true => segsMatch(split(pat, "/") ?: [], split(path, "/") ?: [])
+        false => plainMatches(pat, path)
+
+anySatisfies(items, check) =
+    foldList items false (\(hit, p) => hit || check p)
+
+// Excludes always win; omitted sources allow everything; otherwise at least one source must satisfy `srcCheck`.
+scopeAllows(scope, srcCheck, exclCheck) =
+    match anySatisfies(scope.excludes, exclCheck)
+        true => false
+        false =>
+            match scope.sources
+                [] => true
+                _ => anySatisfies(scope.sources, srcCheck)
+
+// Excludes always win over sources; omitted sources allow every file [SCOPE-FILES].
+inScope(scope, path) =
+    matchPat = \p => patternMatches(p, path)
+    scopeAllows(scope, matchPat, matchPat)
+
+// Leading path segments of `pat` before the first segment with a wildcard.
+literalPrefixSegs segs =
+    match segs
+        [] => []
+        [head, ...tail] =>
+            match hasWildcard head
+                true => []
+                false => listConcat [head] (literalPrefixSegs tail)
+
+literalPrefix pat = joinWith(literalPrefixSegs (split(pat, "/") ?: []), "/")
+
+dirMatchesPrefix(dir, prefix) =
+    prefix == "" || dir == prefix || startsWith(dir, "${prefix}/") || startsWith(prefix, "${dir}/")
+
+plainExcludesDir(p, dir) =
+    match hasWildcard p
+        true => false
+        false => plainMatches(p, dir)
+
+// Prune directories that are plainly excluded or cannot contain any `--source` match.
+canEnterDir(scope, dir) =
+    scopeAllows(scope, \p => dirMatchesPrefix(dir, literalPrefix p), \p => plainExcludesDir(p, dir))
+
+isProjectLink(links, path) = mapContains(links.paths, "${links.root}/${path}")
+
+prefixLinkRefusal(links, pat, segs, acc) =
+    match segs
+        [] => None
+        [head, ...tail] =>
+            next = childPath(acc, head)
+            match isProjectLink(links, next)
+                true => Some(value = "source path `${pat}` crosses link `${next}`, so it could leave the project root [SAFETY-INPUT]")
+                false => prefixLinkRefusal(links, pat, tail, next)
+
+// Refuse any `--source` whose literal prefix crosses a symlink before walking [SAFETY-INPUT].
+sourceLinkRefusal(links, sources) =
+    firstRefusalOf(sources, \p => prefixLinkRefusal(links, p, literalPrefixSegs (split(p, "/") ?: []), ""))
+
+hintPart(label, items) =
+    match items
+        [] => ""
+        _ => " ${label} (${joinWith(items, ", ")})"
+
+// Selecting nothing is an error, never an empty green run [SCOPE-FILES].
+requireSelectedFiles(root, suffixes, scope, paths) =
+    match paths
+        [] => Error(message = "no source files matched suffixes (${joinWith(suffixes, ", ")})${hintPart("with --source", scope.sources)}${hintPart("excluding", scope.excludes)} under `${root}` [SCOPE-FILES]")
+        _ => Success(value = paths)

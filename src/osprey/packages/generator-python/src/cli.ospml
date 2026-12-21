@@ -1,0 +1,15 @@
+// CLI flag parsing for `mutantkit-python` [PROTOCOL-FRAMING] [GENERATOR-EXAMPLES].
+
+type PyGeneratorConfig =
+    python : string
+
+parsePyCliAcc(rest, pythonBin) =
+    match rest
+        [] => Success(value = PyGeneratorConfig(python = pythonBin))
+        ["--python"] => Error(message = "--python expects a path to python3")
+        ["--python", path, ...tail] => parsePyCliAcc(tail, path)
+        [other, ..._] => Error(message = "unknown argument '${other}'")
+
+parsePyCliArgs argv =
+    use cleaned <- andThen (stripProtocolFlag argv)
+    parsePyCliAcc(cleaned, "python3")

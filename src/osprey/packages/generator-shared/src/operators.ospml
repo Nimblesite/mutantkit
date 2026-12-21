@@ -1,0 +1,67 @@
+// Shared `core/` operator definitions and helpers [GENERATOR-SHARED] [OPERATOR-DEFAULT-SET].
+
+type OpReplacement =
+    orig : string
+    targets : List<string>
+
+type OpSpec =
+    id : string
+    category : OperatorClass
+    reportName : string
+    summary : string
+    inDefaultSet : bool
+    replacements : List<OpReplacement>
+
+rep(orig, targets) = OpReplacement(orig = orig, targets = targets)
+
+mkSpec(id, category, reportName, summary, inDefaultSet, replacements) =
+    OpSpec(id = id, category = category, reportName = reportName, summary = summary, inDefaultSet = inDefaultSet, replacements = replacements)
+
+eqReportName () = "EqualityOperator"
+
+arithSwapSpec () =
+    mkSpec("core/arithmetic.swap", Arithmetic, "ArithmeticOperator", "Swap arithmetic operator", true, [rep("+", ["-"]), rep("-", ["+"]), rep("*", ["/"]), rep("/", ["*"]), rep("%", ["*"])])
+
+relBoundarySpec () =
+    mkSpec("core/relational.boundary", Relational, eqReportName (), "Shift relational boundary", true, [rep("<", ["<="]), rep("<=", ["<"]), rep(">", [">="]), rep(">=", [">"])])
+
+relNegateSpec () =
+    mkSpec("core/relational.negate", Relational, eqReportName (), "Negate relational comparison", true, [rep("==", ["!="]), rep("!=", ["=="]), rep("<", [">="]), rep(">", ["<="]), rep("<=", [">"]), rep(">=", ["<"])])
+
+logicalSwapSpec(andTok, orTok) =
+    mkSpec("core/logical.swap", Logical, "LogicalOperator", "Swap logical connective", true, [rep(andTok, [orTok]), rep(orTok, [andTok])])
+
+boolLiteralSpec(trueTok, falseTok) =
+    mkSpec("core/literal.boolean", Literal, "BooleanLiteral", "Flip boolean literal", true, [rep(trueTok, [falseTok]), rep(falseTok, [trueTok])])
+
+unaryRemoveSpec () =
+    mkSpec("core/unary.remove", Unary, "UnaryOperator", "Remove unary negation", true, [])
+
+condForceSpec () =
+    mkSpec("core/conditional.force", Conditional, "ConditionalExpression", "Force branch condition to True or False", true, [])
+
+callRemoveSpec summary =
+    mkSpec("core/call.remove", CallDeletion, "CallRemoval", summary, true, [])
+
+specToOperator spec =
+    Operator(id = spec.id, category = spec.category, reportName = spec.reportName, summary = spec.summary, inDefaultSet = spec.inDefaultSet)
+
+buildGeneratorInfo(name, version, languages, suffixes, specs) =
+    GeneratorInfo(name = name, version = version, modelVersion = modelVersion (), languages = languages, suffixes = suffixes, operators = mapList specs specToOperator, schemata = false)
+
+isOperatorEnabled(spec, enabled) =
+    match listLength enabled == 0
+        true => spec.inDefaultSet
+        false => listContains enabled spec.id
+
+findReplacement(items, token) =
+    match items
+        [] => []
+        [head, ...tail] =>
+            match head.orig == token
+                true => head.targets
+                false => findReplacement(tail, token)
+
+replacementsFor(spec, token) = findReplacement(spec.replacements, token)
+
+classSlug category = toLowerCase (jsonText (operatorClassToJson category) ?: "")

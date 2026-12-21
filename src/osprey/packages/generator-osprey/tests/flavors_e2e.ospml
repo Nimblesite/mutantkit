@@ -1,0 +1,131 @@
+// End-to-end tests for Osprey flavors, operators, UTF-8 column conversion, ID stability and CLI binary.
+
+defaultOspFixture () =
+    "// Default flavor conformance fixture\nfn arith(a: int, b: int) -> int = a + b - a * b / 2 % 3\n\nfn cmp(a: int, b: int) -> bool = (a < b) && (a <= b) || (a > b) && (a >= b) && (a == b) && (a != b)\n\nfn utf8_and_suppress(a: int, b: int) -> int = {\n    let label = \"// mutantkit: ignore all -- text inside string is ignored\"\n    // mutantkit: ignore core/arithmetic.swap -- intentional sentinel\n    let kept = a + 1\n    if \"héllo🎉\" == label { kept - b } else { kept + b }\n}\n"
+
+mlOspmlFixture () =
+    "// ML flavor conformance fixture\narith a b = a + b - a * b / 2 % 3\n\ncmp a b = (a < b) && (a <= b) || (a > b) && (a >= b) && (a == b) && (a != b)\n\npick x =\n    // mutantkit: ignore arithmetic -- intentional\n    y = x + 1\n    match y >= 10\n        true => y - 1\n        false => y\n"
+
+utf8DefaultFixture () =
+    "fn non_ascii(a: int, b: int, s: string) -> bool = {\n    let e1 = \"🎉🎉==xy\" == s\n    let e2 = (\"é→🎉\" != s) && (\"é\" == s) || (\"🎉\" != s)\n    let n1 = len(\"é→🎉\") + a - b * 2 / 3 % 4\n    let r1 = (len(\"é→🎉\") < a) && (len(\"é\") <= b) || (len(\"→\") > a) && (len(\"🎉\") >= b)\n    // mutantkit: ignore core/relational.negate -- non-ascii é→🎉\n    let sup = \"é\" == s // trailing é→🎉\n    e1 && e2 && r1 && sup && (n1 > 0)\n}\n"
+
+utf8MlFixture () =
+    "non_ascii a b s =\n    e1 = \"🎉🎉==xy\" == s\n    e2 = (\"é→🎉\" != s) && (\"é\" == s) || (\"🎉\" != s)\n    n1 = len(\"é→🎉\") + a - b * 2 / 3 % 4\n    r1 = (len(\"é→🎉\") < a) && (len(\"é\") <= b) || (len(\"→\") > a) && (len(\"🎉\") >= b)\n    // mutantkit: ignore core/relational.negate -- non-ascii é→🎉\n    sup = \"é\" == s // trailing é→🎉\n    e1 && e2 && r1 && sup && (n1 > 0)\n"
+
+verifyDefaultOperators mutants = verifyCoreBinaryOperators(mutants, ["&&->||", "||->&&"])
+
+verifyOspreyDescribed reply =
+    verifyDescribedInfo(reply, "mutantkit-ospreyast", 6, ["osprey", "osprey-ml"], [".osp", ".ospml"])
+
+generateFlavorMutants(compiler, dir, flavor, sf, ops) =
+    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = flavor))
+    job = GenerateJob(root = dir, files = [sf], operatorIds = ops)
+    genMutantsAt(runBatch(cfg, [Generate(_0 = job), StopGenerator]), 0)
+
+checkExtendedOperators(compiler, dir, mlSf) =
+    muts = generateFlavorMutants(compiler, dir, "ml", mlSf, ["core/arithmetic.extended", "core/relational.flip"])
+    expect (opPairsFor(muts, "core/arithmetic.extended")) ["%->/", "*->+", "+->*", "-->*"]
+    expect (opPairsFor(muts, "core/relational.flip")) ["<->>", "<=->>=", ">-><", ">=-><="]
+
+checkIdStability(compiler, dir, origIds) =
+    commented = replace(defaultOspFixture (), "\nfn cmp", "\n// unrelated comment before cmp   \n// second comment\nfn cmp") ?: ""
+    shifted = "\n\nfn added(z: int) -> int = z\n\n${commented}\n// trailing eof comment\n"
+    writeEntry(dir, "default.osp", shifted)
+    muts = generateFlavorMutants(compiler, dir, "default", fileEntryText("default.osp", shifted, "osprey"), [])
+    expect origIds (mapList muts (\m => m.id))
+
+checkFlavorParseAndSup(compiler, skipped, rel, reason, flavor, src, muts, ext) =
+    expect (hasSuppressedReason(skipped, rel, 0, reason)) true
+    _ = checkSpansAndParse(compiler, flavor, src, muts, ext)
+
+verifyFlavorGen(compiler, ospSrc, mlSrc, gen) =
+    ospMuts = mutantsForFile(gen.mutants, "default.osp")
+    mlMuts = mutantsForFile(gen.mutants, "ml.ospml")
+    expect (listLength mlMuts) (listLength (mutantsForFile(gen.mutants, "ml_no_ext.src")))
+    verifyDefaultOperators ospMuts
+    expect (foldList ospMuts false (\(ok, m) => ok || (m.span.startLine == 10 && m.original == "==" && m.replacement == "!="))) true
+    checkFlavorParseAndSup(compiler, gen.skipped, "default.osp", "intentional sentinel", "default", ospSrc, ospMuts, "osp")
+    checkFlavorParseAndSup(compiler, gen.skipped, "ml.ospml", "intentional", "ml", mlSrc, mlMuts, "ospml")
+    mapList ospMuts (\m => m.id)
+
+setupFlavorDir dir =
+    writeEntry(dir, "default.osp", defaultOspFixture ())
+    writeEntry(dir, "ml.ospml", mlOspmlFixture ())
+    writeEntry(dir, "ml_no_ext.src", mlOspmlFixture ())
+    ospSf = fileEntryText("default.osp", defaultOspFixture (), "osprey")
+    mlSf = fileEntryText("ml.ospml", mlOspmlFixture (), "osprey-ml")
+    [ospSf, mlSf, fileEntryText("ml_no_ext.src", mlOspmlFixture (), "osprey-ml")]
+
+testFlavorsAndIdStability () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "flavors"
+    files = setupFlavorDir dir
+    ospSf = listGet files 0 ?: fileEntryText("default.osp", "", "osprey")
+    mlSf = listGet files 1 ?: fileEntryText("ml.ospml", "", "osprey-ml")
+    jobAll = GenerateJob(root = dir, files = files, operatorIds = [])
+    replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [DescribeGenerator, Generate(_0 = jobAll), Generate(_0 = jobAll), Weave(_0 = WeaveJob(root = dir, file = ospSf, mutantIds = [])), StopGenerator])
+    verifyDescribeDeterminismAndWeave(replies, 4, 3, verifyOspreyDescribed, "mutantkit-ospreyast")
+    origIds = verifyFlavorGen(compiler, defaultOspFixture (), mlOspmlFixture (), unwrapGen (replyAt(replies, 1)))
+    checkExtendedOperators(compiler, dir, mlSf)
+    checkIdStability(compiler, dir, origIds)
+    dropResult (removeTree dir)
+
+checkUtf8Variant(compiler, gen, file, flavor, ext, src) =
+    muts = mutantsForFile(gen.mutants, file)
+    verifyDefaultOperators muts
+    _ = checkSpansAndParse(compiler, flavor, src, muts, ext)
+    hitEq = foldList muts false (\(hit, m) => checkUtf8Mutant(src, hit, m))
+    expect hitEq true
+    expect (hasSuppressedReason(gen.skipped, file, 7, "non-ascii é→🎉")) true
+
+checkUtf8Mutant(src, hit, m) =
+    spliced = spliceMutant(src, m)
+    expect (contains(spliced, "\"🎉🎉==xy\"")) true
+    hit || (m.span.startLine == 2 && contains(spliced, "\"🎉🎉==xy\" != s"))
+
+verifyDropUtf8 gen =
+    dropMuts = mutantsForFile(gen.mutants, "drop.ospml")
+    expect (listLength dropMuts) 1
+    first = listGet dropMuts 0 ?: emptyMutant ()
+    expect first.span.startByte 11
+    expect first.span.endByte 13
+    expect first.replacement "!="
+
+testNonAsciiOperators () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "utf8-ops"
+    defSrc = utf8DefaultFixture ()
+    mlSrc = utf8MlFixture ()
+    dropSrc = "f a = \"é\" == a\n"
+    writeEntry(dir, "default.osp", defSrc)
+    writeEntry(dir, "default_as_ml_ext.ospml", defSrc)
+    writeEntry(dir, "ml.ospml", mlSrc)
+    writeEntry(dir, "drop.ospml", dropSrc)
+    files = [fileEntryText("default.osp", defSrc, "osprey"), fileEntryText("default_as_ml_ext.ospml", defSrc, "osprey"), fileEntryText("ml.ospml", mlSrc, "osprey-ml"), fileEntryText("drop.ospml", dropSrc, "osprey-ml")]
+    replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
+    gen = unwrapGen (replyAt(replies, 0))
+    variants = [
+    FileSpec(fileName = "default.osp|default|osp", body = defSrc),
+    FileSpec(fileName = "default_as_ml_ext.ospml|default|osp", body = defSrc),
+    FileSpec(fileName = "ml.ospml|ml|ospml", body = mlSrc)
+    ]
+    forEachList variants (\v => checkUtf8Spec(compiler, gen, v))
+    verifyDropUtf8 gen
+    dropResult (removeTree dir)
+
+checkUtf8Spec(compiler, gen, spec) =
+    parts = split(spec.fileName, "|") ?: []
+    checkUtf8Variant(compiler, gen, listGet parts 0 ?: "", listGet parts 1 ?: "", listGet parts 2 ?: "", spec.body)
+
+badCliCases () =
+    badFlavors = mapList ["cobol", "python", "typescript", "dart"] (\f => ["--compiler", "x", "--flavor", f])
+    badProtos = mapList ["tdbin", "xml"] (\p => ["--compiler", "x", "--protocol", p])
+    fixed = [[], ["--compiler"], ["--compiler", "x", "--flavor"], ["--compiler", "x", "--protocol"], ["--unknown"]]
+    listConcat (listConcat fixed badFlavors) badProtos
+
+testCompiledCliBinary () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "cli-bin"
+    okCases = [["--compiler", compiler, "--flavor", "ml", "--protocol", "json"], ["--compiler", compiler, "--flavor", "default"]]
+    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, "--compiler \"${compiler}\" --protocol json", "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed, describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)))
+    dropResult (removeTree dir)

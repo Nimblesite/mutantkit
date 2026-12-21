@@ -1,0 +1,211 @@
+// End-to-end safety refusal and hostile `--ast-json` tests [SAFETY-INPUT] [FAILURE-EXPLICIT] [SCORE-HONEST].
+
+pyFixture () = "# Python flavor fixture\ndef calc(a: int, b: int) -> bool:\n    return (a + b) > 0 and (a < b)\n"
+
+tsFixture () = "// TypeScript flavor fixture\nfunction calc(a: number, b: number): boolean {\n    return (a + b) > 0 && (a === b);\n}\n"
+
+dartFixture () = "// Dart flavor fixture\nint add(int a, int b) {\n  return a + b;\n}\n"
+
+type RefusalCase =
+    comp : string
+    rootDir : string
+    rel : string
+    lang : string
+    hash : string
+    needle : string
+
+rc(comp, rootDir, rel, lang, hash, needle) =
+    RefusalCase(comp = comp, rootDir = rootDir, rel = rel, lang = lang, hash = hash, needle = needle)
+
+runRefusalCase c =
+    rep = generateOne(c.comp, c.rootDir, SourceFile(path = c.rel, contentHash = c.hash, language = c.lang))
+    expectRefusedContaining(rep, c.needle)
+
+type Utf8Case =
+    rawBytes : List<int>
+    wantCode : int
+
+uCase(rawBytes, wantCode) = Utf8Case(rawBytes = rawBytes, wantCode = wantCode)
+
+checkUtf8RejectionVectors () =
+    cases = [
+    uCase([65, 66], 0), uCase([65, 0, 66], -2), uCase([195, 169], 0), uCase([192, 175], -1),
+    uCase([226, 134, 146], 0), uCase([224, 128, 128], -1), uCase([237, 160, 128], -1),
+    uCase([240, 159, 142, 137], 0), uCase([240, 128, 128, 128], -1),
+    uCase([244, 144, 128, 128], -1), uCase([240, 159, 142, 43], -1), uCase([195], -1), uCase([255, 254, 0, 43], -1)
+    ]
+    forEachList cases (\c => expect (checkUtf8Bytes c.rawBytes) c.wantCode)
+
+checkBadSuppressions(compiler, dir) =
+    missingReason = "// mutantkit: ignore arithmetic\nfn f(a: int) -> int = a + 1\n"
+    emptyTarget = "// mutantkit: ignore -- no target\nfn f(a: int) -> int = a + 1\n"
+    trailingSup = "fn f(a: int) -> int = a + 1\n// mutantkit: ignore arithmetic -- no code after\n"
+    writeSpecs(dir, [FileSpec(fileName = "miss_reason.osp", body = missingReason), FileSpec(fileName = "empty_target.osp", body = emptyTarget), FileSpec(fileName = "trailing_sup.osp", body = trailingSup)])
+    checkRefusedEntry(compiler, dir, "miss_reason.osp", missingReason, "missing mandatory")
+    checkRefusedEntry(compiler, dir, "empty_target.osp", emptyTarget, "requires both target")
+    checkRefusedEntry(compiler, dir, "trailing_sup.osp", trailingSup, "unused suppression")
+
+type ValidSupCase =
+    supFile : string
+    supBody : string
+    wantM : int
+    wantS : int
+
+checkValidSuppressions(compiler, dir) =
+    cases = [
+    ValidSupCase(supFile = "inline_sup.osp", supBody = "fn f(a: int) -> int = a + 1 // mutantkit: ignore all -- inline\n", wantM = 0, wantS = 1),
+    ValidSupCase(supFile = "skip_blank.osp", supBody = "// mutantkit: ignore arithmetic -- skips blank and comment\n\n// comment line\nfn f(a: int) -> int = a + 1\n", wantM = 0, wantS = 1),
+    ValidSupCase(supFile = "near_prefix.osp", supBody = "// mutantkit: ignored stuff\nfn f(a: int) -> int = a + 1\n", wantM = 1, wantS = 0),
+    ValidSupCase(supFile = "crlf.osp", supBody = "fn f(a: int) -> int = a + 1\r\n", wantM = 1, wantS = 0),
+    ValidSupCase(supFile = "no_nl.osp", supBody = "fn f(a: int) -> int = a + 1", wantM = 1, wantS = 0)
+    ]
+    forEachList cases (\c => runValidSupCase(compiler, dir, c))
+
+runValidSupCase(compiler, dir, c) =
+    writeEntry(dir, c.supFile, c.supBody)
+    checkGenCounts(compiler, dir, c.supFile, c.supBody, "osprey", c.wantM, c.wantS)
+
+checkSymlinkAndDuplicates(compiler, dir, okOsp) =
+    outside = freshDir "outside"
+    writeEntry(outside, "secret.osp", okOsp)
+    expect (runExitCode("ln", ["-s", "${outside}/secret.osp", "${dir}/link.osp"])) 0
+    expect (runExitCode("ln", ["-s", outside, "${dir}/dirlink"])) 0
+    expectOk (makeDir "${dir}/subdir")
+    checkRefusedEntry(compiler, dir, "link.osp", okOsp, "symlink")
+    checkRefusedEntry(compiler, dir, "dirlink/secret.osp", okOsp, "symlink")
+    checkRefusedEntry(compiler, dir, "subdir", okOsp, "not a readable regular file")
+    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    okSf = fileEntryText("ok.osp", okOsp, "osprey")
+    dupExact = runBatch(cfg, [Generate(_0 = GenerateJob(root = dir, files = [okSf, okSf], operatorIds = [])), StopGenerator])
+    expectRefusedContaining(replyAt(dupExact, 0), "duplicate file 'ok.osp'")
+    dupAlias = runBatch(cfg, [Generate(_0 = GenerateJob(root = dir, files = [okSf, fileEntryText("./ok.osp", okOsp, "osprey")], operatorIds = [])), StopGenerator])
+    expectRefusedContaining(replyAt(dupAlias, 0), "duplicate file target")
+    dropResult (removeTree outside)
+
+refusalCases(compiler, dir, okHash, badUtf8, badUtf8Trunc, brokenOsp, unusedSup) =
+    escapes = mapList ["../escape.osp", "/etc/hosts", "C:foo.osp", "a\\b.osp"] (\p => rc(compiler, dir, p, "osprey", okHash, "escapes"))
+    badLangs = [
+    rc(compiler, dir, "sample.py", "python", sha256Hex (pyFixture ()), "unsupported language"),
+    rc(compiler, dir, "sample.ts", "typescript", sha256Hex (tsFixture ()), "unsupported language"),
+    rc(compiler, dir, "sample.dart", "dart", sha256Hex (dartFixture ()), "unsupported language")
+    ]
+    badUtf8Cases = mapList [["bad_utf8.osp", "osprey", sha256Bytes badUtf8], ["bad_trunc.ospml", "osprey-ml", sha256Bytes badUtf8Trunc]] (\c => rc(compiler, dir, listGet c 0 ?: "", listGet c 1 ?: "", listGet c 2 ?: "", "UTF-8"))
+    core = [
+    rc(compiler, "/nonexistent-mk-ospast-root/deep/sub", "ok.osp", "osprey", okHash, "invalid project root"),
+    rc(compiler, "${dir}/ok.osp", "ok.osp", "osprey", okHash, "invalid project root"),
+    rc(compiler, dir, "ok.osp", "osprey", "0000000000000000000000000000000000000000000000000000000000000000", "hash mismatch"),
+    rc(compiler, dir, "missing.osp", "osprey", okHash, "cannot open"),
+    rc(compiler, dir, "broken.osp", "osprey", sha256Hex brokenOsp, "syntax error"),
+    rc(compiler, dir, "unused.osp", "osprey", sha256Hex unusedSup, "unused suppression"),
+    rc("/nonexistent-osprey-bin-xyz", dir, "ok.osp", "osprey", okHash, "failed to run compiler")
+    ]
+    listConcat (listConcat (listConcat core badUtf8Cases) escapes) badLangs
+
+testSafetyRefusals () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "refusals"
+    okOsp = "fn f(a: int, b: int) -> int = a + b\n"
+    brokenOsp = "fn broken( = 1 +\n"
+    unusedSup = "// mutantkit: ignore logical -- never matches\nfn f(a: int) -> int = a + 1\n"
+    badUtf8 = [255, 254, 0, 43]
+    badUtf8Trunc = [240, 159, 142, 43]
+    writeSpecs(dir, [FileSpec(fileName = "ok.osp", body = okOsp), FileSpec(fileName = "broken.osp", body = brokenOsp), FileSpec(fileName = "unused.osp", body = unusedSup), FileSpec(fileName = "sample.py", body = pyFixture ()), FileSpec(fileName = "sample.ts", body = tsFixture ()), FileSpec(fileName = "sample.dart", body = dartFixture ())])
+    writeRawBytes(dir, "bad_utf8.osp", badUtf8)
+    writeRawBytes(dir, "bad_trunc.ospml", badUtf8Trunc)
+    forEachList (refusalCases(compiler, dir, sha256Hex okOsp, badUtf8, badUtf8Trunc, brokenOsp, unusedSup)) runRefusalCase
+    checkUtf8RejectionVectors ()
+    checkBadSuppressions(compiler, dir)
+    checkValidSuppressions(compiler, dir)
+    _ = checkSymlinkAndDuplicates(compiler, dir, okOsp)
+    verifySpecialRootPaths(dir, "ok.osp", "osprey", okOsp, "fn g(x: int) -> int = x + 99\n", (\(r, sf) => generateOne(compiler, r, sf)))
+    dropResult (removeTree dir)
+
+type HostileCase =
+    name : string
+    rel : string
+    lang : string
+    payload : string
+    needle : string
+
+hcOsp(name, payload, needle) =
+    HostileCase(name = name, rel = "emoji.osp", lang = "osprey", payload = payload, needle = needle)
+
+hcCustom(name, rel, lang, payload, needle) =
+    HostileCase(name = name, rel = rel, lang = lang, payload = payload, needle = needle)
+
+binJson(line, col) = "{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":${line},\"column\":${col}}}"
+
+binStmt(line, col) = "{\"program\":{\"statements\":[${binJson(line, col)}]},\"comments\":[]}"
+
+twoBinStmt(l1, c1, l2, c2) = "{\"program\":{\"statements\":[${binJson(l1, c1)},${binJson(l2, c2)}]},\"comments\":[]}"
+
+nestedBinStmt(line, col) = "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":${binJson(line, col)}}]},\"comments\":[]}"
+
+cmtStmt(line, col, text) = "{\"program\":{\"statements\":[{\"kind\":\"Fn\",\"position\":{\"line\":1,\"column\":0}}]},\"comments\":[{\"line\":${line},\"column\":${col},\"text\":${text}}]}"
+
+hostileCasesA () = [
+hcOsp("bad_json", "not-json", "invalid --ast-json"),
+hcOsp("no_prog", "{\"comments\":[]}", "missing 'program'"),
+hcOsp("oob_stmt", twoBinStmt("999", "0", "1", "0"), "out of range"),
+hcOsp("midchar_comment", cmtStmt("1", "21", "\"12345678\""), "invalid comment position"),
+hcOsp("midchar_binary", binStmt("1", "21"), "invalid operator position"),
+hcOsp("comment_col_ov", cmtStmt("1", "18446744073709551615", "\"//x\""), "invalid --ast-json"),
+hcOsp("binary_col_ov", binStmt("1", "18446744073709551615"), "invalid --ast-json"),
+hcOsp("binary_line_ov", binStmt("18446744073709551615", "0"), "invalid --ast-json"),
+hcOsp("binary_line_zero", binStmt("0", "0"), "out of range"),
+hcOsp("binary_neg_line", binStmt("-1", "0"), "invalid position.line"),
+hcOsp("binary_neg_col", binStmt("1", "-5"), "invalid position.column"),
+hcOsp("comment_neg_col", cmtStmt("1", "-1", "\"//x\""), "invalid position.column")
+]
+
+hostileCasesB () = [
+hcOsp("comment_mismatch", cmtStmt("1", "0", "\"// forged\""), "comment span mismatch"),
+hcOsp("binary_op_mismatch", binStmt("1", "0"), "mismatch"),
+hcOsp("stmt_line_ov", "{\"program\":{\"statements\":[{\"kind\":\"Fn\",\"position\":{\"line\":18446744073709551615,\"column\":0}}]},\"comments\":[]}", "invalid --ast-json"),
+hcOsp("stmt_neg_line", "{\"program\":{\"statements\":[{\"kind\":\"Fn\",\"position\":{\"line\":-2,\"column\":0}}]},\"comments\":[]}", "invalid position.line"),
+hcOsp("comments_not_array", "{\"program\":{\"statements\":[]},\"comments\":\"oops\"}", "not an array"),
+hcOsp("comment_bad_text", cmtStmt("1", "0", "42"), "invalid comment.text"),
+hcCustom("ml_col_ov", "emoji.ospml", "osprey-ml", binStmt("1", "18446744073709551615"), "invalid --ast-json"),
+hcCustom("ml_col_past_eol", "emoji.ospml", "osprey-ml", binStmt("1", "99"), "invalid operator position"),
+hcOsp("pos_missing_line", "{\"program\":{\"statements\":[{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"column\":0}}]},\"comments\":[]}", "invalid position.line"),
+hcOsp("pos_str_line", binStmt("\"x\"", "0"), "invalid position.line"),
+hcOsp("nested_line_zero", nestedBinStmt("0", "0"), "invalid operator position"),
+hcCustom("col_at_eof", "no_nl_add.osp", "osprey", nestedBinStmt("1", "11"), "mismatch")
+]
+
+runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc) =
+    mock = makeExecutable(dir, "${hc.name}.sh", "printf '%s' '${hc.payload}'")
+    src = match hc.rel == "no_nl_add.osp"
+        true => noNlAdd
+        false =>
+            match hc.lang == "osprey-ml"
+                true => mlSrc
+                false => ospSrc
+    rep = generateOne(mock, dir, fileEntryText(hc.rel, src, hc.lang))
+    expectRefusedContaining(rep, hc.needle)
+
+checkMockCount(dir, name, payload, rel, src, lang, wantMut, wantSkip) =
+    mock = makeExecutable(dir, "${name}.sh", "printf '%s' '${payload}'")
+    checkGenCounts(mock, dir, rel, src, lang, wantMut, wantSkip)
+
+checkEdgeAstMocks(dir, ospSrc, addSrc, blockSupSrc) =
+    checkMockCount(dir, "no_comments", "{\"program\":{\"statements\":[{\"kind\":\"NoPos\"},{\"kind\":\"Binary\",\"op\":\"+\"},{\"kind\":\"Binary\",\"op\":42,\"position\":{\"line\":1,\"column\":0}},{\"kind\":\"Binary\",\"position\":{\"line\":1,\"column\":0}},{\"kind\":42}]}}", "emoji.osp", ospSrc, "osprey", 0, 0)
+    checkMockCount(dir, "no_stmts", "{\"program\":{\"statements\":null}}", "emoji.osp", ospSrc, "osprey", 0, 0)
+    checkMockCount(dir, "missing_stmts", "{\"program\":{}}", "emoji.osp", ospSrc, "osprey", 0, 0)
+    checkMockCount(dir, "no_enclosing", "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":1,\"column\":8}}}]}}", "add.ospml", addSrc, "osprey-ml", 1, 0)
+    checkMockCount(dir, "block_sup", "{\"program\":{\"statements\":[{\"kind\":\"NoPos\",\"body\":{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":3,\"column\":8}}}]},\"comments\":[{\"line\":1,\"column\":0,\"text\":\"// mutantkit: ignore arithmetic -- over block\"},{\"line\":2,\"column\":0,\"text\":\"/* block */\"}]}", "block_sup.osp", blockSupSrc, "osprey", 0, 1)
+    emptyErr = makeExecutable(dir, "empty_err.sh", "exit 1")
+    checkRefusedEntry(emptyErr, dir, "emoji.osp", ospSrc, "compiler error")
+    checkMockCount(dir, "dup_bins", twoBinStmt("1", "8", "1", "8"), "add.ospml", addSrc, "osprey-ml", 1, 0)
+
+testHostileAstJson () =
+    dir = freshDir "hostile-ast"
+    ospSrc = "fn f() -> string = \"🎉\"\n"
+    mlSrc = "f x = \"🎉\"\n"
+    addSrc = "f x = x + 1\n"
+    noNlAdd = "f x = x + 1"
+    blockSupSrc = "// mutantkit: ignore arithmetic -- over block\n/* block */\nf x = x + 1\n"
+    writeSpecs(dir, [FileSpec(fileName = "emoji.osp", body = ospSrc), FileSpec(fileName = "emoji.ospml", body = mlSrc), FileSpec(fileName = "add.ospml", body = addSrc), FileSpec(fileName = "no_nl_add.osp", body = noNlAdd), FileSpec(fileName = "block_sup.osp", body = blockSupSrc)])
+    forEachList (listConcat (hostileCasesA ()) (hostileCasesB ())) (\hc => runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc))
+    checkEdgeAstMocks(dir, ospSrc, addSrc, blockSupSrc)
+    dropResult (removeTree dir)

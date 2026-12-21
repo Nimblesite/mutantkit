@@ -229,6 +229,21 @@ runOutcomeToJson v =
 
 encodeRunOutcome v = jsonEncode (runOutcomeToJson v)
 
+exitCodeToJson v =
+    JsonObject [
+        JsonMember "code" (JsonInt v.code)
+    ]
+
+encodeExitCode v = jsonEncode (exitCodeToJson v)
+
+commandEndToJson v =
+    match v
+        Exited _0 => JsonObject [JsonMember "Exited" (exitCodeToJson _0)]
+        TimedOut _0 => JsonObject [JsonMember "TimedOut" (deadlineToJson _0)]
+        Died _0 => JsonObject [JsonMember "Died" (JsonString _0)]
+
+encodeCommandEnd v = jsonEncode (commandEndToJson v)
+
 generatorRequestToJson v =
     match v
         DescribeGenerator => JsonString "DescribeGenerator"
@@ -349,7 +364,8 @@ encodeRunStart v = jsonEncode (runStartToJson v)
 listingToJson v =
     JsonObject [
         JsonMember "total" (JsonInt v.total),
-        JsonMember "toRun" (JsonInt v.toRun)
+        JsonMember "toRun" (JsonInt v.toRun),
+        JsonMember "files" (jsonEncodeList(v.files, \v => sourceFileToJson v))
     ]
 
 encodeListing v = jsonEncode (listingToJson v)

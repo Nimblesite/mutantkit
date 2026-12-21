@@ -1,0 +1,119 @@
+// Shared generator compile-share conformance runner, pin verification, and reporting
+// [GENERATOR-PARSER] [OPERATOR-DEFAULT-SET] [CONFORM-SUITE] [GENERATOR-SHARED].
+
+type CorpusSource =
+    relPath : string
+    source : string
+
+type CompileFailure =
+    pinName : string
+    reason : string
+
+type CompileConformanceReport =
+    generator : string
+    totalMutants : int
+    compiledCount : int
+    failedCount : int
+    failures : List<CompileFailure>
+
+mutantPinName m =
+    "${m.file}:${m.span.startLine}:${m.span.startColumn} ${m.operatorId}: `${m.original}` -> `${m.replacement}`"
+
+applyMutantSpan(source, m) =
+    match verifySpanBytes(source, m.span.startByte, m.span.endByte, m.original)
+        false => Error(message = "span mismatch for ${mutantPinName m}")
+        true =>
+            prefix = substring(source, 0, m.span.startByte) ?: ""
+            suffix = substring(source, m.span.endByte, byteLength source) ?: ""
+            Success(value = "${prefix}${m.replacement}${suffix}")
+
+runCompilerCheck(prog, argv, fallback) =
+    use _ <- andThen (runCaptureChecked(prog, argv, (\err => err), (\cap => firstErrorLine(cap.errText, firstErrorLine(cap.outText, fallback)))))
+    Success(value = 0)
+
+findCorpusSource(sources, relPath) =
+    match sources
+        [] => Error(message = "mutant references unknown corpus file '${relPath}'")
+        [head, ...tail] =>
+            match head.relPath == relPath
+                true => Success(value = head.source)
+                false => findCorpusSource(tail, relPath)
+
+checkBaselineSources(sources, compileFn) =
+    match sources
+        [] => Success(value = 0)
+        [head, ...tail] =>
+            use _ <- andThen (mapErr(compileFn(head.relPath, head.source), \err => "unmutated corpus file '${head.relPath}' did not compile: ${err}"))
+            checkBaselineSources(tail, compileFn)
+
+compareFailure(a, b) = compareStr(a.pinName, b.pinName)
+
+compileMutantsAcc(genName, sources, mutants, compileFn, compiled, failures) =
+    match mutants
+        [] =>
+            sorted = listSortBy(failures, (\(a, b) => compareFailure(a, b)))
+            Success(value = CompileConformanceReport(generator = genName, totalMutants = wrapAdd compiled (listLength sorted), compiledCount = compiled, failedCount = listLength sorted, failures = sorted))
+        [m, ...tail] =>
+            use src <- andThen (findCorpusSource(sources, m.file))
+            use spliced <- andThen (applyMutantSpan(src, m))
+            match compileFn(m.file, spliced)
+                Success _ => compileMutantsAcc(genName, sources, tail, compileFn, wrapAdd compiled 1, failures)
+                Error why =>
+                    fail = CompileFailure(pinName = mutantPinName m, reason = why)
+                    compileMutantsAcc(genName, sources, tail, compileFn, compiled, listAppend failures fail)
+
+requireNonEmpty(count, msg) =
+    match count == 0
+        true => Error(message = msg)
+        false => Success(value = count)
+
+checkCorpusCompileShare(genName, sources, mutants, compileFn) =
+    use _ <- andThen (requireNonEmpty(listLength sources, "conformance corpus for ${genName} has no source files"))
+    use _ <- andThen (checkBaselineSources(sources, compileFn))
+    use _ <- andThen (requireNonEmpty(listLength mutants, "conformance corpus for ${genName} produced 0 default mutants"))
+    compileMutantsAcc(genName, sources, mutants, compileFn, 0, [])
+
+// Ceiling to 0.1% so any non-zero compile-error share is never rounded down to 0.0% [CONFORM-SUITE].
+compileShareTenths(failed, total) =
+    match total <= 0
+        true => None
+        false => Some(value = (try (intDiv (wrapAdd (wrapMul failed 1000) (wrapSub total 1)) total)) ?: 0)
+
+formatShareTenths maybeTenths =
+    match maybeTenths
+        None => "n/a"
+        Some t =>
+            whole = (try (intDiv t 10)) ?: 0
+            frac = wrapSub t (wrapMul whole 10)
+            "${whole}.${frac}%"
+
+formatCompileConformanceReport report =
+    share = formatShareTenths (compileShareTenths(report.failedCount, report.totalMutants))
+    header = "conformance ${report.generator}: ${report.failedCount}/${report.totalMutants} (${share}) default mutants did not compile"
+    detailLines = mapList report.failures (\f => "  compile-error ${f.pinName}: ${f.reason}")
+    join(listConcat [header] detailLines, "\n")
+
+hasDuplicateStrings sorted =
+    listLength (dedupSortedAcc(sorted, None, (\(a, b) => a == b), [])) != listLength sorted
+
+pinMismatchError(report, label, names) =
+    Error(message = "${formatCompileConformanceReport report}\n${label} in ${report.generator}: ${join(names, "; ")}")
+
+requireEmptyPinDiff(report, label, names) =
+    match listLength names > 0
+        true => pinMismatchError(report, label, names)
+        false => Success(value = 0)
+
+verifyPinSets(report, sortedPins) =
+    actualNames = mapList report.failures (\f => f.pinName)
+    unpinned = filterList actualNames (\n => !listContains sortedPins n)
+    stale = filterList sortedPins (\n => !listContains actualNames n)
+    use _ <- andThen (requireEmptyPinDiff(report, "unpinned compile error(s)", unpinned))
+    use _ <- andThen (requireEmptyPinDiff(report, "stale compile-error pin(s)", stale))
+    Success(value = formatCompileConformanceReport report)
+
+verifyCompilePins(report, pinnedNames) =
+    sortedPins = listSort pinnedNames
+    match hasDuplicateStrings sortedPins
+        true => Error(message = "duplicate compile-error pin in ${report.generator}")
+        false => verifyPinSets(report, sortedPins)

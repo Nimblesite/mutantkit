@@ -1,0 +1,63 @@
+// Osprey AST mutation generator engine [GENERATOR-OSPREY] [GENERATOR-CONTRACT] [MODEL-MUTANT-ID].
+
+type GeneratorConfig =
+    compiler : string
+    flavor : Option<string>
+
+type OspreyAcc =
+    mutants : List<Mutant>
+    skipped : List<Skipped>
+
+parseFlavor value =
+    match value == "default" || value == "ml"
+        true => Success(value = value)
+        false => Error(message = "unsupported flavor '${value}' (use default or ml; other flavors await osprey#790)")
+
+effectiveFlavor(cliFlavor, file) =
+    match cliFlavor
+        Some f => Success(value = f)
+        None =>
+            match file.language
+                "osprey" => Success(value = "default")
+                "osprey-ml" => Success(value = "ml")
+                other => Error(message = "unsupported language '${other}' (mutantkit-ospreyast supports osprey and osprey-ml; other flavors await osprey#790)")
+
+appendSpecCandidates(site, start, endPos, enabled, acc, spec) =
+    match isOperatorEnabled(spec, enabled)
+        true => listConcat acc (tokenCandidatesFor(start, endPos, site.op, spec))
+        false => acc
+
+candidatesForSite(site, start, endPos, enabled) =
+    foldList (allOperatorSpecs ()) [] (\(acc, spec) => appendSpecCandidates(site, start, endPos, enabled, acc, spec))
+
+collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
+    match binaries
+        [] => Success(value = acc)
+        [site, ...tail] =>
+            match positionToByte(source, lineStarts, site.line, site.column, useChars)
+                None => Error(message = "invalid operator position ${site.line}:${site.column} in --ast-json for '${relPath}'")
+                Some start =>
+                    endPos = wrapAdd start (byteLength site.op)
+                    match verifySpanBytes(source, start, endPos, site.op)
+                        false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
+                        true =>
+                            added = candidatesForSite(site, start, endPos, enabled)
+                            collectCandidatesAcc(relPath, source, lineStarts, useChars, tail, enabled, listConcat acc added)
+
+processPreparedFile(cfg, jf, enabled, acc) =
+    file = jf.sourceFile
+    use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
+    use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
+    use candidates <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
+    use emitted <- andThen (emitFileMutants(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc.mutants, acc.skipped))
+    Success(value = OspreyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
+
+processPreparedList(cfg, files, enabled, acc) =
+    match files
+        [] => Success(value = sortGeneration(acc.mutants, acc.skipped))
+        [jf, ...tail] =>
+            use next <- andThen (processPreparedFile(cfg, jf, enabled, acc))
+            processPreparedList(cfg, tail, enabled, next)
+
+generateJob(cfg, job) =
+    runGeneratorJob(job, (\(files, enabled) => processPreparedList(cfg, files, enabled, OspreyAcc(mutants = [], skipped = []))))

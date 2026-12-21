@@ -1,0 +1,19 @@
+// Shared stdin JSON-lines loop and main entry point for compiled generator plugins [GENERATOR-SHARED] [PROTOCOL-FRAMING].
+
+serveStdinLoop(pluginName, describeFn, generateFn) =
+    match input ()
+        None => 0
+        Some line =>
+            match handleJsonLine(pluginName, describeFn, generateFn, line)
+                SkipLine => serveStdinLoop(pluginName, describeFn, generateFn)
+                StopServing => 0
+                EmitReply text =>
+                    print text
+                    serveStdinLoop(pluginName, describeFn, generateFn)
+
+runPluginMain(pluginName, parseFn, describeFn, generateFn) =
+    match parseFn (args ())
+        Error msg =>
+            print "${pluginName}: ${msg}"
+            1
+        Success cfg => serveStdinLoop(pluginName, describeFn, \job => generateFn(cfg, job))

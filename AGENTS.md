@@ -2,23 +2,27 @@
 
 **MutantKit:** a mutation testing framework for any language and any test tool. The engine is Osprey (ML flavor by default; another flavor where it is simpler). Languages are generators, test tools are runners, both behind one contract. [dart_mutant](https://github.com/Nimblesite/dart_mutant) and Osprey's own mutation testing are thin layers over it.
 
+🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. Zero Rust remains in the tree (`make _lint` rejects any `.rs` or `Cargo.toml`). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
+
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** the model is in code (Phase 1); the engine is not. ❌ engine code before [the plan](docs/plans/framework.md) says its phase has started.
+**Stage:** Phase R (zero Rust) is done; Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey` over `osprey --ast-json` for both default `.osp` and ML `.ospml` flavors) are in code. Every build, test and program-plugin command runs through Osprey 0.49.0's `spawnArgv` + `killProcess` + `cleanupProcess` (`runner_command.ospml`): ❌ a raw `runArgv` of a user command without deadlines and tree cleanup; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
-- ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]). False positive or false negative = 🛑 stop and tell the user
-- 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves
+- ⚖️ **Honest verdicts.** A tooling failure is never a kill ([SCORE-HONEST]), and neither is load: a verdict must be the same at `--jobs 1` and `--jobs N` ([EXEC-LOAD]). False positive or false negative = 🛑 stop and tell the user
+- 📚 **Evidence first.** A design claim cites [the research](docs/specs/research.md) by key; a new source needs a DOI that resolves. A formula in a cited source (score, deadline, sampling, subsumption) is the definition: the code implements it, names its key, and is proved or tested against it. ❌ an invented formula where a cited one exists
+- 🚚 **dart_mutant is a starting point, not the exemplar** ([MIGRATE-DART-MUTANT]). The design comes from the research. Read how [dart_mutant](https://github.com/Nimblesite/dart_mutant) does a thing so its users lose nothing, keep it only where the research supports it, and say in the spec where MutantKit differs and why. ❌ "dart_mutant does it" as a reason
+- 🌳 **Parse with the language's own parser ([GENERATOR-PARSER]).** A first-party front end with the type checker beats one without; at equal type knowledge: 1️⃣ in-process C interface → 2a️⃣ persistent own-runtime plugin → 2b️⃣ subprocess AST dump → 3️⃣ hand-written recursive descent + Pratt → 4️⃣ tree-sitter, last resort, only with the written special reason in that generator's spec. This repository ships example generators, not a product per language
 - 🧩 **One model.** [docs/models/mutation.td](docs/models/mutation.td) is the only definition of every type that crosses a role boundary ([MODEL-SOURCE]); code is generated from it
 
 ## 🏗️ Workspace
 - 🎯 `make _help` first: `make _lint`, `make _ci`
 - 🛠️ **Skills** (`.agents/skills`, linked from `.claude/skills`): `/factory` → `/fix-bug` → `/submit-pr` + `/ci-prep` → `/release` (runs `/release-review`, then verifies and closes issues). Upkeep: `/update-docs` (docs, specs, model, research), `/code-dedup`
 - 🗺️ The backlog is [docs/plans/README.md](docs/plans/README.md) ([PLAN-MAP]): ranked workstreams, root issues, quick wins
-- 📍 `src/osprey/` = the engine and linked plugins; `src/toolchain/` = Rust (the model crate, later the tree-sitter generator)
+- 📍 `src/osprey/` = everything: the engine, the generators, the plugins ([ARCH-OSPREY-ONLY])
 - 📍 Released Osprey only, pinned in one place. Need an Osprey library? Depend on its registry package. ❌ read or copy an osprey checkout
-- 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [DEPEND-OSPREY]. ❌ work around it silently
+- 🐛 A compiler or runtime gap → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, listed in [docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md) ([DEPEND-OSPREY]). ❌ work around it silently
 - 🧾 Specs and plans: `docs/`. Spec IDs are hierarchical slugs, each defined once
 - 🚫📦 No build output in git
 
@@ -30,7 +34,7 @@
 ## 🔒 Safety
 - 1️⃣ Memory safety first, 0️⃣ tolerance. MutantKit runs other people's build commands and plugin programs: every path and message is untrusted ([SAFETY-INPUT])
 - 🛑 Osprey never panics, aborts or exits: `Result` or a handled effect ([FAILURE-EXPLICIT])
-- 🔒 What the proof kernel can prove is proved, and the proved share only goes up ([PROOF-ENGINE])
+- 🔒 **Formal verification first ([PROOF-ENGINE]).** Anything a [proof](https://www.ospreylang.dev/docs/proofs/formal-verification/) or a compiler [guarantee](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures`) can state MUST be stated that way, before a test. Theorems live in `proofs/` (`make _proofs`); a changed formula changes its theorem in the same commit. The proved share only goes up. The released compiler cannot check it yet → an osprey issue with the repro, a row in [docs/plans/osprey-gaps.md](docs/plans/osprey-gaps.md) ([DEPEND-OSPREY]), and an end-to-end test pinning the same property until it ships. ❌ a verdict, score, deadline or splice rule with neither
 
 ## 🧪 Tests
 - ✅ End to end, many inputs, many assertions. Test before fix. ❌ weaken, skip or delete a test

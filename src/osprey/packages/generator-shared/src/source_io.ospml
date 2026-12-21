@@ -1,0 +1,98 @@
+// Untrusted path refusal, symlink checks, and SHA-256/UTF-8 source reading [GENERATOR-SHARED] [SAFETY-INPUT] [MODEL-SOURCE-FILE].
+
+type VerifiedSource =
+    absPath : string
+    source : string
+
+type JobFile =
+    sourceFile : SourceFile
+    absPath : string
+    source : string
+    lineStarts : List<int>
+
+type CmdCapture =
+    exitCode : int
+    outText : string
+    errText : string
+
+runCapture(prog, argv) =
+    use proc <- andThen (runArgv(prog, argv, ""))
+    cap = CmdCapture(exitCode = runStatus proc ?: -1, outText = runStdout proc ?: "", errText = runStderr proc ?: "")
+    match runFree proc
+        _ => Success(value = cap)
+
+runCaptureChecked(prog, argv, onSpawnErr, onNonZero) =
+    match runCapture(prog, argv)
+        Error err => Error(message = onSpawnErr err)
+        Success cap =>
+            match cap.exitCode == 0
+                true => Success(value = cap.outText)
+                false => Error(message = onNonZero cap)
+
+canonicalPath path =
+    use cap <- andThen (runCapture("realpath", ["--", path]))
+    match cap.exitCode == 0
+        true => Success(value = stripTrailingLf cap.outText)
+        false => Error(message = trim cap.errText)
+
+prefixErr(prefix, res) =
+    mapErr(res, \err => "${prefix}: ${err}")
+
+canonicalRoot root =
+    use canon <- andThen (prefixErr("invalid project root '${root}'", canonicalPath root))
+    use _ <- andThen (prefixErr("invalid project root '${root}'", listDir canon))
+    Success(value = canon)
+
+isSafeRelative rel =
+    drive = byteLength rel >= 2 && (byteAt rel 1 ?: 0) == 58
+    climbs = foldList (split(rel, "/") ?: []) false (\(bad, seg) => bad || seg == "..")
+    rel != "" && !startsWith(rel, "/") && !contains(rel, "\\") && !drive && !climbs
+
+safeJoin(canonRoot, rel) =
+    match isSafeRelative rel
+        false => Error(message = "path '${rel}' escapes project root")
+        true =>
+            joined = "${canonRoot}/${rel}"
+            match pathKind joined ?: "other"
+                "missing" => Error(message = "cannot open '${rel}': file does not exist")
+                "symlink" => Error(message = "path '${rel}' escapes project root via symlink")
+                "file" => verifyJoinedTarget(canonRoot, rel, joined)
+                _ => Error(message = "cannot read '${rel}': not a readable regular file")
+
+verifyJoinedTarget(canonRoot, rel, joined) =
+    use canon <- andThen (mapErr(canonicalPath joined, \err => "cannot open '${rel}': ${err}"))
+    match startsWith(canon, "${canonRoot}/")
+        true => Success(value = canon)
+        false => Error(message = "path '${rel}' escapes project root via symlink")
+
+readVerifiedSource(absPath, file) =
+    errPfx = "cannot read '${file.path}'"
+    use size <- andThen (prefixErr(errPfx, fileSize absPath))
+    use bytes <- andThen (prefixErr(errPfx, readFileBytes(absPath, 0, size)))
+    actualHash = sha256Bytes bytes
+    match actualHash == file.contentHash
+        false => Error(message = "content hash mismatch for '${file.path}': expected ${file.contentHash}, got ${actualHash}")
+        true =>
+            match checkUtf8Bytes bytes == 0
+                false => Error(message = "'${file.path}' is not valid UTF-8")
+                true =>
+                    use text <- andThen (prefixErr(errPfx, readFile absPath))
+                    Success(value = VerifiedSource(absPath = absPath, source = text))
+
+prepareJobFilesAcc(canonRoot, files, seenPaths, seenTargets, acc) =
+    match files
+        [] => Success(value = acc)
+        [file, ...tail] =>
+            match mapContains(seenPaths, file.path)
+                true => Error(message = "duplicate file '${file.path}' in GenerateJob")
+                false =>
+                    use absPath <- andThen (safeJoin(canonRoot, file.path))
+                    match mapContains(seenTargets, absPath)
+                        true => Error(message = "duplicate file target '${file.path}' in GenerateJob")
+                        false =>
+                            use verified <- andThen (readVerifiedSource(absPath, file))
+                            entry = JobFile(sourceFile = file, absPath = verified.absPath, source = verified.source, lineStarts = lineStartOffsets verified.source)
+                            prepareJobFilesAcc(canonRoot, tail, mapSet(seenPaths, file.path, true), mapSet(seenTargets, absPath, true), listAppend acc entry)
+
+prepareJobFiles(canonRoot, files) =
+    prepareJobFilesAcc(canonRoot, files, Map (), Map (), [])

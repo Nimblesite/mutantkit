@@ -1,0 +1,4 @@
+[project]
+name = "conform_osprey_default"
+source_roots = ["src"]
+default_namespace = "conform_osprey_default"

@@ -1,0 +1,199 @@
+// End-to-end workspace integrity tests: preserved copy file times, strictly advancing mutant/restore times for
+// time-and-size caches, and copy drift detection [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED] [SCORE-HONEST].
+
+// Time-and-size build cache: only recompiles `calc.src` into `.cache.bin` when (integer mtime, byte size) changes;
+// logs every observed mtime second to $1.
+cacheBuildScript () = "mt=$(stat -c %Y -- calc.src 2>/dev/null || stat -f %m -- calc.src)\nsz=$(wc -c < calc.src | tr -d ' ')\nkey=\"$mt:$sz\"\nprintf '%s\\n' \"$mt\" >> \"$1\"\nif [ ! -f .cache.key ] || [ \"$(cat .cache.key)\" != \"$key\" ]; then\n  printf '%s' \"$key\" > .cache.key\n  cp calc.src .cache.bin\nfi\n"
+
+// Stale-artifact build: rebuilds `calc.bin` only when `calc.src` is strictly newer than `calc.bin`, like `make`.
+staleBuildScript () = "if [ calc.src -nt calc.bin ]; then cp calc.src calc.bin; fi\n"
+
+// Checks whether integer mtimes logged one per line advance by at least `step` on each write after baseline.
+strictlyRising(items, prev, count, step) =
+    match items
+        [] => count > 0
+        [head, ...tail] =>
+            match head == ""
+                true => strictlyRising(tail, prev, count, step)
+                false =>
+                    cur = parseInt head ?: -1
+                    need = match count > 1
+                        true => wrapAdd prev step
+                        false => wrapAdd prev 1
+                    match cur >= need
+                        true => strictlyRising(tail, cur, wrapAdd count 1, step)
+                        false => false
+
+sameSizeMutants () =
+    [swapPlus("k1", "-"), calcEdit("s1", 27, 31, "keep", "kep1"), swapPlus("k2", "*"), calcEdit("s2", 27, 31, "keep", "kep2"), swapPlus("k3", "/"), calcEdit("s3", 27, 31, "keep", "kep3"), swapPlus("k4", "%"), calcEdit("s4", 27, 31, "keep", "kep4")]
+
+expectedSameSizeSig () =
+    ["k1:killed", "s1:survived", "k2:killed", "s2:survived", "k3:killed", "s3:survived", "k4:killed", "s4:survived"]
+
+touchAt(stamp, path) = succeeds (toolOutput("touch", ["-d", stamp, "--", path]))
+
+stampOldNew(oldPath, newPath) =
+    touchAt("2024-01-01T00:00:00Z", oldPath)
+    touchAt("2024-01-02T00:00:00Z", newPath)
+
+runSingleJob(project, name, mutants, buildArgs, testArgs) =
+    cmd = listConcat ["--jobs", "1", "--build"] (listConcat buildArgs (listConcat ["--test"] testArgs))
+    runWith(project, name, mutants, [], listConcat (fast ()) cmd)
+
+// Verify the time-and-size cache invalidates on every same-length mutant and restore, even when all run in the same
+// second or when the project file starts with a future mtime [EXEC-WORKSPACE].
+checkTimeAndSizeCache(project, base, name, stamp) =
+    touchAt(stamp, "${project}/calc.src")
+    log = "${base}/${name}-mtimes.log"
+    out = runSingleJob(project, name, sameSizeMutants (), ["sh", "cache_build.sh", log], ["sh", "-c", "grep -q 'a + b' .cache.bin"])
+    expect out.code 0
+    expect (eventSignature "${base}/${name}") (expectedSameSizeSig ())
+    lines = split(textOf log, "\n") ?: []
+    expect (strictlyRising(lines, -1, 0, 2)) true
+    expect (listLength (filterList lines (\l => l != ""))) 9
+    noWorkspace "${base}/${name}"
+
+// Verify the worker copy keeps file modification times (`cp -p` semantics) so a stale artifact in the user's tree
+// triggers a rebuild at baseline instead of falsely looking fresh [EXEC-WORKSPACE].
+checkStaleArtifactBaseline(project, base) =
+    staleProj = "${base}/stale-proj"
+    succeeds (makeDir staleProj)
+    writeFiles(staleProj, [["calc.src", "total = a - b\nlimit = 10\n# keep\n"], ["calc.bin", calcText ()], ["build.sh", staleBuildScript ()]])
+    stampOldNew("${staleProj}/calc.bin", "${staleProj}/calc.src")
+    red = runSingleJob(staleProj, "stale-red", [calcEdit("m", 10, 11, "-", "+")], ["sh", "build.sh"], ["sh", "-c", "grep -q 'a + b' calc.bin"])
+    failsWith(red, "the tests fail on the unmutated project")
+    // On a green project, verify the baseline worker copy kept the exact source and artifact mtimes.
+    mtimeLog = "${base}/copy-mtimes.log"
+    succeeds (writeFile("${project}/old.bin", "artifact"))
+    stampOldNew("${project}/old.bin", "${project}/calc.src")
+    ok = runSingleJob(project, "keep-mtime", [killer ()], ["sh", "-c", "if [ ! -f \"$1\" ]; then (stat -c '%Y' -- old.bin calc.src 2>/dev/null || stat -f '%m' -- old.bin calc.src) > \"$1\"; fi", "_", mtimeLog], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    expectOneKilled ok
+    expect (textOf mtimeLog) "1704067200\n1704153600\n"
+
+testWorkspaceFileTimes () =
+    project = shellProjectWith("cache_build.sh", cacheBuildScript ())
+    base = wsBase ()
+    checkTimeAndSizeCache(project, base, "cache-past", "2024-01-02T00:00:00Z")
+    checkTimeAndSizeCache(project, base, "cache-future", "2035-06-15T12:00:00Z")
+    checkStaleArtifactBaseline(project, base)
+    finishCalcTest project
+
+driftMutants () = [calcEdit("d1", 27, 31, "keep", "drft"), calcEdit("d2", 22, 24, "10", "20")]
+
+assertDrift(base, name, out, needle, total) =
+    failsWith(out, "workspace copy drifted:")
+    expect (has(out.text, needle)) true
+    expectIncomplete("${base}/${name}", "0 of ${total}")
+
+checkDriftStopsWith(project, base, name, buildCmd, testCmd, needle) =
+    assertDrift(base, name, runSingleJob(project, name, driftMutants (), ["sh", "-c", buildCmd], ["sh", "-c", testCmd]), needle, 2)
+
+checkDriftStops(project, base, name, buildCmd, needle) =
+    checkDriftStopsWith(project, base, name, buildCmd, "grep -q 'a + b' calc.src", needle)
+
+// A copy that drifted in any discovered source file (at baseline or while a mutant ran) or whose mutated file was
+// overwritten while the mutant ran stops the run with exit 2 and never records a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
+testWorkspaceDriftDetection () =
+    project = shellProject ()
+    base = wsBase ()
+    checkDriftStops(project, base, "drift-base-other", "echo '# gen' >> 'data é.src'", "data é.src")
+    checkDriftStops(project, base, "drift-base-self", "printf 'total = a + b\\nlimit = 99\\n# keep\\n' > calc.src", "calc.src")
+    checkDriftStopsWith(project, base, "drift-base-del-self", "true", "grep -q 'a + b' calc.src && rm -f calc.src", "is a link or missing")
+    checkDriftStopsWith(project, base, "drift-base-link-self", "true", "grep -q 'a + b' calc.src && ln -sf 'data é.src' calc.src", "is a link or missing")
+    checkDriftStops(project, base, "drift-run-self", "grep -q drft calc.src && printf 'total = a + b\\nlimit = 10\\n# keep\\n' > calc.src; exit 0", "was modified while the mutant ran")
+    checkDriftStops(project, base, "drift-run-other", "grep -q drft calc.src && echo '# gen' >> 'data é.src'; exit 0", "data é.src")
+    checkDriftStops(project, base, "drift-del-other", "grep -q drft calc.src && rm -f 'data é.src'; exit 0", "is a link or missing")
+    // L1: workers verify drift from in-memory discovered files, never by re-reading a half-written events.jsonl [EXEC-WORKSPACE].
+    evPath = "${base}/drift-trunc-events/${eventsFileName ()}"
+    truncOut = runSingleJob(project, "drift-trunc-events", driftMutants (), ["sh", "-c", "if grep -q drft calc.src; then : > \"$1\"; echo '# gen' >> 'data é.src'; fi", "_", evPath], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    failsWith(truncOut, "workspace copy drifted:")
+    expect (has(truncOut.text, "data é.src")) true
+    noWorkspace "${base}/drift-trunc-events"
+    checkPoolAndAloneDrift(project, base)
+    expect (textOf "${project}/data é.src") (dataText ())
+    finishCalcTest project
+
+checkJobsDrift(project, base, mutants, extra, row) =
+    name = listGet row 0 ?: ""
+    out = runJobs(project, name, mutants, [], listConcat ["--jobs", "2"] extra, thenTest ["sh", "-c", listGet row 1 ?: ""])
+    assertDrift(base, name, out, listGet row 2 ?: "", listLength mutants)
+
+aloneDriftScript(flag, action) =
+    "if grep -q drft calc.src; then if [ ! -f '${flag}' ]; then : > '${flag}'; sleep 30; fi; exit 0; fi; if grep -q 'a + b' calc.src; then [ -f '${flag}' ] && ${action}; exit 0; fi; exit 1"
+
+// N2: drift is checked after every unmutated baseline — side-by-side (`provePool`) and alone (`aloneContext`) —
+// and stops the run instead of downgrading or producing an honest-looking score [EXEC-WORKSPACE] [EXEC-LOAD] [SCORE-HONEST].
+checkPoolAndAloneDrift(project, base) =
+    poolCases = [["drift-pool-del", "[ \"$(basename \"$PWD\")\" = worker-1 ] && rm -f calc.src; exit 0", "is a link or missing"], ["drift-pool-mod", "[ \"$(basename \"$PWD\")\" = worker-1 ] && echo '# drift' >> 'data é.src'; exit 0", "data é.src"], ["drift-pool-red", "[ \"$(basename \"$PWD\")\" = worker-1 ] && { echo '# drift' >> 'data é.src'; exit 1; }; exit 0", "data é.src"]]
+    forEachList poolCases (\row => checkJobsDrift(project, base, driftMutants (), [], row))
+    aloneCases = [["drift-alone-del", aloneDriftScript("${base}/alone-flag-1", "rm -f calc.src"), "is a link or missing"], ["drift-alone-mod", aloneDriftScript("${base}/alone-flag-2", "echo '# drift' >> 'data é.src'"), "data é.src"]]
+    forEachList aloneCases (\row => checkJobsDrift(project, base, [calcEdit("d1", 27, 31, "keep", "drft"), killer ()], ["--deadline-factor", "100", "--deadline-slack", "300"], row))
+
+seedLeftoverWorkspace folder = seedSubFile("${folder}/workspace", "worker-0", "stale.txt", "x")
+
+checkCleanupAfterRunAndReport(project, base) =
+    // Read-only nested dir (including one starting with `-`) created by a test or failing baseline must be unlocked
+    // and removed so workspace/ never lingers [SAFETY-CLEANUP] [SAFETY-INPUT].
+    roOut = runSingleJob(project, "ro-ws", [killer ()], ["true"], ["sh", "-c", "mkdir -p -- -ro/sub && printf x > ./-ro/sub/f && chmod 000 -- ./-ro/sub ./-ro; grep -q 'a + b' calc.src"])
+    expectOneKilled roOut
+    noWorkspace "${base}/ro-ws"
+    roFail = runSingleJob(project, "ro-fail", [killer ()], ["sh", "-c", "mkdir -p ro/sub && printf x > ro/sub/f && chmod 555 ro/sub ro && exit 1"], ["true"])
+    failsWith(roFail, "the unmutated project does not build")
+    noWorkspace "${base}/ro-fail"
+    expect (mapList ["-run/workspace", "./-run/workspace", "/abs/workspace", "rel/workspace"] safeToolPath) ["./-run/workspace", "./-run/workspace", "/abs/workspace", "./rel/workspace"]
+    expect [joinParent("/", "workspace"), joinParent("/a/b", "workspace")] ["/workspace", "/a/b/workspace"]
+    // M2: a read-only source file (0444) is mutated in the copy with its mode restored before and after running [EXEC-WORKSPACE].
+    roProj = freshDir "${base}/ro-src-proj"
+    succeeds (writeFile("${roProj}/calc.src", calcText ()))
+    chmodPath("444", "${roProj}/calc.src", roProj)
+    roSrcOut = runSingleJob(roProj, "ro-src", [killer (), survivorEdit ()], ["true"], ["sh", "-c", "test ! -w calc.src && grep -q 'a + b' calc.src"])
+    expect roSrcOut.code 0
+    expect (eventSignature "${base}/ro-src") ["k:killed", "s:survived"]
+    expect (fileMode "${roProj}/calc.src" ?: 0) 292
+    noWorkspace "${base}/ro-src"
+    chmodPath("644", "${roProj}/calc.src", roProj)
+    // Stale workspace/ left by a killed engine is removed on the next `mutantkit report`.
+    stream = startAndListing(project, 1, 1, [alphaFile("calc.src", "h")])
+    killed = writeRunFolder("killed-ws", eventsText stream ?: "")
+    seedLeftoverWorkspace killed
+    failsWith(cliMain ["report", killed], "RUN INCOMPLETE")
+    noWorkspace killed
+    // When workspace/ genuinely cannot be removed (unwritable run folder), `report` surfaces the error with exit 2.
+    stuck = writeRunFolder("stuck-ws", finishedText stream)
+    seedLeftoverWorkspace stuck
+    succeeds (toolOutput("chmod", ["a-w", stuck]))
+    stuckRep = cliMain ["report", stuck]
+    succeeds (toolOutput("chmod", ["u+w", stuck]))
+    failsWith(stuckRep, "could not remove scratch workspace")
+    expect (has(stuckRep.text, "[SAFETY-CLEANUP]")) true
+
+uniEdit(id, file) = edit(id, file, 6, 7, "+", "-")
+
+shellBytes fmt = toolOutput("sh", ["-c", "printf '${fmt}\\n'"]) ?: ""
+
+checkUnicodePair(base, tag, diskName, replyName) =
+    proj = freshDir "${base}/uni-${tag}"
+    succeeds (writeFile("${proj}/${diskName}", "v = a + b\n"))
+    m = uniEdit("u-${tag}", replyName)
+    expect ((listOf(proj, "uni-${tag}.json", generatedJson([m], []))).code) 0
+    expectOneKilled (runSingleJob(proj, "uni-run-${tag}", [m], ["true"], ["sh", "-c", "grep -q 'a + b' *.src"]))
+    expect (has(textOf "${base}/uni-run-${tag}/${elementsFileName ()}", "\"source\":\"v = a + b\\n\"")) true
+    proj
+
+checkUnicodeNormalization base =
+    nfd = shellBytes "cafe\\314\\201.src"
+    nfc = shellBytes "caf\\303\\251.src"
+    grave = shellBytes "caf\\303\\250.src"
+    // NFD file on disk matched by NFC reply, and NFC file on disk matched by NFD reply.
+    pNfd = checkUnicodePair(base, "nfd", nfd, nfc)
+    _ = checkUnicodePair(base, "nfc", nfc, nfd)
+    // Duplicate edit across NFC and NFD forms is caught and refused; a different accent is still not sent.
+    failsWith(listOf(pNfd, "uni-dup.json", generatedJson([uniEdit("u1", nfc), uniEdit("u2", nfd)], [])), "duplicate edit")
+    failsWith(listOf(pNfd, "uni-wrong.json", generatedJson([uniEdit("u3", grave)], [])), "which it was not sent")
+
+testCleanupAndUnicodePaths () =
+    project = shellProject ()
+    base = wsBase ()
+    checkCleanupAfterRunAndReport(project, base)
+    checkUnicodeNormalization base
+    finishCalcTest project

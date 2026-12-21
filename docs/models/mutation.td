@@ -1,12 +1,12 @@
 # The MutantKit contract: every value that crosses between the engine, a generator, a runner and a reporter.
-# Implements [MODEL-SOURCE]. This file is the only definition of these types; the Osprey and Rust code and the
+# Implements [MODEL-SOURCE]. This file is the only definition of these types; the Osprey code and the
 # tdbin wire messages are generated from it and never edited by hand. Nothing here names a programming language
 # or a test tool: those are strings a plugin declares.
 #
 # tdbin frames a variant that is bare or carries one value, so a variant with a payload is written `Name { _0: T }`
 # and the comment above it says what the value is. `typediagram verify` checks it in `make _lint`.
 #
-# Model version: 1
+# Model version: 2
 # [PROTOCOL-VERSION] The one integer version, generated into every language. Bump it with any change below.
 typeDiagram
 
@@ -257,6 +257,20 @@ union RunOutcome {
     Crashed { _0: String }
 }
 
+# The exit status of a command that ran to its end. [RUNNER-COMMAND-EXEC]
+type ExitCode {
+    code: Int
+}
+
+# How one command ended, reported by the engine's process execution contract. [RUNNER-COMMAND-EXEC]
+union CommandEnd {
+    Exited { _0: ExitCode }
+    # Past its deadline in milliseconds; the runtime killed its whole process tree.
+    TimedOut { _0: Deadline }
+    # It never ran or never finished on its own: it could not start, a signal killed it, or the engine died.
+    Died { _0: String }
+}
+
 # ── Messages: engine to plugin, one reply each. [PROTOCOL-MESSAGES] ──────────────────────────────────────────────
 
 union GeneratorRequest {
@@ -348,9 +362,11 @@ type RunStart {
     runner: RunnerInfo
 }
 
+# The mutants generated and the files they are in, so a report can show each file's source. [REPORT-ELEMENTS]
 type Listing {
     total: Int
     toRun: Int
+    files: List<SourceFile>
 }
 
 type RunEnd {

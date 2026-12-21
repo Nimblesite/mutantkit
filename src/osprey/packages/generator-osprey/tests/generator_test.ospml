@@ -1,0 +1,9 @@
+// End-to-end tests for the Osprey AST mutation generator [GENERATOR-OSPREY] [GENERATOR-CONTRACT]
+// [OPERATOR-DEFAULT-SET] [MODEL-MUTANT-ID] [FILTER-SUPPRESS] [SAFETY-INPUT] [PROTOCOL-FRAMING].
+
+test "flavors: default and ml operators, suppressions, non-default ops, determinism, weave refusal and ID stability" testFlavorsAndIdStability
+test "utf8: non-ASCII characters before every operator in both flavors with exact spans and valid parses" testNonAsciiOperators
+test "cli: compiled mutantkit-ospreyast binary handles JSON protocol, flags and bad CLI invocations" testCompiledCliBinary
+test "safety: path escapes, symlinks, hash mismatch, bad UTF-8, syntax errors, unused/malformed suppressions and duplicates refused" testSafetyRefusals
+test "hostile: malformed and out-of-range --ast-json replies return GeneratorRefused without crashing" testHostileAstJson
+test "conformance: compile-share report over Osprey corpus with zero-error and pinned-failure checks" testCompileShareConformance

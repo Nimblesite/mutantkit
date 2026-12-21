@@ -1,0 +1,340 @@
+// Workspaces [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED]. Each worker owns one copy of the project under the scratch
+// folder. The project is only ever read: the copy is the only tree a mutant is written to, and the original bytes
+// go back after every run, so the copy's build caches stay warm from one mutant to the next.
+
+// Version-control folders are never copied.
+neverCopied () = [".git", ".hg", ".svn", ".jj"]
+
+isDirEntry entry = endsWith(entry, "/")
+
+lastSegment path =
+    parts = split(path, "/") ?: [path]
+    listGet parts (wrapSub (listLength parts) 1) ?: path
+
+dropLastByte text = substring(text, 0, wrapSub (byteLength text) 1) ?: text
+
+entryName entry =
+    match isDirEntry entry
+        true => lastSegment (dropLastByte entry)
+        false => lastSegment entry
+
+isSkipped(skip, name) =
+    foldList skip false (\(found, s) => found || s == name)
+
+// Run a system tool; its output without the line end, or its complaint.
+toolOutput(program, args) =
+    use run <- andThen (runArgv(program, args, ""))
+    code = runStatus run ?: -1
+    out = runStdout run ?: ""
+    why = runStderr run ?: ""
+    match runFree run
+        _ =>
+            match code == 0
+                true => Success(value = dropLastByte out)
+                false => Error(message = "${program} failed: ${why}")
+
+// Copy a regular file keeping its mode and modification time (`cp -p`) without following a link (`-P`). Osprey has no
+// setFileMode (osprey#777) or fileMtime/setFileMtime (osprey#782) yet [EXEC-WORKSPACE] [DEPEND-OSPREY].
+copyFile(from, to) = toolOutput("cp", ["-Pp", "--", from, to])
+
+pad2 n = "${intDiv n 10}${n % 10}"
+
+pad4 n = "${pad2 (intDiv n 100)}${pad2 (n % 100)}"
+
+// Branchless civil date from Unix epoch days (Howard Hinnant), as UTC YYYY-MM-DD for `touch -d`.
+civilDate days =
+    z = wrapAdd days 719468
+    era = intDiv z 146097
+    doe = wrapSub z (wrapMul era 146097)
+    yoe = intDiv (wrapSub (wrapAdd (wrapSub doe (intDiv doe 1460)) (intDiv doe 36524)) (intDiv doe 146096)) 365
+    doy = wrapSub doe (wrapSub (wrapAdd (wrapMul 365 yoe) (intDiv yoe 4)) (intDiv yoe 100))
+    mp = intDiv (wrapAdd (wrapMul 5 doy) 2) 153
+    day = wrapAdd (wrapSub doy (intDiv (wrapAdd (wrapMul 153 mp) 2) 5)) 1
+    carry = intDiv mp 10
+    "${pad4 (wrapAdd (wrapAdd yoe (wrapMul era 400)) carry)}-${pad2 (wrapSub (wrapAdd mp 3) (wrapMul carry 12))}-${pad2 day}"
+
+epochToIsoUtc sec =
+    rem = sec % 86400
+    "${civilDate (intDiv sec 86400)}T${pad2 (intDiv rem 3600)}:${pad2 (intDiv (rem % 3600) 60)}:${pad2 (rem % 60)}Z"
+
+// Read one GNU or BSD `stat` format string [DEPEND-OSPREY].
+statFormat(gnu, bsd, path) =
+    toolOutput("stat", ["-c", gnu, "--", path]) ?: (toolOutput("stat", ["-f", bsd, "--", path]) ?: "")
+
+// Osprey has no fileMtime builtin yet (osprey#782), so `stat` reads the modification time in seconds [DEPEND-OSPREY].
+fileMtimeSec path = parseInt (statFormat("%Y", "%m", path)) ?: 0
+
+// Byte size and nanosecond modification time for fast drift checks before hashing [EXEC-WORKSPACE] [DEPEND-OSPREY].
+fileStamp path = statFormat("%s %.9Y", "%z %Fm", path)
+
+// Discovered source file metadata carried in memory by workers so drift checks never re-read events.jsonl and skip
+// re-hashing files whose size and sub-second modification time are unchanged [EXEC-WORKSPACE].
+type TrackedFile =
+    path : string
+    contentHash : string
+    size : int
+    stamp : string
+
+trackFiles(root, files) =
+    mapList files (\f => TrackedFile(path = f.path, contentHash = f.contentHash, size = fileSize "${root}/${f.path}" ?: 0, stamp = fileStamp "${root}/${f.path}"))
+
+isCoarse stamp = !contains(stamp, ".") || endsWith(stamp, ".000000000")
+
+stampUnchanged(tf, realPath) =
+    cur = fileStamp realPath
+    cur != "" && cur == tf.stamp && !isCoarse cur
+
+// Strictly later than both the file's previous second and the current wall-clock second [EXEC-WORKSPACE].
+nextFileSecond(prevSec, nowSec) = wrapAdd (max prevSec nowSec) 1
+
+// Write `text` to `rel` inside verified workspace `ws` and advance its mtime past any previous second or artifact,
+// re-verifying that `ws.root` and `rel` are still plain before every write and `touch` (osprey#782)
+// [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED] [DEPEND-OSPREY].
+writeWithFreshMtime(ws, rel, text, minPrevSec) =
+    use path <- andThen (plainWorkspacePath(ws.root, rel))
+    prev = max minPrevSec (fileMtimeSec path)
+    use _ <- andThen (writeFile(path, text))
+    now = max (fileMtimeSec path) (intDiv (nowUnixMillis ()) 1000)
+    next = nextFileSecond(prev, now)
+    use touchPath <- andThen (plainWorkspacePath(ws.root, rel))
+    use _ <- andThen (toolOutput("touch", ["-d", epochToIsoUtc next, "--", touchPath]))
+    Success(value = next)
+
+isReadOnlyMode mode = intDiv (mode % 256) 128 == 0
+
+octalMode mode =
+    "${intDiv (mode % 4096) 512}${intDiv (mode % 512) 64}${intDiv (mode % 64) 8}${mode % 8}"
+
+chmodWorkspace(ws, rel, modeArg) =
+    use path <- andThen (plainWorkspacePath(ws.root, rel))
+    toolOutput("chmod", ["--", modeArg, path])
+
+// Write `text` with a fresh mtime; if the source file started read-only (no owner-write bit), temporarily grant
+// `u+w` in the worker copy and restore its exact mode after writing, verifying `ws.root` and `rel` before every
+// `chmod`, write and `touch` [EXEC-WORKSPACE] [SAFETY-SOURCE-UNTOUCHED] [DEPEND-OSPREY].
+writeForEdit(ws, rel, text, minPrevSec, mode) =
+    match isReadOnlyMode mode
+        false => writeWithFreshMtime(ws, rel, text, minPrevSec)
+        true =>
+            use _ <- andThen (chmodWorkspace(ws, rel, "u+w"))
+            use next <- andThen (writeWithFreshMtime(ws, rel, text, minPrevSec))
+            use _ <- andThen (chmodWorkspace(ws, rel, octalMode mode))
+            Success(value = next)
+
+// The copy tool's flags that copy a link itself, not what it points to.
+asLink () = ["-P", "--"]
+
+// What a copy leaves out and what it keeps as it is: entries named in `skip`, anywhere, and the project's links.
+type CopyRule =
+    skip : List<string>
+    links : Map<string, bool>
+
+// A link is copied as a link and never read through, so the copy holds nothing from outside the project. `listDir`
+// names a link to a folder like a file, as `find` does [SAFETY-INPUT].
+copyEntry(rule, to, entry) =
+    name = entryName entry
+    target = "${to}/${name}"
+    match isSkipped(rule.skip, name)
+        true => Success(value = "")
+        false =>
+            match mapContains(rule.links, trimSlash entry)
+                true => toolOutput("cp", listConcat (asLink ()) [entry, target])
+                false => copyKind(rule, target, entry)
+
+copyKind(rule, target, entry) =
+    match isDirEntry entry
+        true => copyTree(entry, target, rule)
+        false => copyRegular(entry, target)
+
+// Only a regular file is copied. A named pipe, socket or device is never opened: reading one can wait for ever, and
+// it is not source, so the copy simply does not have it [SAFETY-INPUT] [EXEC-WORKSPACE].
+copyRegular(entry, target) =
+    match fileSize entry
+        Success _ => copyFile(entry, target)
+        Error _ => Success(value = "")
+
+copyEach(rule, to, entries) =
+    match entries
+        [] => Success(value = "")
+        [head, ...tail] =>
+            use _ <- andThen (copyEntry(rule, to, head))
+            copyEach(rule, to, tail)
+
+// Copy the tree at `from` into the folder `to`, which exists. `from` is only read.
+copyInto(from, to, rule) =
+    use entries <- andThen (listDir from)
+    copyEach(rule, to, entries)
+
+copyTree(from, to, rule) =
+    use _ <- andThen (makeDirExclusive to)
+    copyInto(from, to, rule)
+
+trimSlash path =
+    match endsWith(path, "/") && byteLength path > 1
+        true => trimSlash (dropLastByte path)
+        false => path
+
+// The first segment of `inner` below `outer`: "" when they are the same folder, None when it is outside.
+firstSegmentInside(outer, inner) =
+    p = trimSlash outer
+    s = trimSlash inner
+    match s == p
+        true => Some(value = "")
+        false =>
+            match startsWith(s, "${p}/")
+                true => Some(value = listGet (split(substring(s, wrapAdd (byteLength p) 1, byteLength s) ?: "", "/") ?: [""]) 0 ?: "")
+                false => None
+
+// The canonical path of something that exists, links resolved. Osprey has no realPath yet (osprey#777), so the
+// system's `realpath` answers [DEPEND-OSPREY].
+canonical path = toolOutput("realpath", ["--", path])
+
+// Every link, never entering a version-control folder, which is never copied and may not be readable. Each path is
+// framed as `<byte-length>:<bytes>\n` so names containing `\n` or `:` are never split (Osprey's `runStdout`
+// truncates at NUL so `-print0` cannot be read directly) [SAFETY-INPUT] [DEPEND-OSPREY].
+linkQuery () =
+    pruned = foldList (neverCopied ()) ["(", "-false"] (\(acc, n) => listConcat acc ["-o", "-name", n])
+    listConcat pruned [")", "-prune", "-o", "-type", "l", "-exec", "perl", "-e", "for (@ARGV) { print length($_), ':', $_, \"\\n\" }", "--", "{}", "+"]
+
+parseLinksFrom(text, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            rest = substring(text, i, n) ?: ""
+            colon = indexOf(rest, ":") ?: 0
+            len = parseInt (substring(rest, 0, colon) ?: "") ?: 0
+            start = wrapAdd (wrapAdd i colon) 1
+            end = min (wrapAdd start len) n
+            path = substring(text, start, end) ?: ""
+            parseLinksFrom(text, wrapAdd end 1, n, mapSet(acc, path, true))
+
+// A project's canonical root and the links in it, by canonical path.
+type Links =
+    root : string
+    paths : Map<string, bool>
+
+// Osprey cannot tell a link from what it points to yet (osprey#493), so the system's `find` lists the project's
+// links [DEPEND-OSPREY].
+projectLinks project =
+    use real <- andThen (canonical project)
+    use found <- andThen (toolOutput("find", listConcat [real] (linkQuery ())))
+    Success(value = Links(root = real, paths = parseLinksFrom(found, 0, byteLength found, Map ())))
+
+prepareScratchDir path =
+    mapUnitErr(makeDir path, \why => "scratch workspace `${path}` is not a plain folder (${why}), so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
+
+joinParent(parent, name) =
+    match parent == "/"
+        true => "/${name}"
+        false => "${parent}/${name}"
+
+// Ensure `scratch` is a real directory, never a symlink: create it if absent, then require its canonical path to
+// match `<canonical parent>/<name>` so a worker copy is never created outside the run folder [SAFETY-SOURCE-UNTOUCHED]
+// [SAFETY-INPUT].
+plainScratchDir scratch =
+    s = trimSlash scratch
+    use _ <- andThen (prepareScratchDir s)
+    use realParent <- andThen (canonical (parentOf s))
+    expected = joinParent(realParent, lastSegment s)
+    match (canonical s ?: "") == expected
+        true => Success(value = expected)
+        false => Error(message = "scratch workspace `${scratch}` is a link, so creating a worker copy could write outside the run folder [SAFETY-SOURCE-UNTOUCHED]")
+
+// Create the worker folder exclusively: refuse if anything (directory, symlink, file or FIFO) already exists at
+// that path so a generator or prior command can never redirect or block workspace creation [SAFETY-SOURCE-UNTOUCHED]
+// [SAFETY-INPUT].
+exclusiveWorkspaceDir(displayRoot, realRoot) =
+    match makeDirExclusive realRoot
+        Success _ => Success(value = realRoot)
+        Error why => Error(message = "workspace folder `${displayRoot}` already exists or cannot be created exclusively (${why}), so copying into it could write outside the run folder or hang [SAFETY-SOURCE-UNTOUCHED]")
+
+// A copy of the project for one worker inside an already-verified canonical scratch folder, storing the verified
+// canonical `realRoot` in `Workspace.root` so no later operation ever resolves `ws.root` through a link
+// [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+makeWorkspaceInRealScratch(project, realScratch, worker, extraSkip) =
+    use _ <- andThen (verifyRealDir(realScratch, notPlainFolder))
+    use links <- andThen (projectLinks project)
+    realTarget = "${realScratch}/worker-${worker}"
+    use realRoot <- andThen (exclusiveWorkspaceDir(realTarget, realTarget))
+    use _ <- andThen (copyInto(links.root, realRoot, CopyRule(skip = listConcat (neverCopied ()) extraSkip, links = links.paths)))
+    Success(value = Workspace(root = realRoot, worker = worker))
+
+makeWorkspace(project, scratch, worker, extraSkip) =
+    use realScratch <- andThen (plainScratchDir scratch)
+    makeWorkspaceInRealScratch(project, realScratch, worker, extraSkip)
+
+notPlainWorkspaceRoot _ =
+    Error(message = "workspace folder is no longer the plain directory created for this run [SAFETY-SOURCE-UNTOUCHED]")
+
+verifyWorkspaceRoot root = verifyRealDir(root, notPlainWorkspaceRoot)
+
+// Both the workspace root itself and the relative file inside it must stay at their exact verified canonical paths:
+// never resolve `root` through a link again [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+plainWorkspacePath(root, rel) = plainExistingAtReal(root, rel, notPlain)
+
+notPlain rel =
+    Error(message = "workspace file `${rel}` is a link or missing, so writing it could touch files outside the workspace [SAFETY-SOURCE-UNTOUCHED]")
+
+// One mutant's edit of a workspace file: where, its relative path, its original bytes, the mutated text, and its mode.
+type Edit =
+    path : string
+    realPath : string
+    rel : string
+    original : string
+    mutated : string
+    mode : int
+
+fileHash path =
+    size = fileSize path ?: 0
+    sha256Bytes (readFileBytes(path, 0, size) ?: [])
+
+// Verify one discovered source file in the worker copy is still a plain file with its discovery SHA-256 hash;
+// compare size and sub-second mtime first so unchanged files skip re-hashing [EXEC-WORKSPACE] [SCORE-HONEST].
+sourceDrift(root, f) =
+    match plainWorkspacePath(root, f.path)
+        Error why => Some(value = "workspace copy drifted: ${why} [EXEC-WORKSPACE]")
+        Success realPath =>
+            match stampUnchanged(f, realPath) || fileHash realPath == f.contentHash
+                true => None
+                false => Some(value = "workspace copy drifted: source file `${f.path}` changed from discovery, so verdicts would not be honest [EXEC-WORKSPACE]")
+
+workspaceDrift(root, files) =
+    match verifyWorkspaceRoot root
+        Error why => Some(value = "workspace copy drifted: ${why} [EXEC-WORKSPACE]")
+        Success _ => firstRefusalOf(files, \f => sourceDrift(root, f))
+
+// The edit a mutant makes in the workspace, or why it cannot be made: then it never runs [MODEL-MUTANT]
+// [SAFETY-INPUT] [SAFETY-SOURCE-UNTOUCHED].
+editIn(ws, displayRoot, mutant) =
+    use rel <- andThen (checkedPath mutant.file)
+    use realPath <- andThen (plainWorkspacePath(ws.root, rel))
+    use mode <- andThen (fileMode realPath)
+    use original <- andThen (readFile realPath)
+    use mutated <- andThen (applyMutant(original, mutant))
+    Success(value = Edit(path = "${displayRoot}/${rel}", realPath = realPath, rel = rel, original = original, mutated = mutated, mode = mode))
+
+// After the runner returns: verify the workspace root and mutated file kept the mutant bytes, put the original bytes
+// back with a strictly later mtime, and re-verify every discovered source file against discovery [EXEC-WORKSPACE].
+finishEdit(ws, files, edit, writtenSec, outcome) =
+    use realPath <- andThen (plainWorkspacePath(ws.root, edit.rel))
+    sameMutant = (readFile realPath ?: "") == edit.mutated
+    use _ <- andThen (writeForEdit(ws, edit.rel, edit.original, writtenSec, edit.mode))
+    match sameMutant
+        false => Error(message = "workspace copy drifted: mutated file `${edit.rel}` was modified while the mutant ran [EXEC-WORKSPACE]")
+        true =>
+            match workspaceDrift(ws.root, files)
+                Some why => Error(message = why)
+                _ => Success(value = outcome)
+
+// Write the edit into the copy, run, then put the original bytes back whatever the run did. Every write and restore
+// gets a strictly later modification time so time-and-size caches invalidate. Any drift in a source file or failure
+// to restore stops the run, never producing a verdict [EXEC-WORKSPACE] [SCORE-HONEST].
+withEdit(ws, files, edit, run) =
+    use writtenSec <- andThen (writeForEdit(ws, edit.rel, edit.mutated, 0, edit.mode))
+    outcome = run ws
+    match finishEdit(ws, files, edit, writtenSec, outcome)
+        Success v => Success(value = v)
+        Error why =>
+            match startsWith(why, "workspace copy drifted:")
+                true => Error(message = why)
+                false => Error(message = "could not restore ${edit.path}, so the workspace no longer matches the project: ${why}")

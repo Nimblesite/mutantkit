@@ -1,0 +1,28 @@
+// Osprey-specific test harness helpers built on generator-shared/harness.
+
+checkGenCounts(comp, dir, rel, src, lang, wantMut, wantSkip) =
+    g = unwrapGen (generateOne(comp, dir, fileEntryText(rel, src, lang)))
+    expect (listLength g.mutants) wantMut
+    expect (listLength g.skipped) wantSkip
+
+checkRefusedEntry(comp, dir, rel, src, needle) =
+    expectRefusedContaining(generateOne(comp, dir, fileEntryText(rel, src, "osprey")), needle)
+
+runBatch(cfg, reqs) =
+    runHandlerBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), reqs)
+
+generateOne(compiler, root, sf) =
+    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    replies = runBatch(cfg, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = [])), StopGenerator])
+    listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
+
+checkOneMutantParse(compiler, flavor, probePath, src, m) =
+    expectOk (writeFile(probePath, spliceMutant(src, m)))
+    expect (runExitCode(compiler, [probePath, "--ast-json", "--flavor", flavor])) 0
+
+checkSpansAndParse(compiler, flavor, src, mutants, ext) =
+    dir = freshDir "parse-${ext}"
+    probe = "${dir}/probe.${ext}"
+    assertUniqueMutants mutants
+    forEachList mutants (\m => checkOneMutantParse(compiler, flavor, probe, src, m))
+    dropResult (removeTree dir)

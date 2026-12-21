@@ -1,0 +1,3 @@
+// Executable entry point for the `mutantkit-ospreyast` program plugin [ARCH-PLUGIN-FORMS] [GENERATOR-OSPREY].
+
+main () = runPluginMain(generatorName (), parseCliArgs, describeGeneratorInfo, generateJob)

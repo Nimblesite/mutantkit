@@ -1,0 +1,11 @@
+4d24fc276dac6543 pkg/calc.py:2:14 core/arithmetic.swap: `+` -> `-`
+2850739a38b31221 pkg/calc.py:5:8 core/conditional.force: `x > 10 and x != 99` -> `False`
+4f86a6e7643aed4b pkg/calc.py:5:8 core/conditional.force: `x > 10 and x != 99` -> `True`
+faba7ff18551461f pkg/calc.py:5:10 core/relational.boundary: `>` -> `>=`
+e461340f8380deb2 pkg/calc.py:5:10 core/relational.negate: `>` -> `<=`
+d5abb49e36bfcd86 pkg/calc.py:5:15 core/logical.swap: `and` -> `or`
+16c4c5da654c368e pkg/calc.py:5:21 core/relational.negate: `!=` -> `==`
+7f140b6f127e3e09 pkg/calc.py:6:16 core/literal.boolean: `True` -> `False`
+162fc60d9d7ad5ae pkg/calc.py:7:12 core/literal.boolean: `False` -> `True`
+816660dd2483f404 main.py:1:1 core/call.remove: `print("hi")` -> `pass` (skipped: arid: logging-call)
+10 mutants in 2 files, 9 to run

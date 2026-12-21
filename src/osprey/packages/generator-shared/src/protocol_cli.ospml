@@ -1,0 +1,69 @@
+// Shared JSON-lines protocol framing, dispatch, and job entry point [GENERATOR-SHARED] [PROTOCOL-FRAMING].
+
+type LineAction =
+    SkipLine
+    EmitReply
+        _0 : string
+    StopServing
+
+parseProtocol value =
+    match value
+        "json" => Success(value = "json")
+        "tdbin" => Error(message = "protocol 'tdbin' awaits typeDiagram#96 (use json)")
+        other => Error(message = "unknown protocol '${other}' (use json)")
+
+stripProtocolAcc(rest, acc) =
+    match rest
+        [] => Success(value = acc)
+        ["--protocol"] => Error(message = "--protocol expects json")
+        ["--protocol", val, ...tail] =>
+            use _ <- andThen (parseProtocol val)
+            stripProtocolAcc(tail, acc)
+        [head, ...tail] => stripProtocolAcc(tail, listAppend acc head)
+
+stripProtocolFlag argv = stripProtocolAcc(argv, [])
+
+dispatchRequest(pluginName, describeFn, generateFn, req) =
+    match req
+        DescribeGenerator => Some(value = GeneratorDescribed(_0 = describeFn ()))
+        Generate job => Some(value = generateFn job)
+        Weave _ => Some(value = GeneratorRefused(_0 = "schemata weaving is not supported by ${pluginName}"))
+        StopGenerator => None
+
+encodeReplyOrRefuse reply =
+    encodeGeneratorReply reply ?: "{\"GeneratorRefused\":\"failed to encode reply\"}"
+
+handleJsonLine(pluginName, describeFn, generateFn, line) =
+    trimmed = trim line
+    match trimmed == ""
+        true => SkipLine
+        false =>
+            match decodeGeneratorRequest trimmed
+                Error msg => EmitReply(_0 = encodeReplyOrRefuse (GeneratorRefused(_0 = msg)))
+                Success req =>
+                    match dispatchRequest(pluginName, describeFn, generateFn, req)
+                        None => StopServing
+                        Some reply => EmitReply(_0 = encodeReplyOrRefuse reply)
+
+serveBatchAcc(pluginName, describeFn, generateFn, inputLines, acc) =
+    match inputLines
+        [] => acc
+        [head, ...tail] =>
+            match handleJsonLine(pluginName, describeFn, generateFn, head)
+                SkipLine => serveBatchAcc(pluginName, describeFn, generateFn, tail, acc)
+                StopServing => acc
+                EmitReply text => serveBatchAcc(pluginName, describeFn, generateFn, tail, listAppend acc text)
+
+serveBatch(pluginName, describeFn, generateFn, inputLines) =
+    serveBatchAcc(pluginName, describeFn, generateFn, inputLines, [])
+
+runGeneratorJob(job, runFilesFn) =
+    match canonicalRoot job.root
+        Error msg => GeneratorRefused(_0 = msg)
+        Success canonRoot =>
+            match prepareJobFiles(canonRoot, job.files)
+                Error msg => GeneratorRefused(_0 = msg)
+                Success prepared =>
+                    match runFilesFn(prepared, job.operatorIds)
+                        Success gen => Generated(_0 = gen)
+                        Error msg => GeneratorRefused(_0 = msg)

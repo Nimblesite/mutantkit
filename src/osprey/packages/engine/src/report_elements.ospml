@@ -1,0 +1,122 @@
+// The canonical report: mutation-testing-elements schema version 2, so its dashboard and HTML viewer open it
+// unchanged [REPORT-ELEMENTS]. A reporter is a function of the event stream [REPORT-EVENTS]; `sourceOf` gives a
+// file's text by its path. Every mutant that finished is in the report, whatever its status [MODEL-SKIP].
+
+elementsSchemaVersion () = "2"
+
+statusName status =
+    match status
+        Killed _ => "Killed"
+        Survived _ => "Survived"
+        NoCoverage => "NoCoverage"
+        Timeout _ => "Timeout"
+        CompileError _ => "CompileError"
+        RuntimeError _ => "RuntimeError"
+        Ignored _ => "Ignored"
+
+skipText reason =
+    match reason
+        Arid why => "arid: ${why}"
+        Suppressed s => "suppressed by ${s.by}: ${s.reason}"
+        OutOfScope => "out of scope"
+        Sampled seed => "not sampled (seed ${seed.value})"
+        Equivalent _ => "equivalent"
+
+reasonMember why = [JsonMember "statusReason" (JsonString why)]
+
+statusReason status =
+    match status
+        Timeout d => reasonMember "deadline ${d.millis} ms"
+        CompileError why => reasonMember why
+        RuntimeError why => reasonMember why
+        Ignored reason => reasonMember (skipText reason)
+        _ => []
+
+testIdsMember(key, t) = [JsonMember key (jsonEncodeList(t.ids, \i => JsonString i))]
+
+testsOf status =
+    match status
+        Killed t => testIdsMember("killedBy", t)
+        Survived t => testIdsMember("coveredBy", t)
+        _ => []
+
+// Lines and columns count from 1 in the elements schema, whatever an untrusted event says [REPORT-ELEMENTS].
+atLeastOne n =
+    match n < 1
+        true => 1
+        false => n
+
+position(line, column) =
+    JsonObject [JsonMember "line" (JsonInt (atLeastOne line)), JsonMember "column" (JsonInt (atLeastOne column))]
+
+locationOf s =
+    JsonObject [JsonMember "start" (position(s.startLine, s.startColumn)), JsonMember "end" (position(s.endLine, s.endColumn))]
+
+elementsMutant r =
+    m = r.mutant
+    head = [JsonMember "id" (JsonString m.id), JsonMember "mutatorName" (JsonString m.operatorId), JsonMember "replacement" (JsonString m.replacement), JsonMember "description" (JsonString m.description), JsonMember "location" (locationOf m.span), JsonMember "status" (JsonString (statusName r.status)), JsonMember "duration" (JsonInt r.durationMillis)]
+    JsonObject (listConcat head (listConcat (statusReason r.status) (testsOf r.status)))
+
+finishedInto(acc, e) =
+    match e
+        MutantFinished r => listAppend acc r
+        _ => acc
+
+listedInto(acc, e) =
+    match e
+        MutantsListed l => listConcat acc l.files
+        _ => acc
+
+finishedOf events = foldList events [] (\(acc, e) => finishedInto(acc, e))
+
+startInto(acc, e) =
+    match e
+        RunStarted s => Some(value = s)
+        _ => acc
+
+runStartOfEvents events = foldList events None (\(acc, e) => startInto(acc, e))
+
+hasPath(files, path) =
+    foldList files false (\(found, f) => found || f.path == path)
+
+addFile(acc, f) =
+    match hasPath(acc, f.path)
+        true => acc
+        false => listAppend acc f
+
+// A finished mutant whose file was never listed still gets a file entry, so nothing disappears.
+resultFile r = SourceFile(path = r.mutant.file, contentHash = "", language = "")
+
+reportFiles(events, results) =
+    listed = foldList events [] (\(acc, e) => listedInto(acc, e))
+    foldList (listConcat listed (mapList results resultFile)) [] (\(acc, f) => addFile(acc, f))
+
+mutantIn(path, acc, r) =
+    match r.mutant.file == path
+        true => listAppend acc (elementsMutant r)
+        false => acc
+
+fileEntry(sourceOf, results, f) =
+    mutants = foldList results [] (\(acc, r) => mutantIn(f.path, acc, r))
+    JsonMember f.path (JsonObject [JsonMember "language" (JsonString f.language), JsonMember "source" (JsonString (sourceOf f.path)), JsonMember "mutants" (JsonArray mutants)])
+
+pluginJson(name, version) =
+    [JsonMember "name" (JsonString name), JsonMember "version" (JsonString version)]
+
+generatorJson g =
+    JsonObject (listAppend (pluginJson(g.name, g.version)) (JsonMember "operators" (jsonEncodeList(g.operators, \o => JsonString o.id))))
+
+// The plugins and operators behind the score, under the schema's free-form `config` [REPORT-ELEMENTS].
+runConfig start =
+    match start
+        Some s => [JsonMember "projectRoot" (JsonString s.root), JsonMember "config" (JsonObject [JsonMember "generators" (jsonEncodeList(s.generators, \g => generatorJson g)), JsonMember "runner" (JsonObject (pluginJson(s.runner.name, s.runner.version)))])]
+        _ => []
+
+elementsReport(events, sourceOf) =
+    results = finishedOf events
+    files = mapList (reportFiles(events, results)) (\f => fileEntry(sourceOf, results, f))
+    thresholds = JsonObject [JsonMember "high" (JsonInt 80), JsonMember "low" (JsonInt 60)]
+    head = [JsonMember "schemaVersion" (JsonString (elementsSchemaVersion ())), JsonMember "thresholds" thresholds, JsonMember "files" (JsonObject files), JsonMember "framework" (JsonObject [JsonMember "name" (JsonString "MutantKit")])]
+    JsonObject (listConcat head (runConfig (runStartOfEvents events)))
+
+elementsJson(events, sourceOf) = jsonEncode (elementsReport(events, sourceOf))

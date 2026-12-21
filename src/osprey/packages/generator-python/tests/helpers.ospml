@@ -1,0 +1,41 @@
+// Python-specific test harness helpers built on generator-shared/harness.
+
+runPyReqs(pythonBin, reqs) =
+    runHandlerBatch(generatorName (), describeGeneratorInfo, (\j => generateJob(PyGeneratorConfig(python = pythonBin), j)), reqs)
+
+generatePyOps(pythonBin, root, sf, ops) =
+    replies = runPyReqs(pythonBin, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = ops)), StopGenerator])
+    listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
+
+generatePyOne(pythonBin, root, sf) = generatePyOps(pythonBin, root, sf, [])
+
+genPyText(dir, rel, src) =
+    writeEntry(dir, rel, src)
+    unwrapGen (generatePyOne("python3", dir, fileEntryText(rel, src, "python")))
+
+writeProbesAcc(dir, src, mutants, idx, acc) =
+    match mutants
+        [] => acc
+        [m, ...tail] =>
+            path = "${dir}/m_${idx}.py"
+            expectOk (writeFile(path, spliceMutant(src, m)))
+            writeProbesAcc(dir, src, tail, wrapAdd idx 1, listAppend acc path)
+
+checkPySpansAndParse(tag, src, mutants) =
+    dir = freshDir "py-parse-${tag}"
+    assertUniqueMutants mutants
+    paths = writeProbesAcc(dir, src, mutants, 0, [])
+    _ = match listLength paths > 0
+        true => expect (runExitCode("python3", listConcat ["-I", "-m", "py_compile"] paths)) 0
+        false => expect true true
+    dropResult (removeTree dir)
+
+isAridRule(s, rule) =
+    match s.reason
+        Arid r => r == rule
+        _ => false
+
+isEquivSkip(s, orig, repl) =
+    match s.reason
+        Equivalent _ => s.mutant.original == orig && s.mutant.replacement == repl
+        _ => false

@@ -1,0 +1,17 @@
+[project]
+name = "generator_python"
+source_roots = ["src", "../generator-shared/src", "../model/src"]
+default_namespace = "mutantkit_generator_python"
+
+[package]
+name = "@mutantkit/generator-python"
+version = "0.3.0"
+license = "MIT"
+summary = "Python AST mutation generator program plugin over python3 -I ast"
+keywords = ["testing", "mutation-testing", "python", "generator"]
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

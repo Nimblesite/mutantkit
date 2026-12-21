@@ -1,0 +1,11 @@
+[project]
+name = "engine_tests"
+source_roots = [".", "../src", "../../model/src"]
+default_namespace = "mutantkit_engine"
+entry = "engine_test.ospml"
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

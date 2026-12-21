@@ -1,0 +1,233 @@
+// End-to-end HTML reporter tests: self-contained single file, golden fixture output, escaping attacks,
+// incomplete/empty/edge runs, symlink refusals, and exact run-vs-report rebuild parity
+// [REPORT-FORMATS] [REPORT-ELEMENTS] [REPORT-SURVIVOR] [REPORT-TERMINAL] [REPORT-EVENTS]
+// [SAFETY-INPUT] [SAFETY-SOURCE-UNTOUCHED] [SCORE-DEFINITION] [SCORE-HONEST].
+
+htmlOf folder = textOf "${folder}/${htmlFileName ()}"
+
+expectReportEnds(out, code, folder) =
+    expect out.code code
+    expect (endsWith(out.text, "\n${reportPathsLine folder}")) true
+
+expectBefore(text, first, second) =
+    expect ((indexOf(text, first) ?: 999999) < (indexOf(text, second) ?: 0)) true
+
+// Locate tests/fixtures/report from either the repository root or the engine tests folder.
+reportFixtureDir () =
+    match fileSize "tests/fixtures/report/events.jsonl"
+        Success _ => "tests/fixtures/report"
+        Error _ => "../../../../../tests/fixtures/report"
+
+// Patch the fixture stream's root to the canonical project directory so source resolves from any working directory.
+fixtureEventsWithRoot dir =
+    raw = textOf "${dir}/events.jsonl"
+    realProj = canonical "${dir}/project" ?: "${dir}/project"
+    needle = "\"tests/fixtures/report/project\""
+    lines = split(raw, "\n") ?: []
+    first = listGet lines 0 ?: ""
+    patched = match indexOf(first, needle)
+        Success i =>
+            pre = substring(first, 0, i) ?: ""
+            "${pre}\"${realProj}\"${afterMatch(first, i, needle)}"
+        Error _ => first
+    joinWith(listConcat [patched] (listDrop lines 1), "\n")
+
+// Golden HTML for tests/fixtures/report: self-contained, MutantKit palette, both scores, all 7 status counts,
+// survivors first with jump links, per-file totals, and source lines with every mutant at its line.
+testHtmlFixtureGolden () =
+    base = wsBase ()
+    succeeds (removeTree base)
+    dir = reportFixtureDir ()
+    folder = writeRunFolder("fixture-html", fixtureEventsWithRoot dir)
+    expectReportEnds(cliMain ["report", folder], 0, folder)
+    html = htmlOf folder
+    golden = textOf "${dir}/expected.html"
+    expect html golden
+    // No network, no CDN, no external assets.
+    expect [has(html, "http://"), has(html, "https://"), has(html, "<link"), has(html, "<script src")] [false, false, false, false]
+    // Inline MutantKit design tokens from docs/design/mutantkit.css.
+    hasAll(html, ["<!DOCTYPE html>", "<style>", "#203cff", "#006644", "#af2636", "#885000", "#7c27ae", "#0c0e15", "#63dfb3", "#ff919d"])
+    // Both score percentages, counts, survivors first, per-file totals, and source lines with every mutant.
+    hasAll(html, ["50.0%", "66.6%", "src/calc.src", "fn add(a, b) = a + b", "fn lt(a, b) = a &lt; b", "fn flag() = true", "core/arithmetic.swap", "core/relational.boundary", "core/literal.boolean", "core/relational.negate", "core/relational.flip", "suppressed by comment: sentinel", "arid: logging-call", "equivalent", "deadline 5000 ms", "type error on line 1", "killed by: test/add", "passed: test/lt"])
+    expectBefore(html, "id=\"survivors\"", "id=\"files-summary\"")
+    expectBefore(html, "id=\"files-summary\"", "id=\"source-files\"")
+    cleanBase ()
+
+// Build a hostile MutantResult with XSS tags, quotes, ampersands, C0/DEL/C1 controls and Unicode in every field.
+hostileHtmlEvent (id, fileJson, line, status) =
+    raw = "{\"id\":\"${id}\",\"file\":\"${fileJson}\",\"span\":{\"startByte\":0,\"endByte\":1,\"startLine\":${line},\"startColumn\":1,\"endLine\":${line},\"endColumn\":2},\"original\":\"<script>alert(1)</script>\\u0007\\u001b[31m\\r\\u009b31m\\u0085\",\"replacement\":\"\\\"><img src=x onerror=alert(1)>' &amp; \\u007f ü é 🧬\",\"operatorId\":\"core/x.<script>&\\\"'\",\"generator\":\"g\",\"description\":\"d\"}"
+    m = decodeMutant raw ?: editAt("DECODE FAILED", fileJson, spanAt(0, 1), "", "")
+    MutantFinished(_0 = resultFor(m, status))
+
+// Every untrusted byte in source, path, operator id, original, replacement, test id and reason is HTML-escaped;
+// raw tags and C0/DEL/C1 control bytes never leak, while valid Unicode is preserved verbatim [SAFETY-INPUT].
+testHtmlEscapingAttacks () =
+    project = freshProject ()
+    hostileFile = "src/a<b>&\"'ü.a"
+    hostileFileJson = "src/a<b>&\\\"'ü.a"
+    succeeds (makeDir "${project}/src")
+    // Include a >1024-byte line with a multi-byte UTF-8 emoji spanning byte 1024 so chunking never splits UTF-8.
+    pad1023 = joinWith(repeat(1023, "a"), "")
+    succeeds (writeFile("${project}/${hostileFile}", "<script>alert(\"xss\")</script>\r\n\ta < b && 'c' > \"d\" é 🧬 日本語\n${pad1023}🧬tail\n"))
+    op = Operator(id = "core/x.<script>&\"'", category = Arithmetic, reportName = "R", summary = "S", inDefaultSet = true)
+    files = [alphaFile(hostileFile, "h1")]
+    events = [runStartWith(project, [op]), MutantsListed(_0 = Listing(total = 4, toRun = 3, files = files)), hostileHtmlEvent("h1", hostileFileJson, 1, survivedBy ["t<script>&\"'"]), hostileHtmlEvent("h2", hostileFileJson, 2, killedBy ["k<img onerror=1>"]), hostileHtmlEvent("h3", hostileFileJson, 2, CompileError(_0 = "<b>err</b>\n& 'q'")), hostileHtmlEvent("h4", hostileFileJson, 2, Ignored(_0 = Suppressed(_0 = Suppression(reason = "<script>r</script>", by = "comment"))))]
+    out = reportOf("html-xss", finishStream events, [])
+    expect out.code 2
+    html = htmlOf "${wsBase ()}/html-xss"
+    esc = shellBytes "\\033"
+    bel = shellBytes "\\007"
+    del = shellBytes "\\177"
+    // Zero raw injected tags, attributes, or control bytes.
+    expect [has(html, "<script>alert"), has(html, "<script>r"), has(html, "<img src=x"), has(html, "<b>err</b>"), has(html, esc), has(html, bel), has(html, del), has(html, "\r")] [false, false, false, false, false, false, false, false]
+    // Only the report's own single inline script block exists.
+    expect [count(html, "<script>"), count(html, "</script>")] [1, 1]
+    // Escaped payloads and preserved Unicode appear properly.
+    hasAll(html, ["src/a&lt;b&gt;&amp;&quot;&#39;ü.a", "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;", "&lt;script&gt;alert(1)&lt;/script&gt;\\x07\\x1b[31m\\x0d\\u009b31m\\u0085", "&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39; &amp;amp; \\x7f ü é 🧬", "core/x.&lt;script&gt;&amp;&quot;&#39;", "t&lt;script&gt;&amp;&quot;&#39;", "k&lt;img onerror=1&gt;", "&lt;b&gt;err&lt;/b&gt;\n&amp; &#39;q&#39;", "suppressed by comment: &lt;script&gt;r&lt;/script&gt;", "é 🧬 日本語", "${pad1023}🧬tail"])
+    checkHtmlInvalidUtf8Bypass pad1023
+    cleanBase ()
+
+type DangerousByte =
+    code : int
+    escaped : string
+
+bytesFromList(name, bs) =
+    path = "${freshDir (wsBase ())}/${name}"
+    expect (writeFileBytes(path, bs)) (Success(value = listLength bs))
+    textOf path
+
+byteRange(lo, hi, acc) =
+    match lo >= hi
+        true => acc
+        false => byteRange(wrapAdd lo 1, hi, listAppend acc lo)
+
+interleaveByte(bs, d, acc) =
+    match bs
+        [] => acc
+        [head, ...tail] => interleaveByte(tail, d, listConcat acc [head, d])
+
+hexEscaped bs = joinWith(mapList bs (\b => "\\x${hexByte b}"), "")
+
+expectedLeadPairs(bs, escD) = joinWith(mapList bs (\b => "\\x${hexByte b}${escD}"), "")
+
+checkLeadPrefix(escapeFn, tag, prefix, d) =
+    raw = bytesFromList("${tag}-pre-${listLength prefix}-${d.code}.bin", listAppend prefix d.code)
+    expect (escapeFn raw) "${hexEscaped prefix}${d.escaped}"
+
+checkDangerousLeads(escapeFn, tag, leads, d) =
+    raw = bytesFromList("${tag}-lead-${d.code}.bin", interleaveByte(leads, d.code, []))
+    rawD = bytesFromList("${tag}-raw-${d.code}.bin", [d.code])
+    out = escapeFn raw
+    expect [out == expectedLeadPairs(leads, d.escaped), d.code != 38 && d.code != 92 && has(out, rawD)] [true, false]
+    forEachList [[224, 160], [226, 130], [240, 144], [240, 144, 128]] (\p => checkLeadPrefix(escapeFn, tag, p, d))
+
+invalidByteSeqs () =
+    [[194], [195], [226], [226, 130], [240], [240, 159], [240, 159, 167], [192, 175], [193, 191], [224, 128, 175], [224, 159, 191], [240, 128, 128, 175], [240, 143, 191, 191], [237, 160, 128], [237, 173, 191], [237, 191, 191], [244, 144, 128, 128], [245, 128, 128, 128], [255]]
+
+validByteSeqs () =
+    [[194, 160], [195, 191], [223, 191], [224, 160, 128], [237, 159, 191], [238, 128, 128], [239, 191, 191], [240, 144, 128, 128], [244, 143, 191, 191]]
+
+checkSeqEscaped(escapeFn, prefix, bs) =
+    expect (escapeFn (bytesFromList("${prefix}-inv.bin", bs))) (hexEscaped bs)
+
+checkSeqUnchanged(escapeFn, prefix, bs) =
+    raw = bytesFromList("${prefix}-val.bin", bs)
+    expect (escapeFn raw) raw
+
+// Every invalid UTF-8 lead byte before dangerous ASCII bytes, truncated sequences, overlongs, surrogates, and
+// > U+10FFFF are escaped one byte at a time while valid multi-byte UTF-8 passes through intact [SAFETY-INPUT].
+checkUtf8Escaping(escapeFn, prefix, dangerous) =
+    leads = byteRange(128, 256, [])
+    forEachList dangerous (\d => checkDangerousLeads(escapeFn, prefix, leads, d))
+    forEachList (invalidByteSeqs ()) (\bs => checkSeqEscaped(escapeFn, prefix, bs))
+    forEachList (validByteSeqs ()) (\bs => checkSeqUnchanged(escapeFn, prefix, bs))
+    expect (escapeFn (bytesFromList("${prefix}-tr-ok.bin", [111, 107, 226, 130]))) "ok\\xe2\\x82"
+    expect [escapeFn (bytesFromList("${prefix}-c1a.bin", [194, 128])), escapeFn (bytesFromList("${prefix}-c1b.bin", [194, 159]))] ["\\u0080", "\\u009f"]
+    expect (escapeFn "é ü € 日本語 🧬") "é ü € 日本語 🧬"
+
+checkHtmlInvalidUtf8Bypass pad1023 =
+    danger = [DangerousByte(code = 60, escaped = "&lt;"), DangerousByte(code = 62, escaped = "&gt;"), DangerousByte(code = 34, escaped = "&quot;"), DangerousByte(code = 39, escaped = "&#39;"), DangerousByte(code = 38, escaped = "&amp;"), DangerousByte(code = 27, escaped = "\\x1b"), DangerousByte(code = 7, escaped = "\\x07"), DangerousByte(code = 13, escaped = "\\x0d"), DangerousByte(code = 127, escaped = "\\x7f")]
+    checkUtf8Escaping(escapeHtml, "html", danger)
+    xss = bytesFromList("html-xss-c2.bin", [194, 60, 115, 99, 114, 105, 112, 116, 194, 62, 97, 108, 101, 114, 116, 40, 49, 41, 194, 60, 47, 115, 99, 114, 105, 112, 116, 194, 62])
+    wantXss = "\\xc2&lt;script\\xc2&gt;alert(1)\\xc2&lt;/script\\xc2&gt;"
+    expect [escapeHtml xss, escapeHtml "${pad1023}${xss}"] [wantXss, "${pad1023}${wantXss}"]
+
+lineSpan(line, col) = Span(startByte = 0, endByte = 1, startLine = line, startColumn = col, endLine = line, endColumn = wrapAdd col 1)
+
+// Incomplete runs show RUN INCOMPLETE, empty runs omit the meter and say No scored mutants, honesty failures
+// surface RUN FAILED, files with survivors sort first and open by default, nearby kills show on survivors, and
+// missing/out-of-range/escaping source paths never leak outside files or drop mutants.
+testHtmlIncompleteEmptyAndEdgeCases () =
+    project = projectWithSrc [["src/clean.a", "ok = 1 + 2"], ["src/leaky.a", "bad = 3 < 4\nnext = 5 + 6\n"]]
+    // Empty incomplete run.
+    emptyDir = writeRunFolder("html-empty", "")
+    expectReportEnds(cliMain ["report", emptyDir], 2, emptyDir)
+    emptyHtml = htmlOf emptyDir
+    hasAll(emptyHtml, ["RUN INCOMPLETE", "No scored mutants", "No survivors.", "n/a"])
+    expect (has(emptyHtml, "<progress")) false
+    // Multi-file incomplete run with survivor, nearby kill, past-EOF mutant, clamped line 0, empty listed file, and escaping path.
+    files = [alphaFile("src/clean.a", "h1"), alphaFile("src/leaky.a", "h2"), alphaFile("src/empty.a", "h0"), alphaFile("../outside.a", "h3")]
+    results = [MutantFinished(_0 = resultFor(editAt("c1", "src/clean.a", lineSpan(1, 7), "+", "-"), killedBy ["t0"])), MutantFinished(_0 = resultFor(editAt("s1", "src/leaky.a", lineSpan(1, 7), "<", "<="), survivedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("k2", "src/leaky.a", lineSpan(2, 9), "+", "-"), killedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("eof", "src/leaky.a", lineSpan(99, 1), "+", "*"), RuntimeError(_0 = "crashed"))), MutantFinished(_0 = resultFor(editAt("nc1", "src/clean.a", lineSpan(1, 7), "+", "*"), NoCoverage)), MutantFinished(_0 = resultFor(editAt("esc", "../outside.a", lineSpan(0, 0), "a", "b"), Ignored(_0 = OutOfScope)))]
+    incEvents = listConcat (startAndListing(project, 7, 6, files)) results
+    incOut = reportOf("html-inc", incEvents, [])
+    expect incOut.code 2
+    incHtml = htmlOf "${wsBase ()}/html-inc"
+    hasAll(incHtml, ["RUN INCOMPLETE", "RUN FAILED", "killed nearby by the same tests", "Source unavailable", "out of scope", "crashed", "src/leaky.a", "src/clean.a", "src/empty.a", "../outside.a"])
+    // File with survivors appears before file with fewer/tied survivors and opens by default.
+    expectBefore(incHtml, "id=\"file-0\" open", "id=\"file-1\"")
+    expectBefore(incHtml, ">src/leaky.a<", ">src/clean.a<")
+    cleanBase ()
+
+// `mutantkit run` writes mutation-report.html, `mutantkit report` rebuilds the exact same HTML and JSON from
+// events.jsonl, both end terminal output with both report paths, and symlinks at mutation-report.html are refused
+// [REPORT-EVENTS] [SAFETY-SOURCE-UNTOUCHED].
+testHtmlRunAndReportRebuildIdentical () =
+    project = shellProject ()
+    folder = "${wsBase ()}/html-run"
+    expectReportEnds(runMainSingle(project, "html-run"), 0, folder)
+    runHtml = htmlOf folder
+    runJson = elementsOf folder
+    hasAll(runHtml, ["<!DOCTYPE html>", "50.0%", "calc.src", "data é.src", "arid: logging"])
+    // Rebuild in a clean folder holding only events.jsonl and assert byte-for-byte parity.
+    rebuiltDir = writeRunFolder("html-rebuild", textOf "${folder}/${eventsFileName ()}")
+    expectReportEnds(cliMain ["report", rebuiltDir, "--threshold", "50"], 0, rebuiltDir)
+    expect [htmlOf rebuiltDir, elementsOf rebuiltDir] [runHtml, runJson]
+    // Refuse live and dangling symlinks at mutation-report.html [SAFETY-SOURCE-UNTOUCHED].
+    checkReportFileLinks("html-e2e", htmlFileName ())
+    checkHtmlMaxCompileError project
+    finishCalcTest project
+
+expectHonestyParity(out, folder, wantCode, alertNeedle) =
+    html = htmlOf folder
+    wantAlert = alertNeedle != ""
+    expect [out.code == wantCode, has(out.text, "RUN FAILED") == wantAlert, has(html, "RUN FAILED") == wantAlert] [true, true, true]
+    match wantAlert
+        true => expect [has(out.text, alertNeedle), has(html, alertNeedle)] [true, true]
+        false => expect (has(html, "over 25%")) false
+
+checkRunAndReportMce(project, tag, mutants, mce, wantCode, alertNeedle) =
+    folder = "${wsBase ()}/${tag}"
+    ran = runWith(project, tag, mutants, [], listConcat ["--jobs", "1", "--max-compile-error", mce] (testOnly ()))
+    expectHonestyParity(ran, folder, wantCode, alertNeedle)
+    rebuiltDir = writeRunFolder("${tag}-rep", textOf "${folder}/${eventsFileName ()}")
+    rep = cliMain ["report", rebuiltDir, "--max-compile-error", mce]
+    expectHonestyParity(rep, rebuiltDir, wantCode, alertNeedle)
+    expect [htmlOf rebuiltDir, elementsOf rebuiltDir] [htmlOf folder, elementsOf folder]
+
+checkFlipMce(tag, extra, wantCode, alertNeedle) =
+    dir = "${wsBase ()}/${tag}"
+    expectHonestyParity(cliMain (listConcat ["report", dir] extra), dir, wantCode, alertNeedle)
+
+// `--max-compile-error` 0/24/50/100 agrees between `run`, `report`, terminal alerts and HTML alerts [SCORE-HONEST] [REPORT-HTML].
+checkHtmlMaxCompileError project =
+    broken = calcEdit("b1", 14, 19, "limit", "BROKEN")
+    quarter = listConcat [broken, killer ()] (mapList ["*", "/"] (\op => swapPlus("k${op}", op)))
+    checkRunAndReportMce(project, "mce-0-ok", [killer ()], "0", 0, "")
+    checkRunAndReportMce(project, "mce-0-fail", quarter, "0", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 0%)")
+    checkRunAndReportMce(project, "mce-24-fail", quarter, "24", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%)")
+    checkRunAndReportMce(project, "mce-50-ok", [broken, killer ()], "50", 0, "")
+    checkRunAndReportMce(project, "mce-50-fail", [broken, calcEdit("b2", 14, 19, "limit", "BROKEN2"), killer ()], "50", 2, "RUN FAILED: 2 of 3 attempted mutants are CompileError (over 50%)")
+    checkRunAndReportMce(project, "mce-100-ok", [broken], "100", 0, "")
+    checkFlipMce("mce-24-fail-rep", [], 0, "")
+    checkFlipMce("mce-50-ok-rep", ["--max-compile-error", "24"], 2, "RUN FAILED: 1 of 2 attempted mutants are CompileError (over 24%)")
+    checkFlipMce("mce-100-ok-rep", ["--max-compile-error", "50"], 2, "RUN FAILED: 1 of 1 attempted mutants are CompileError (over 50%)")

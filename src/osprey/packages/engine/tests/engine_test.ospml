@@ -1,0 +1,44 @@
+// The engine's end-to-end tests: each drives the `mutantkit` command on real files, and `run` on real processes.
+
+test "report: elements-json holds every finished mutant under its file with status, tests, reason and source" testElementsReport
+test "report: an empty run is a valid empty report, every skip reason is spelled out, a run with no root shows no source" testEmptyAndSkipped
+test "report: survivors covered and default first, C0 and C1 controls escaped, then counts and score" testTerminalReport
+test "report: a survivor lists up to three mutants its passing tests killed in the same file, nearest line first" testNearbyKills
+test "report: terminal survivors and list print one bounded single line with ellipsis for multi-line and long mutants" testTerminalBoundedSingleLine
+test "report: the score counts detected over valid mutants; the exit code follows threshold and honesty" testScoreAndExit
+test "report: the run folder rebuilds every report; an unfinished run says so and exits 2" testRunFolderReport
+test "report: html reporter emits self-contained golden report for tests/fixtures/report" testHtmlFixtureGolden
+test "report: html reporter escapes XSS tags, quotes, ampersands and control bytes while keeping Unicode" testHtmlEscapingAttacks
+test "report: html reporter handles incomplete runs, zero denominators, honesty alerts, file order and missing source" testHtmlIncompleteEmptyAndEdgeCases
+test "report: run writes mutation-report.html, report rebuild matches byte-for-byte and refuses html symlinks" testHtmlRunAndReportRebuildIdentical
+test "list: every mutant and skip of a reply, files found under the root but never in version control; bad input exits 2" testCliList
+test "list: a source file that is a link is refused by list and run before it is read; other links are not" testLinkedSources
+test "list: a path that is empty, absolute, non-canonical or climbs out of the root is refused; a canonical one is not" testPathRefusals
+test "list: a reply that is not mutants, from another model version or malformed is refused whole with the reason" testReplyRefusals
+test "scope: --source and --exclude select files safely, refuse empty or untrusted paths, and report file counts" testFileScopeDiscovery
+test "run: every mutant spliced byte for byte into the copy only, judged by its build and tests, the project untouched" testRunJudgesEveryMutant
+test "run: an edit that cannot be applied is a RuntimeError; a copy that cannot be restored stops the run" testRunRefusesBadEdits
+test "run: a red baseline stops the run with its reason, whatever made it red, and keeps the run folder" testRedBaseline
+test "run: a red baseline shows bounded, safely escaped tail output from stdout and stderr without hanging" testBaselineFailureOutput
+test "run: the run folder is new and outside the project; a failed start leaves nothing" testRunFolderRules
+test "run: a run folder that leads into the project by `..`, a link or a relative path is refused before anything is made" testRunFolderAliases
+test "run: relative project and run folder; an executable file of the project is executable in the copy" testRelativeAndExecutable
+test "run: options before commands with values of their kind, the last one wins; unknown --exec is refused" testRunArguments
+test "run: every link in the project is a link in the copy, never read through, and its target is never changed" testLinksKept
+test "run: --jobs N runs mutants in parallel across worker workspaces with deterministic events and default half-cores" testRunParallelWorkers
+test "run: a worker whose runner crashes twice running is retired; healthy workers finish; all retired stops cleanly" testRunWorkerRetirement
+test "run: concurrent workspace restore failure drains in-flight workers and leaves events incomplete" testRunParallelRestoreFailure
+test "run: unwritable events file shuts down all workers promptly with exit 2 and no lingering processes" testRunEventsUnwritableStopsPromptly
+test "run: load is never a kill: a mutant slowed past its deadline by the mutants beside it is judged again alone" testRunLoadIsNeverAKill
+test "run: side-by-side baseline sets loaded deadlines and halves workers on failure down to one" testRunLoadedBaselineAndHalving
+test "run: cold side-by-side baseline and alone retry on concurrent CompileError keep --jobs 1 and --jobs 2 identical" testRunConcurrentBuildHonesty
+test "run: per-mutant budget covers large projects with cheap drift check and cancelled worker never deadlocks" testRunWorkerBudgetAndLargeProject
+test "run: workspace copies keep file times and every mutant write advances mtime past any cache" testWorkspaceFileTimes
+test "run: workspace drift in any discovered source file or mutated file stops the run with no verdict" testWorkspaceDriftDetection
+test "run: leftover workspace cleanup errors surface and Unicode NFC/NFD paths match discovery" testCleanupAndUnicodePaths
+test "generator: list and run invoke --generator via spawnArgv with GeneratorRequest on stdin" testGeneratorProgram
+test "generator: non-zero exit, timeout, signal death, missing program or bad reply stops list and run with exit 2" testGeneratorFailures
+test "run: signal deaths in tests, build and baseline stay RuntimeError until CommandEnd carries a fault field" testSignalFaultVerdicts
+test "exec: exit codes (incl. 139), signals, missing/non-exec programs and no exit/signal collision" testProcessExitSignalAndMissing
+test "exec: deadlines kill whole process trees including setsid grandchildren; leaked children cleaned" testProcessDeadlineAndTreeCleanup
+test "exec: file stdio refuses symlinks, existing files, FIFOs and cleans up partial stdout orphans" testProcessFileIoAndSafety
