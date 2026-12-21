@@ -1,19 +1,16 @@
-// Osprey AST parsing: in-process ML CST (@mutantkit/parser-osprey-ml) and default-flavor `--ast-json` [GENERATOR-OSPREY].
-
-type RawBinarySite =
-    line : int
-    column : int
-    op : string
+// Osprey `--ast-json` execution, AST walking, comment spans, and enclosing ranges [GENERATOR-OSPREY].
 
 type BinarySite =
-    startByte : int
-    endByte : int
+    line : int
+    column : int
     op : string
 
 type ParsedAst =
     binaries : List<BinarySite>
     enclosing : List<ByteRange>
     commentRanges : List<ByteRange>
+
+binaryUsesChars flavor = flavor == "ml"
 
 readNonNegInt(obj, key, relPath, label) =
     reqNonNegInt(obj, key, "invalid ${label} in --ast-json for '${relPath}'")
@@ -43,7 +40,7 @@ extractBinarySite(obj, relPath) =
                     match jsonField obj "op"
                         Success (JsonString op) =>
                             use lc <- andThen (readLineCol(pos, relPath))
-                            Success(value = Some(value = RawBinarySite(line = lc.line, column = lc.col, op = op)))
+                            Success(value = Some(value = BinarySite(line = lc.line, column = lc.col, op = op)))
                         Success _ => Success(value = None)
                         Error _ => Success(value = None)
 
@@ -63,29 +60,17 @@ walkStack(stack, relPath, acc) =
                 _ => walkStack(tail, relPath, acc)
 
 compareBinarySite(a, b) =
-    firstNonZero [\() => compareInt(a.startByte, b.startByte), \() => compareInt(a.endByte, b.endByte), \() => compareStr(a.op, b.op)]
+    firstNonZero [\() => compareInt(a.line, b.line), \() => compareInt(a.column, b.column), \() => compareStr(a.op, b.op)]
 
-sameBinarySite(a, b) = a.startByte == b.startByte && a.endByte == b.endByte && a.op == b.op
+sameBinarySite(a, b) = a.line == b.line && a.column == b.column && a.op == b.op
 
 sortDedupBinaries sites =
     dedupSortedAcc(listSortBy(sites, compareBinarySite), None, (\(a, b) => sameBinarySite(a, b)), [])
 
-resolveJsonBinaries(relPath, source, lineStarts, rawSites, acc) =
-    match rawSites
-        [] => Success(value = sortDedupBinaries acc)
-        [site, ...tail] =>
-            match positionToByte(source, lineStarts, site.line, site.column)
-                None => Error(message = "invalid operator position ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                Some start =>
-                    endPos = wrapAdd start (byteLength site.op)
-                    match verifySpanBytes(source, start, endPos, site.op)
-                        false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                        true => resolveJsonBinaries(relPath, source, lineStarts, tail, listAppend acc (BinarySite(startByte = start, endByte = endPos, op = site.op)))
-
 parseCommentItem(item, relPath, source, lineStarts) =
     use lc <- andThen (readLineCol(item, relPath))
     use text <- andThen (mapErr(jsonReqField(item, "text", jsonText), \_ => "invalid comment.text in --ast-json for '${relPath}'"))
-    match positionToByte(source, lineStarts, lc.line, lc.col)
+    match positionToByte(source, lineStarts, lc.line, lc.col, false)
         None => Error(message = "invalid comment position ${lc.line}:${lc.col} in --ast-json for '${relPath}'")
         Some start =>
             endPos = wrapAdd start (byteLength text)
@@ -152,36 +137,14 @@ collectEnclosing(program, relPath, source, lineStarts, comments) =
     starts = dedupSortedAcc(listSort rawStarts, None, (\(a, b) => a == b), [])
     Success(value = buildEnclosingRanges(starts, 0, listLength starts, source, comments, []))
 
-invokeCompiler(compiler, absPath, relPath) =
-    runCaptureChecked(compiler, [absPath, "--ast-json", "--flavor", "default"], (\err => "failed to run compiler '${compiler}' on '${relPath}': ${err}"), (\cap => "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}"))
+invokeCompiler(compiler, absPath, relPath, flavor) =
+    runCaptureChecked(compiler, [absPath, "--ast-json", "--flavor", flavor], (\err => "failed to run compiler '${compiler}' on '${relPath}': ${err}"), (\cap => "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}"))
 
-mlFirstErr(relPath, errs) =
-    e = listGet errs 0 ?: MlParseError(errStart = 0, errEnd = 0, errLine = 1, errMessage = "syntax error")
-    "syntax error in '${relPath}': line ${e.errLine}: ${e.errMessage}"
-
-mlBinaries tree =
-    foldList (cstNodesOfKind(tree, nkBinaryExpr ())) [] (\(acc, nodeId) => foldList (cstChildrenByField(tree, nodeId, fldOp ())) acc (\(out, opId) => listAppend out (BinarySite(startByte = cstStartByte(tree, opId), endByte = cstEndByte(tree, opId), op = cstText(tree, opId)))))
-
-parseMlAst(relPath, source) =
-    tree = mlParse source
-    match cstErrorCount tree > 0
-        true => Error(message = mlFirstErr(relPath, tree.treeErrors))
-        false =>
-            comments = mapList tree.treeComments (\tok => ByteRange(lo = tok.tkStart, hi = tok.tkEnd))
-            enclosing = mapList (cstNamedChildren(tree, cstRoot tree)) (\id => ByteRange(lo = cstStartByte(tree, id), hi = cstEndByte(tree, id)))
-            Success(value = ParsedAst(binaries = sortDedupBinaries (mlBinaries tree), enclosing = enclosing, commentRanges = comments))
-
-parseDefaultAst(compiler, absPath, relPath, source, lineStarts) =
-    use stdout <- andThen (invokeCompiler(compiler, absPath, relPath))
+parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
+    use stdout <- andThen (invokeCompiler(compiler, absPath, relPath, flavor))
     use root <- andThen (mapErr(jsonDecode stdout, \err => "invalid --ast-json for '${relPath}': ${err}"))
     use program <- andThen (mapErr(jsonField root "program", \_ => "missing 'program' in --ast-json for '${relPath}'"))
     use rawBins <- andThen (walkStack([program], relPath, []))
     use comments <- andThen (collectComments(root, relPath, source, lineStarts))
     use enclosing <- andThen (collectEnclosing(program, relPath, source, lineStarts, comments))
-    use bins <- andThen (resolveJsonBinaries(relPath, source, lineStarts, rawBins, []))
-    Success(value = ParsedAst(binaries = bins, enclosing = enclosing, commentRanges = comments))
-
-parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
-    match flavor == "ml"
-        true => parseMlAst(relPath, source)
-        false => parseDefaultAst(compiler, absPath, relPath, source, lineStarts)
+    Success(value = ParsedAst(binaries = sortDedupBinaries rawBins, enclosing = enclosing, commentRanges = comments))

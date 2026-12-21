@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rust_dir=src/toolchain
-osprey_packages=(src/osprey/packages/model src/osprey/packages/parser-osprey-ml src/osprey/packages/engine src/osprey/packages/generator-osprey src/osprey/packages/generator-python)
+osprey_packages=(src/osprey/packages/model src/osprey/packages/engine src/osprey/packages/generator-osprey src/osprey/packages/generator-python)
 coverage_dir=target/coverage
 
 py() {
@@ -20,7 +20,7 @@ case "${1:-}" in
     (cd "$rust_dir" && cargo clippy --locked --all-targets -- -D warnings)
     osprey=$(scripts/osprey-compiler.sh)
     for p in src/osprey/packages/generator-shared "${osprey_packages[@]}" src/osprey/packages/engine/cli src/osprey/packages/generator-osprey/cli src/osprey/packages/generator-python/cli; do "$osprey" "$p" --warnings-as-errors; done
-    "$osprey" fmt --check src/osprey/packages/parser-osprey-ml src/osprey/packages/engine src/osprey/packages/generator-shared src/osprey/packages/generator-osprey src/osprey/packages/generator-python
+    "$osprey" fmt --check src/osprey/packages/engine src/osprey/packages/generator-shared src/osprey/packages/generator-osprey src/osprey/packages/generator-python
     ;;
   test-rust)
     mkdir -p "$coverage_dir"

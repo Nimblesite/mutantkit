@@ -1,6 +1,6 @@
 [project]
 name = "generator_osprey_tests"
-source_roots = [".", "../src", "../../parser-osprey-ml/src", "../../generator-shared/src", "../../generator-shared/harness", "../../model/src"]
+source_roots = [".", "../src", "../../generator-shared/src", "../../generator-shared/harness", "../../model/src"]
 default_namespace = "mutantkit_generator_osprey"
 entry = "generator_test.ospml"
 

@@ -155,12 +155,26 @@ isCharBoundary(source, pos) =
 
 nextCharPos(source, pos) = wrapAdd pos (utf8LeadWidth (byteAt source pos ?: 0))
 
-positionToByte(source, lineStarts, line, column) =
+advanceChars(source, pos, lineEnd, remaining) =
+    match pos >= lineEnd
+        true => None
+        false =>
+            match remaining == 0
+                true => Some(value = pos)
+                false => advanceChars(source, nextCharPos(source, pos), lineEnd, wrapSub remaining 1)
+
+positionToByte(source, lineStarts, line, column, useChars) =
     match line < 1 || line > listLength lineStarts || column < 0
         true => None
         false =>
             lineStart = listGet lineStarts (wrapSub line 1) ?: 0
             lineEnd = listGet lineStarts line ?: byteLength source
+            resolveColumn(source, lineStart, lineEnd, column, useChars)
+
+resolveColumn(source, lineStart, lineEnd, column, useChars) =
+    match useChars
+        true => advanceChars(source, lineStart, lineEnd, column)
+        false =>
             absPos = wrapAdd lineStart column
             match column <= wrapSub lineEnd lineStart && isCharBoundary(source, absPos)
                 true => Some(value = absPos)
