@@ -2,8 +2,8 @@
 // [CLI-COMMANDS] [SAFETY-INPUT].
 
 folderStream project =
-    files = [SourceFile(path = "a.src", contentHash = "h", language = "alpha"), SourceFile(path = "../escape.src", contentHash = "h", language = "alpha")]
-    listConcat (startAndListing(project, 2, 2, files)) [MutantFinished(_0 = resultFor(plusAt("m1", "a.src", 8), Survived(_0 = TestIds(ids = ["t1"])))), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), Killed(_0 = TestIds(ids = ["t1"]))))]
+    files = [alphaFile("a.src", "h"), alphaFile("../escape.src", "h")]
+    listConcat (startAndListing(project, 2, 2, files)) [MutantFinished(_0 = resultFor(plusAt("m1", "a.src", 8), survivedBy ["t1"])), MutantFinished(_0 = resultFor(editAt("m2", "a.src", spanAt(8, 9), "+", "*"), killedBy ["t1"]))]
 
 testRunFolderReport () =
     project = freshProject ()
@@ -22,10 +22,8 @@ testRunFolderReport () =
     short = writeRunFolder("run5", eventsText (startAndListing(project, 9, 7, [])) ?: "")
     expectIncomplete(short, "0 of 7")
     expectIncomplete(writeRunFolder("run6", ""), "0 of an unknown number of")
-    json = readFile "${folder}/${elementsFileName ()}" ?: ""
-    expect (has(json, "\"a.src\":{\"language\":\"alpha\",\"source\":\"a.src = a + b\\n\"")) true
-    expect (has(json, "\"../escape.src\":{\"language\":\"alpha\",\"source\":\"\"")) true
-    expect (has(json, "\"projectRoot\":\"${project}\"")) true
+    json = textOf "${folder}/${elementsFileName ()}"
+    hasAll(json, ["\"a.src\":{\"language\":\"alpha\",\"source\":\"a.src = a + b\\n\"", "\"../escape.src\":{\"language\":\"alpha\",\"source\":\"\"", "\"projectRoot\":\"${project}\""])
     crlf = writeRunFolder("run2", joinWith(split(finishedText stream, "\n") ?: [], "\r\n"))
     expect ((cliMain ["report", crlf]).code) 0
     bad = writeRunFolder("run3", "${text}\n{\"Nope\":1}")

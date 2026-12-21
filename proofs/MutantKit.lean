@@ -42,20 +42,42 @@ theorem tooling_failure_is_never_detected (o : Outcome) (h : o = .buildFailed �
     outcomeStatus o ≠ .killed ∧ outcomeStatus o ≠ .timeout := by
   rcases h with h | h <;> simp [h, outcomeStatus]
 
-/-- How one command ended under `mutantkit-exec` (`runner_command.ospml`, [RUNNER-COMMAND-EXEC]). -/
+/-- How one command ended under Osprey's native `spawnArgv` / `awaitProcess` (`runner_command.ospml`, [RUNNER-COMMAND-EXEC]). -/
 inductive CommandEnd where
   | exited (code : Int)
   | timedOut (millis : Nat)
   | died
   deriving DecidableEq, Repr
 
+/-- `commandEndFromCode` in `runner_command.ospml`: `awaitProcess` returns `0..255` for normal exit and `-N` for
+POSIX signal `N`, so normal exit codes (including `128 + N`) never collide with signal deaths [RUNNER-COMMAND-EXEC]. -/
+def commandEndFromCode (rc : Int) : CommandEnd :=
+  if rc ≥ 0 then .exited rc else .died
+
+/-- Normal exit codes (`rc ≥ 0`, including `128 + N`) always map to `exited`, never colliding with signal deaths. -/
+theorem command_end_nonneg_is_exited (rc : Int) (h : rc ≥ 0) :
+    commandEndFromCode rc = .exited rc := by
+  simp [commandEndFromCode, h]
+
+/-- Signal deaths (`-sig` for `sig > 0`) always map to `died`, never colliding with normal exit codes. -/
+theorem command_end_signal_is_died (sig : Nat) (h : sig > 0) :
+    commandEndFromCode (-(sig : Int)) = .died := by
+  have hne : sig ≠ 0 := by omega
+  simp [commandEndFromCode, hne]
+
 /-- `judgeTest` in `runner_command.ospml`: after a green build, non-zero exit is `killed`, a deadline is
-`timeout`, and any signal death or spawn/helper error (`died`) is `runtimeError` (no OS-specific signal numbers
+`timeout`, and any signal death or spawn error (`died`) is `runtimeError` (no OS-specific signal numbers
 are hardcoded in the engine) [RUNNER-OUTCOME] [SCORE-HONEST]. -/
 def judgeTest : CommandEnd → Status
   | .exited code => outcomeStatus (if code == 0 then .passed else .failed)
   | .timedOut _ => .timeout
   | .died => outcomeStatus .crashed
+
+/-- Any POSIX signal death reported as `-sig` (`sig > 0`) in tests is `runtimeError`, never `killed` or `survived`. -/
+theorem signal_code_in_test_is_runtime_error (sig : Nat) (h : sig > 0) :
+    judgeTest (commandEndFromCode (-(sig : Int))) = .runtimeError := by
+  rw [command_end_signal_is_died sig h]
+  rfl
 
 /-- `afterBuildStage` in `runner_command.ospml` when the build stops before tests run: no build failure or crash
 is ever a kill or timeout. -/

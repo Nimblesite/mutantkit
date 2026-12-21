@@ -1,7 +1,7 @@
-// The `command` runner [RUNNER-COMMAND] [RUNNER-CAPS] [RUNNER-TIMEOUT] [RUNNER-OUTCOME]. Osprey cannot yet kill a
-// process (osprey#765) or make a child die with its parent (osprey#770), so every command runs under the
-// `mutantkit-exec` helper, which kills the whole process tree at the deadline or when the engine dies, and writes how
-// the command ended as a model `CommandEnd` [RUNNER-COMMAND-EXEC] [DEPEND-OSPREY].
+// The `command` runner [RUNNER-COMMAND] [RUNNER-CAPS] [RUNNER-TIMEOUT] [RUNNER-OUTCOME]. Every build, test and
+// program-plugin command runs directly through Osprey's non-shell `spawnArgv` with explicit file or `"null"` stdio
+// (never inheriting engine pipes), whole-tree termination at its deadline via `killProcess` and `cleanupProcess`, and
+// parent-death cleanup [RUNNER-COMMAND-EXEC] [SAFETY-CLEANUP].
 
 // A mutant's deadline is the baseline time of its command times a factor, plus slack, both configurable.
 type DeadlineRule =
@@ -10,8 +10,8 @@ type DeadlineRule =
 
 defaultDeadlineRule () = DeadlineRule(factorPercent = 150, slackMillis = 5000)
 
-// baseline × factor + slack, rounded up to a whole millisecond and never 0, which the helper reads as no deadline:
-// every mutant has one [RUNNER-TIMEOUT]. The arguments refuse a negative factor or slack.
+// baseline × factor + slack, rounded up to a whole millisecond and never 0: every mutant has one [RUNNER-TIMEOUT].
+// The arguments refuse a negative factor or slack.
 deadlineFor(rule, baselineMillis) =
     atLeastOne (wrapAdd ((try (intDiv (wrapAdd (wrapMul baselineMillis rule.factorPercent) 99) 100)) ?: 0) rule.slackMillis)
 
@@ -22,13 +22,6 @@ type Commands =
     build : List<string>
     test : List<string>
 
-// The helper to run commands under, the scratch folder its status files go in, and the name they start with. Each
-// command gets a new file, so a status the helper did not write can never be read.
-type Exec =
-    helper : string
-    scratch : string
-    statusName : string
-
 // It has no capabilities, so it is slow and exact. It tells a build failure from a test failure by its build command.
 commandRunnerInfo version =
     RunnerInfo(name = "command", version = version, modelVersion = modelVersion (), perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = true)
@@ -38,48 +31,86 @@ checkedWorkspace(cwd, run) =
         Error why => Died(_0 = why)
         Success realCwd => run realCwd
 
-// Run `argv` in the verified worker copy `cwd` under the helper and re-check `cwd` immediately after the command
-// returns so a swapped workspace is caught before any next stage or write [SAFETY-SOURCE-UNTOUCHED]
+onProcessEvent (_pid, _kind, _data) = sleep 0
+
+waitAndSend(proc, ch) =
+    rc = awaitProcess proc
+    send ch rc
+    0
+
+// Normal exit codes are `0..255`; POSIX signals are reported as `-N` by `awaitProcess` (never colliding with
+// `128 + N` exit codes) [RUNNER-COMMAND-EXEC] [RUNNER-OUTCOME].
+commandEndFromCode rc =
+    match rc >= 0
+        true => Exited(_0 = ExitCode(code = rc))
+        false => Died(_0 = "killed by signal ${wrapSub 0 rc}")
+
+finishProcess(proc, waiter, end) =
+    match await waiter
+        _ =>
+            cleanupProcess proc
+            end
+
+awaitWithDeadline(proc, deadline) =
+    use ch <- andThen (Channel 2)
+    waiter = spawn(deadline: satAdd deadline 15000) waitAndSend(proc, ch)
+    watch = spawn(deadline: deadline) recv ch
+    match await watch
+        Success rc => Success(value = finishProcess(proc, waiter, commandEndFromCode rc))
+        Error _ =>
+            match killProcess proc
+                _ => Success(value = finishProcess(proc, waiter, TimedOut(_0 = Deadline(millis = deadline))))
+
+// Remove `path` only if it did not exist before a failed `spawnArgv` call (preventing a partial `>stdout` orphan
+// when `>stderr` is refused) [SAFETY-CLEANUP].
+cleanupPartialOut(existedBefore, path) =
+    match existedBefore
+        true => 0
+        false =>
+            match removeFile path
+                _ => 0
+
+spawnWithCleanup(argv, cwd, stdio, deadline, partialOut) =
+    program = listGet argv 0 ?: ""
+    hadOut = partialOut == "" || isResultOk (fileMode partialOut)
+    match spawnArgv(program, listDrop argv 1, cwd, stdio, onProcessEvent)
+        Error why =>
+            _ = cleanupPartialOut(hadOut, partialOut)
+            Died(_0 = "could not start ${program}: ${why}")
+        Success proc => awaitWithDeadline(proc, deadline) ?: Died(_0 = "process channel failed")
+
+// Run `argv` in the verified worker copy `cwd` directly via `spawnArgv` and re-check `cwd` immediately after the
+// command returns so a swapped workspace is caught before any next stage or write [SAFETY-SOURCE-UNTOUCHED]
 // [RUNNER-COMMAND-EXEC].
-runUnderArgs(exec, tag, extra, argv, deadline, cwd) =
+runInWorkspace(capture, tag, argv, deadline, cwd) =
     realScratch = trimSlash (parentOf cwd)
-    name = "${exec.statusName}-${tag}.json"
-    prefix = listConcat ["--deadline-ms", "${deadline}", "--status", "${realScratch}/${name}"] extra
-    end = helperEnd(exec.helper, realScratch, name, runArgv(exec.helper, listConcat (listConcat prefix ["--"]) argv, cwd))
+    outPath = "${realScratch}/baseline-${tag}.out"
+    errPath = "${realScratch}/baseline-${tag}.err"
+    stdio = match capture
+        true => ["null", ">${outPath}", ">${errPath}"]
+        false => ["null", "null", "null"]
+    partial = match capture
+        true => outPath
+        false => ""
+    end = spawnWithCleanup(argv, cwd, stdio, deadline, partial)
     checkedWorkspace(cwd, \_ => end)
 
-// Run a program plugin in the caller's working directory under the helper with its request on `--stdin` and its
-// reply written to a new `--stdout` file, under a deadline and parent-death guard [RUNNER-COMMAND-EXEC]
-// [PROTOCOL-FRAMING] [SAFETY-INPUT].
-runUnderIO(helper, dir, statusName, stdinPath, stdoutPath, argv, deadline) =
-    execArgs = listConcat ["--deadline-ms", "${deadline}", "--status", "${dir}/${statusName}", "--stdin", stdinPath, "--stdout", stdoutPath, "--"] argv
-    helperEnd(helper, dir, statusName, runArgv(helper, execArgs, ""))
-
-helperEnd(helper, dir, name, started) =
-    match started
-        Error why => Died(_0 = "could not start ${helper}: ${why}")
-        Success run =>
-            code = runStatus run ?: -1
-            why = runStderr run ?: ""
-            match runFree run
-                _ => helperStatus(helper, dir, name, code, why)
-
-helperStatus(helper, dir, name, code, why) =
-    match code == 0
-        true => statusEnd(helper, "${dir}/${name}", readPlainInVerified(dir, name) ?: "")
-        false => Died(_0 = "${helper} exited ${code}: ${why}")
-
-statusEnd(helper, status, text) =
-    match decodeCommandEnd text
-        Success end => end
-        Error why => Died(_0 = "${helper} wrote no status to ${status}: ${why}")
+// Run a program plugin in the caller's working directory via `spawnArgv` with its verified plain request file on
+// stdin and its reply written to a new exclusive stdout file, under a deadline and parent-death guard
+// [RUNNER-COMMAND-EXEC] [PROTOCOL-FRAMING] [SAFETY-INPUT].
+runUnderIO(dir, reqName, replyName, argv, deadline) =
+    match plainExistingInVerified(dir, reqName)
+        Error why => Died(_0 = why)
+        Success reqPath =>
+            replyPath = "${dir}/${replyName}"
+            spawnWithCleanup(argv, "", ["<${reqPath}", ">${replyPath}", "null"], deadline, replyPath)
 
 exitOutcome code =
     match code == 0
         true => Passed(_0 = TestIds(ids = []))
         false => Failed(_0 = TestIds(ids = []))
 
-// Exit code 0 means passed; non-zero is Killed; past the deadline is Timeout; any signal or helper death is
+// Exit code 0 means passed; non-zero is Killed; past the deadline is Timeout; any signal or spawn failure is
 // RuntimeError until CommandEnd carries a platform-neutral fault field [RUNNER-OUTCOME] [SCORE-HONEST].
 judgeTest test =
     match test
@@ -98,16 +129,9 @@ type BaselineRun =
     timed : Timed
     stage : string
 
-runStage(exec, capture, tag, argv, deadline, cwd) =
-    realScratch = trimSlash (parentOf cwd)
-    extra = match capture
-        true => ["--stdout", "${realScratch}/baseline-${tag}.out", "--stderr", "${realScratch}/baseline-${tag}.err"]
-        false => []
-    runUnderArgs(exec, tag, extra, argv, deadline, cwd)
-
-timedTestStage(exec, capture, commands, deadline, cwd, buildMillis) =
+timedTestStage(capture, commands, deadline, cwd, buildMillis) =
     start = monotonicMillis ()
-    status = judgeTest (runStage(exec, capture, "test", commands.test, deadline, cwd))
+    status = judgeTest (runInWorkspace(capture, "test", commands.test, deadline, cwd))
     Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start)
 
 buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0)
@@ -118,26 +142,26 @@ pastDeadline () = " ran past its deadline of "
 
 // A failed build is never a failed test, and a build past its deadline ran no test, so neither is a kill; the tests
 // run only after a green build [RUNNER-OUTCOME] [SCORE-HONEST].
-afterBuildStage(exec, capture, commands, deadlines, cwd, built, buildMillis) =
+afterBuildStage(capture, commands, deadlines, cwd, built, buildMillis) =
     match built
         Exited e =>
             match e.code == 0
-                true => BaselineRun(timed = timedTestStage(exec, capture, commands, listGet deadlines 1 ?: 0, cwd, buildMillis), stage = "test")
+                true => BaselineRun(timed = timedTestStage(capture, commands, listGet deadlines 1 ?: 0, cwd, buildMillis), stage = "test")
                 false => BaselineRun(timed = buildStopped(BuildFailed(_0 = "the build command exited ${e.code}"), buildMillis), stage = "build")
         TimedOut d => BaselineRun(timed = buildStopped(BuildFailed(_0 = "the build command${pastDeadline ()}${d.millis} ms"), buildMillis), stage = "build")
         Died why => BaselineRun(timed = buildStopped(Crashed(_0 = why), buildMillis), stage = "build")
 
-runCommandsMode(exec, capture, commands, deadlines, cwd) =
+runCommandsMode(capture, commands, deadlines, cwd) =
     start = monotonicMillis ()
-    built = checkedWorkspace(cwd, \realCwd => runStage(exec, capture, "build", commands.build, listGet deadlines 0 ?: 0, realCwd))
-    afterBuildStage(exec, capture, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
+    built = checkedWorkspace(cwd, \realCwd => runInWorkspace(capture, "build", commands.build, listGet deadlines 0 ?: 0, realCwd))
+    afterBuildStage(capture, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
 
 // Build, then test. `deadlines` is [build, test] in milliseconds.
-runCommands(exec, commands, deadlines, cwd) = (runCommandsMode(exec, false, commands, deadlines, cwd)).timed
+runCommands(commands, deadlines, cwd) = (runCommandsMode(false, commands, deadlines, cwd)).timed
 
 // Build, then test, capturing stdout and stderr to scratch files for red-baseline diagnostics [EXEC-PIPELINE].
-runBaselineCommands(exec, commands, baselineMillis, cwd) =
-    runCommandsMode(exec, true, commands, [baselineMillis, baselineMillis], cwd)
+runBaselineCommands(commands, baselineMillis, cwd) =
+    runCommandsMode(true, commands, [baselineMillis, baselineMillis], cwd)
 
 // A red baseline stops the run: mutation testing a failing suite means nothing [EXEC-PIPELINE]. None means green.
 baselineRefusal(status, baselineMillis) =

@@ -92,8 +92,7 @@ type DangerousByte =
     escaped : string
 
 bytesFromList(name, bs) =
-    path = "${wsBase ()}/${name}"
-    succeeds (makeDir (wsBase ()))
+    path = "${freshDir (wsBase ())}/${name}"
     expect (writeFileBytes(path, bs)) (Success(value = listLength bs))
     textOf path
 
@@ -215,21 +214,19 @@ checkRunAndReportMce(project, tag, mutants, mce, wantCode, alertNeedle) =
     expectHonestyParity(rep, rebuiltDir, wantCode, alertNeedle)
     expect [htmlOf rebuiltDir, elementsOf rebuiltDir] [htmlOf folder, elementsOf folder]
 
-brokenEdit(id, tag) = calcEdit(id, 14, 19, "limit", tag)
-
 checkFlipMce(tag, extra, wantCode, alertNeedle) =
     dir = "${wsBase ()}/${tag}"
     expectHonestyParity(cliMain (listConcat ["report", dir] extra), dir, wantCode, alertNeedle)
 
 // `--max-compile-error` 0/24/50/100 agrees between `run`, `report`, terminal alerts and HTML alerts [SCORE-HONEST] [REPORT-HTML].
 checkHtmlMaxCompileError project =
-    broken = brokenEdit("b1", "BROKEN")
+    broken = calcEdit("b1", 14, 19, "limit", "BROKEN")
     quarter = listConcat [broken, killer ()] (mapList ["*", "/"] (\op => swapPlus("k${op}", op)))
     checkRunAndReportMce(project, "mce-0-ok", [killer ()], "0", 0, "")
     checkRunAndReportMce(project, "mce-0-fail", quarter, "0", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 0%)")
     checkRunAndReportMce(project, "mce-24-fail", quarter, "24", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%)")
     checkRunAndReportMce(project, "mce-50-ok", [broken, killer ()], "50", 0, "")
-    checkRunAndReportMce(project, "mce-50-fail", [broken, brokenEdit("b2", "BROKEN2"), killer ()], "50", 2, "RUN FAILED: 2 of 3 attempted mutants are CompileError (over 50%)")
+    checkRunAndReportMce(project, "mce-50-fail", [broken, calcEdit("b2", 14, 19, "limit", "BROKEN2"), killer ()], "50", 2, "RUN FAILED: 2 of 3 attempted mutants are CompileError (over 50%)")
     checkRunAndReportMce(project, "mce-100-ok", [broken], "100", 0, "")
     checkFlipMce("mce-24-fail-rep", [], 0, "")
     checkFlipMce("mce-50-ok-rep", ["--max-compile-error", "24"], 2, "RUN FAILED: 1 of 2 attempted mutants are CompileError (over 24%)")

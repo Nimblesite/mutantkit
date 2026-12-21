@@ -1,5 +1,5 @@
 // Bounded, terminal-safe baseline failure output [EXEC-PIPELINE] [RUNNER-COMMAND-EXEC] [SAFETY-INPUT].
-// Baseline build and test commands write stdout and stderr to new files under `mutantkit-exec` (never pipes that a
+// Baseline build and test commands write stdout and stderr to new exclusive files via `spawnArgv` (never pipes that a
 // descendant can hold open). On a red baseline, only the last bounded bytes of each stream are read, every untrusted
 // byte is safely escaped, and the tail is written to `<run>/baseline-<stage>.log` and shown in the terminal error.
 

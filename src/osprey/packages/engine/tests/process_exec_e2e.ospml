@@ -1,0 +1,87 @@
+// End-to-end process execution tests ported from the retired `mutantkit-exec` helper onto Osprey's native
+// `spawnArgv` / `killProcess` / `awaitProcess` / `cleanupProcess` [RUNNER-COMMAND-EXEC] [RUNNER-TIMEOUT]
+// [SAFETY-CLEANUP] [SAFETY-INPUT] [ARCH-OSPREY-ONLY].
+
+execScratch () =
+    _ = resetProjectDir ()
+    base = wsBase ()
+    succeeds (makeDir base)
+    scratch = freshDir "${base}/scratch"
+    ws = freshDir "${scratch}/worker-0"
+    canonical ws ?: ws
+
+endText end = encodeCommandEnd end ?: "ENCODE_ERR"
+
+// Assert every recorded PID in `pidFile` is dead (polling up to 2 s), killing any survivor so tests never leak.
+assertPidDead pidFile =
+    raw = trim (textOf pidFile)
+    expect (raw != "" && raw != "MISSING") true
+    succeeds (toolOutput("sh", ["-c", "p=\"$1\"; i=0; while [ $i -lt 40 ]; do kill -0 \"$p\" 2>/dev/null || exit 0; sleep 0.05; i=$((i+1)); done; kill -9 \"$p\" 2>/dev/null; exit 1", "_", raw]))
+
+checkWsShell(ws, row) =
+    expect (endText (runInWorkspace(false, at(row, 0), ["sh", "-c", at(row, 1)], 5000, ws))) (at(row, 2))
+
+checkWsSpawnFail(ws, tag, prog) =
+    expect (has(endText (runInWorkspace(false, tag, [prog], 5000, ws)), "could not start ${prog}:")) true
+
+// Normal exit codes (including 139 and 254), POSIX signals (-9, -11, -6 without colliding with exit 137/139/134),
+// missing programs and non-executable scripts [RUNNER-COMMAND-EXEC] [RUNNER-OUTCOME].
+testProcessExitSignalAndMissing () =
+    ws = execScratch ()
+    cases = [["e0", "exit 0", "{\"Exited\":{\"code\":0}}"], ["e3", "exit 3", "{\"Exited\":{\"code\":3}}"], ["e139", "exit 139", "{\"Exited\":{\"code\":139}}"], ["e254", "exit 254", "{\"Exited\":{\"code\":254}}"], ["s9", "kill -9 $$", "{\"Died\":\"killed by signal 9\"}"], ["s11", "kill -11 $$", "{\"Died\":\"killed by signal 11\"}"], ["s6", "kill -6 $$", "{\"Died\":\"killed by signal 6\"}"]]
+    forEachList cases (\c => checkWsShell(ws, c))
+    succeeds (writeFile("${ws}/noexec.sh", "#!/bin/sh\nexit 0\n"))
+    chmodPath("644", "${ws}/noexec.sh", ws)
+    forEachList [["miss", "/nonexistent/mk-prog-xyz"], ["noex", "./noexec.sh"]] (\p => checkWsSpawnFail(ws, at(p, 0), at(p, 1)))
+    cleanBase ()
+
+setsidTimeoutScript () = "use POSIX qw(setsid); my $p = fork(); if ($p == 0) { setsid(); my $t = \"$ARGV[0].tmp\"; open(my $f, '>', $t) or die; print $f $$; close($f); rename($t, $ARGV[0]); sleep 30; exit 0; } sleep 30;"
+
+type TreeCase =
+    tag : string
+    argv : List<string>
+    deadline : int
+    want : string
+
+checkTreeCase(ws, scratch, c) =
+    pidFile = "${scratch}/${c.tag}.pid"
+    expect (endText (runInWorkspace(false, c.tag, listAppend c.argv pidFile, c.deadline, ws))) c.want
+    assertPidDead pidFile
+
+shTreeCmd tail = ["sh", "-c", "sleep 30 & echo $! > \"$1\"; ${tail}", "_"]
+
+// Deadlines kill the full process tree — including background grandchildren and `setsid()` grandchildren — and
+// leaked same-group grandchildren are cleaned up on normal exit [RUNNER-TIMEOUT] [SAFETY-CLEANUP].
+testProcessDeadlineAndTreeCleanup () =
+    ws = execScratch ()
+    scratch = trimSlash (parentOf ws)
+    cases = [TreeCase(tag = "to", argv = shTreeCmd "sleep 30", deadline = 350, want = "{\"TimedOut\":{\"millis\":350}}"), TreeCase(tag = "leak", argv = shTreeCmd "sleep 0.05; exit 0", deadline = 5000, want = "{\"Exited\":{\"code\":0}}"), TreeCase(tag = "setsid", argv = ["perl", "-e", setsidTimeoutScript ()], deadline = 350, want = "{\"TimedOut\":{\"millis\":350}}")]
+    forEachList cases (\c => checkTreeCase(ws, scratch, c))
+    cleanBase ()
+
+checkIoCase(scratch, outName, script, deadline, wantEnd, wantOut) =
+    expect (endText (runUnderIO(scratch, "in.txt", outName, ["sh", "-c", script], deadline))) wantEnd
+    expect (textOf "${scratch}/${outName}") wantOut
+
+checkCaptureDied(ws, scratch, tag, preFile, preBody) =
+    succeeds (writeFile("${scratch}/${preFile}", preBody))
+    expect (startsWith(endText (runInWorkspace(true, tag, ["true"], 5000, ws)), "{\"Died\":")) true
+
+// File stdio carries UTF-8 plugin I/O, refuses existing files, symlinks and FIFOs, handles timeouts without hanging
+// on partial output, and deletes partial stdout orphans when stderr setup fails [SAFETY-INPUT] [SAFETY-CLEANUP].
+testProcessFileIoAndSafety () =
+    ws = execScratch ()
+    scratch = trimSlash (parentOf ws)
+    writeFiles(scratch, [["in.txt", "one\ntwo é\n"], ["victim.txt", "keep"]])
+    linkEach(scratch, [["${scratch}/victim.txt", "link.txt"]])
+    succeeds (toolOutput("mkfifo", ["${scratch}/io.fifo"]))
+    checkIoCase(scratch, "out.txt", "tr a-z A-Z; echo done", 5000, "{\"Exited\":{\"code\":0}}", "ONE\nTWO é\ndone\n")
+    forEachList [["in.txt", "out.txt"], ["in.txt", "link.txt"], ["in.txt", "io.fifo"], ["link.txt", "r1.out"], ["io.fifo", "r2.out"], ["absent.txt", "r3.out"]] (\p => expect (startsWith(endText (runUnderIO(scratch, at(p, 0), at(p, 1), ["cat"], 500)), "{\"Died\":")) true)
+    expect (textOf "${scratch}/victim.txt") "keep"
+    expect (textOf "${scratch}/out.txt") "ONE\nTWO é\ndone\n"
+    checkIoCase(scratch, "slow.out", "echo started; sleep 30", 300, "{\"TimedOut\":{\"millis\":300}}", "started\n")
+    checkCaptureDied(ws, scratch, "orph", "baseline-orph.err", "taken")
+    noFile "${scratch}/baseline-orph.out"
+    checkCaptureDied(ws, scratch, "keep", "baseline-keep.out", "keep-out")
+    expect (textOf "${scratch}/baseline-keep.out") "keep-out"
+    cleanBase ()

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# [CI-LINT] Every check there is until code lands; any finding fails. Tools run at pinned versions through uvx, so a
-# laptop and CI agree.
+# [CI-LINT] Every check there is; any finding fails. Tools run at pinned versions through uvx, so a laptop and CI agree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
@@ -12,6 +11,10 @@ tracked() { git ls-files -co --exclude-standard -- "$@"; }
 echo "==> No build output in git [REPO-NO-ARTIFACTS]"
 bad=$(git ls-files -ci --exclude-standard; tracked '*.wasm' '*.o' '*.a' '*.so' '*.dylib' '*.dll' '*.exe' '*.ll' '*.zip' '*.gz')
 [ -z "$bad" ] || { echo "$bad"; exit 1; }
+
+echo "==> No Rust in this repository [ARCH-OSPREY-ONLY]"
+rust_files=$(tracked '*.rs' 'Cargo.toml' '*/Cargo.toml' 'Cargo.lock' '*/Cargo.lock')
+[ -z "$rust_files" ] || { echo "Rust is banned in MutantKit [ARCH-OSPREY-ONLY]:"; echo "$rust_files"; exit 1; }
 
 echo "==> One copy of each skill and rule: .claude links to .agents"
 for skill in .agents/skills/*/; do
@@ -33,11 +36,19 @@ cases=$(mktemp -d)
 trap 'rm -rf "$cases"' EXIT
 
 echo "==> A release tag must be the version every build reports [RELEASE-VERSION]"
-version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' src/toolchain/Cargo.toml | head -n 1)
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' src/osprey/packages/engine/osprey.toml | head -n 1)
 scripts/release-version.sh "v$version" > /dev/null
 ! scripts/release-version.sh "v$version.1" > /dev/null || { echo "release-version.sh accepted a tag beside the version"; exit 1; }
-printf '[workspace]\n' > "$cases/noversion.toml"
+printf '[package]\nname = "@mutantkit/test"\n' > "$cases/noversion.toml"
 ! scripts/release-version.sh "v" "$cases/noversion.toml" > /dev/null || { echo "release-version.sh accepted a manifest with no version"; exit 1; }
+for manifest in src/osprey/packages/*/osprey.toml; do
+  scripts/release-version.sh "v$version" "$manifest" > /dev/null
+done
+grep -qxF "engineVersion () = \"$version\"" src/osprey/packages/engine/src/run.ospml || { echo "engineVersion () does not match $version [RELEASE-VERSION]"; exit 1; }
+for gen_ops in src/osprey/packages/generator-*/src/operators.ospml; do
+  [ "$gen_ops" = "src/osprey/packages/generator-shared/src/operators.ospml" ] && continue
+  grep -qxF "generatorVersion () = \"$version\"" "$gen_ops" || { echo "$gen_ops generatorVersion () does not match $version [RELEASE-VERSION]"; exit 1; }
+done
 fails() { printf '%s\n' "$2" > "$cases/$1"; ! python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral passed $1: $2"; exit 1; }; }
 passes() { printf '%s\n' "$2" > "$cases/$1"; python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral failed $1: $2"; exit 1; }; }
 fails type.td 'type DartMutant { x: Int }'
@@ -51,28 +62,24 @@ passes comment.td 'type Mutant { x: Int } # a dart or osprey example'
 passes substring.td 'type Updated { pitfall: Int, cargoes: Int }'
 
 echo "==> The coverage gate fails below a floor [CI-PHASES]"
-printf 'SF:a.rs\nLF:4\nLH:1\nend_of_record\nSF:b.rs\nLF:4\nLH:3\nend_of_record\n' > "$cases/rust.lcov"
 printf '{"files":{"packages/p/src/a.osp":{"lines":{"1":2,"2":0,"3":1,"4":0}},"packages/p/tests/t.osp":{"lines":{"1":0,"2":0,"3":0,"4":0}}}}' > "$cases/osprey.json"
-gate() { printf '{"rust": %s, "osprey": %s}' "$1" "$2" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" > /dev/null; }
-gate 50 50 || { echo "coverage gate failed at its floors (rust 50%, osprey 50%), or counted a test file as product code"; exit 1; }
-! gate 50.01 50 || { echo "coverage gate passed rust 50% under a 50.01% floor"; exit 1; }
-! gate 50 75 || { echo "coverage gate passed osprey 50% under a 75% floor"; exit 1; }
+gate() { printf '{"osprey": %s}' "$1" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/osprey.json" > /dev/null; }
+gate 50 || { echo "coverage gate failed at its floor (osprey 50%), or counted a test file as product code"; exit 1; }
+! gate 75 || { echo "coverage gate passed osprey 50% under a 75% floor"; exit 1; }
 printf '{"files":{"packages/p/src/a.osp":{"lines":{"1":0,"2":1,"3":0,"4":5}},"packages/p/src/b.osp":{"lines":{"1":0}}}}' > "$cases/osprey-2.json"
-gate2() { printf '{"rust": 50, "osprey": %s}' "$1" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/rust.lcov" "$cases/osprey.json" "$cases/osprey-2.json" > /dev/null; }
+gate2() { printf '{"osprey": %s}' "$1" > "$cases/floors.json"; python3 scripts/coverage-gate.py "$cases/floors.json" "$cases/osprey.json" "$cases/osprey-2.json" > /dev/null; }
 gate2 80 || { echo "coverage gate did not merge two Osprey reports to 80%"; exit 1; }
 ! gate2 80.01 || { echo "coverage gate passed merged Osprey 80% under an 80.01% floor"; exit 1; }
-printf '{"rust": 0, "osprey": 0}' > "$cases/floors-zero.json"
-printf '' > "$cases/empty.lcov"
+printf '{"osprey": 0}' > "$cases/floors-zero.json"
 printf '{"files":{"packages/p/tests/t.osp":{"lines":{"1":1}}}}' > "$cases/osprey-no-prod.json"
-! python3 scripts/coverage-gate.py "$cases/floors-zero.json" "$cases/rust.lcov" "$cases/osprey-no-prod.json" > /dev/null || { echo "coverage gate passed when 0 Osprey product files matched"; exit 1; }
-! python3 scripts/coverage-gate.py "$cases/floors-zero.json" "$cases/empty.lcov" "$cases/osprey.json" > /dev/null || { echo "coverage gate passed when 0 Rust lines matched"; exit 1; }
+! python3 scripts/coverage-gate.py "$cases/floors-zero.json" "$cases/osprey-no-prod.json" > /dev/null || { echo "coverage gate passed when 0 Osprey product files matched"; exit 1; }
 printf '{"files":{"src\\\\osprey\\\\packages\\\\engine\\\\src\\\\run.ospml":{"lines":{"1":0,"2":0}}}}' > "$cases/osprey-win.json"
-printf '{"rust": 50, "osprey": 100}' > "$cases/floors-100.json"
-! python3 scripts/coverage-gate.py "$cases/floors-100.json" "$cases/rust.lcov" "$cases/osprey-win.json" > /dev/null || { echo "coverage gate passed 0%-covered Windows path"; exit 1; }
+printf '{"osprey": 100}' > "$cases/floors-100.json"
+! python3 scripts/coverage-gate.py "$cases/floors-100.json" "$cases/osprey-win.json" > /dev/null || { echo "coverage gate passed 0%-covered Windows path"; exit 1; }
 printf '{"files":{"packages/engine/src/a.ospml":{"lines":{"1":1,"2":1}},"packages/engine/cli/main.ospml":{"lines":{"1":0,"2":0}}}}' > "$cases/osprey-cli.json"
-! python3 scripts/coverage-gate.py "$cases/floors-100.json" "$cases/rust.lcov" "$cases/osprey-cli.json" > /dev/null || { echo "coverage gate excluded packages/engine/cli/main.ospml"; exit 1; }
-printf '{"rust": 50, "osprey": 50}' > "$cases/floors-50.json"
-python3 scripts/coverage-gate.py "$cases/floors-50.json" "$cases/rust.lcov" "$cases/osprey-cli.json" > /dev/null || { echo "coverage gate did not count packages/engine/cli/main.ospml at 50%"; exit 1; }
+! python3 scripts/coverage-gate.py "$cases/floors-100.json" "$cases/osprey-cli.json" > /dev/null || { echo "coverage gate excluded packages/engine/cli/main.ospml"; exit 1; }
+printf '{"osprey": 50}' > "$cases/floors-50.json"
+python3 scripts/coverage-gate.py "$cases/floors-50.json" "$cases/osprey-cli.json" > /dev/null || { echo "coverage gate did not count packages/engine/cli/main.ospml at 50%"; exit 1; }
 
 echo "==> Editor colours come from the design system (docs/design/mutantkit.css)"
 stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)

@@ -24,12 +24,8 @@ strictlyRising(items, prev, count, step) =
                         true => strictlyRising(tail, cur, wrapAdd count 1, step)
                         false => false
 
-swapOp(id, repl) = calcEdit(id, 10, 11, "+", repl)
-
-swapKeep(id, repl) = calcEdit(id, 27, 31, "keep", repl)
-
 sameSizeMutants () =
-    [swapOp("k1", "-"), swapKeep("s1", "kep1"), swapOp("k2", "*"), swapKeep("s2", "kep2"), swapOp("k3", "/"), swapKeep("s3", "kep3"), swapOp("k4", "%"), swapKeep("s4", "kep4")]
+    [swapPlus("k1", "-"), calcEdit("s1", 27, 31, "keep", "kep1"), swapPlus("k2", "*"), calcEdit("s2", 27, 31, "keep", "kep2"), swapPlus("k3", "/"), calcEdit("s3", 27, 31, "keep", "kep3"), swapPlus("k4", "%"), calcEdit("s4", 27, 31, "keep", "kep4")]
 
 expectedSameSizeSig () =
     ["k1:killed", "s1:survived", "k2:killed", "s2:survived", "k3:killed", "s3:survived", "k4:killed", "s4:survived"]
@@ -82,7 +78,7 @@ testWorkspaceFileTimes () =
     checkStaleArtifactBaseline(project, base)
     finishCalcTest project
 
-driftMutants () = [swapKeep("d1", "drft"), calcEdit("d2", 22, 24, "10", "20")]
+driftMutants () = [calcEdit("d1", 27, 31, "keep", "drft"), calcEdit("d2", 22, 24, "10", "20")]
 
 assertDrift(base, name, out, needle, total) =
     failsWith(out, "workspace copy drifted:")
@@ -131,7 +127,7 @@ checkPoolAndAloneDrift(project, base) =
     poolCases = [["drift-pool-del", "[ \"$(basename \"$PWD\")\" = worker-1 ] && rm -f calc.src; exit 0", "is a link or missing"], ["drift-pool-mod", "[ \"$(basename \"$PWD\")\" = worker-1 ] && echo '# drift' >> 'data é.src'; exit 0", "data é.src"], ["drift-pool-red", "[ \"$(basename \"$PWD\")\" = worker-1 ] && { echo '# drift' >> 'data é.src'; exit 1; }; exit 0", "data é.src"]]
     forEachList poolCases (\row => checkJobsDrift(project, base, driftMutants (), [], row))
     aloneCases = [["drift-alone-del", aloneDriftScript("${base}/alone-flag-1", "rm -f calc.src"), "is a link or missing"], ["drift-alone-mod", aloneDriftScript("${base}/alone-flag-2", "echo '# drift' >> 'data é.src'"), "data é.src"]]
-    forEachList aloneCases (\row => checkJobsDrift(project, base, [swapKeep("d1", "drft"), killer ()], ["--deadline-factor", "100", "--deadline-slack", "300"], row))
+    forEachList aloneCases (\row => checkJobsDrift(project, base, [calcEdit("d1", 27, 31, "keep", "drft"), killer ()], ["--deadline-factor", "100", "--deadline-slack", "300"], row))
 
 seedLeftoverWorkspace folder = seedSubFile("${folder}/workspace", "worker-0", "stale.txt", "x")
 

@@ -29,8 +29,8 @@ validateGeneratorReply reply =
 
 validateRunnerReply reply =
     match reply
-        RunnerDescribed info => checkModelVersion(info.name, info.modelVersion)
         RunnerRefused reason => peerRefusedErr("runner", reason)
+        RunnerDescribed info => checkModelVersion(info.name, info.modelVersion)
         _ => Success(value = 0)
 
 decodeReplyChecked(context, text, decodeFn, validateFn) =

@@ -84,9 +84,11 @@ writePlainInFolder(dir, name, text) =
     use path <- andThen (plainWritableInFolder(dir, name))
     writeFile(path, text)
 
-readPlainInFolder(dir, name) =
-    use path <- andThen (plainExistingInFolder(dir, name))
+readAt pathRes =
+    use path <- andThen pathRes
     readFile path
+
+readPlainInFolder(dir, name) = readAt (plainExistingInFolder(dir, name))
 
 // Verified-folder variants for run/scratch folders created exclusively by the engine: never re-resolve `realDir`
 // through a symlink [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
@@ -98,9 +100,7 @@ writePlainInVerified(realDir, name, text) =
     use path <- andThen (plainWritableAtReal(verified, name, notPlainInFolder))
     writeFile(path, text)
 
-readPlainInVerified(realDir, name) =
-    use path <- andThen (plainExistingInVerified(realDir, name))
-    readFile path
+readPlainInVerified(realDir, name) = readAt (plainExistingInVerified(realDir, name))
 
 readEvents folder =
     use text <- andThen (readPlainInFolder(folder, eventsFileName ()))

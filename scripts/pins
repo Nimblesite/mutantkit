@@ -1,10 +1,9 @@
-# Every pinned tool, in one place (.agents/rules/ci.md, [DEPEND-OSPREY-PIN]). Shell scripts source this file; anything
-# that cannot (Cargo.toml's tdbin tag) is checked against it by scripts/lint.sh. Archives are refused unless their
-# SHA-256 matches (scripts/fetch-pinned.sh).
-OSPREY_VERSION=0.47.0
-OSPREY_SHA256_DARWIN_ARM64=e20fefd0c7d277c6f82a54ceb97dbc7756b13213b64c9b2d6685fc39cd3b9072
-OSPREY_SHA256_LINUX_X64=9cebf7732a25604154d7f7164d3d7988d1eb8e6c7a63b9ab2cff83596c804827
-OSPREY_SHA256_WIN32_X64=e4ffea204f23259e8f4f57c82116d487aeea87e60470f5ed730be38a6448d513
+# Every pinned tool, in one place (.agents/rules/ci.md, [DEPEND-OSPREY-PIN]). Shell scripts source this file.
+# Archives are refused unless their SHA-256 matches (scripts/fetch-pinned.sh).
+OSPREY_VERSION=0.49.0
+OSPREY_SHA256_DARWIN_ARM64=f3708795dac1a36113b9e026541b021f8f31a63cc683a3ced64c52ccb4eac35e
+OSPREY_SHA256_LINUX_X64=0b26d80c9c2939f6f5fdb4d9e7937a74ed36347ba145f94f726fa8786f809145
+OSPREY_SHA256_WIN32_X64=c89e2c08c19083562e47fae097c203b23008180da56febfadcc7b63511edcfb2
 # The Lean that checks proofs/ (scripts/check-proofs.sh, [PROOF-ENGINE]); the SHA-256s are those GitHub publishes for the release.
 LEAN_VERSION=4.25.0
 LEAN_SHA256_DARWIN_ARM64=b83e095def96b4cf814c8e4e2222bbf3d64f55f448455e131e067f1fed491e30

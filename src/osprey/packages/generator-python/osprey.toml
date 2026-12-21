@@ -5,6 +5,7 @@ default_namespace = "mutantkit_generator_python"
 
 [package]
 name = "@mutantkit/generator-python"
+version = "0.3.0"
 license = "MIT"
 summary = "Python AST mutation generator program plugin over python3 -I ast"
 keywords = ["testing", "mutation-testing", "python", "generator"]

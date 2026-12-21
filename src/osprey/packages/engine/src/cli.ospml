@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--exec <helper>] [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--exec <helper>] [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -27,7 +27,7 @@ runList a =
     scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
     use _ <- andThen (makeDirExclusive scratch)
     use realScratch <- andThen (canonical scratch)
-    res = generateInScratch(a.helper, realScratch, a.root, files, a.generator, a.generatorMillis)
+    res = generateInScratch(realScratch, a.root, files, a.generator, a.generatorMillis)
     match cleanVerifiedDir realScratch
         _ =>
             use g <- andThen res

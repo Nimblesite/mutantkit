@@ -53,7 +53,7 @@ checkRefusedSourceFile(project, reply, c) =
     expect (writeFileBytes("${project}/${c.file}", c.bytes)) (Success(value = listLength c.bytes))
     failsWith(listWith(project, "alpha", c.suffix, reply), needle)
     outDir = "${wsBase ()}/bad-${c.file}"
-    failsWith(cliMain (listConcat ["run", project, outDir, "alpha", c.suffix, "--exec", helperForTests (), "--threshold", "100", "--generator", "cat", reply] (thenTest ["true"])), needle)
+    failsWith(cliMain (listConcat ["run", project, outDir, "alpha", c.suffix, "--threshold", "100", "--generator", "cat", reply] (thenTest ["true"])), needle)
     noDir outDir
 
 checkBadSourceBytes(project, reply) =
@@ -62,7 +62,7 @@ checkBadSourceBytes(project, reply) =
     forEachList cases (\c => checkRefusedSourceFile(project, reply, c))
     // N4 repro: a NUL byte in a second source file beside a valid file must fail at discovery, never hide a survivor.
     nulReply = replyFile("nul-mix.json", generatedJson([plusAt("k1", "a.src", 8), editAt("s1", "nul.nul", spanAt(4, 5), "1", "2")], []))
-    failsWith(cliMain (listConcat ["run", project, "${wsBase ()}/nul-mix", "alpha", ".src,.nul", "--exec", helperForTests (), "--threshold", "100", "--generator", "cat", nulReply] (thenTest ["grep", "-q", "a + b", "a.src"])), "source file `nul.nul` contains a NUL byte")
+    failsWith(cliMain (listConcat ["run", project, "${wsBase ()}/nul-mix", "alpha", ".src,.nul", "--threshold", "100", "--generator", "cat", nulReply] (thenTest ["grep", "-q", "a + b", "a.src"])), "source file `nul.nul` contains a NUL byte")
     noDir "${wsBase ()}/nul-mix"
 
 linkText path = "source file `${path}` is a link, so it could be a file outside the project root or a second name for one inside [SAFETY-INPUT]"
@@ -187,12 +187,12 @@ requestPaths reqPath =
 
 checkScopeCase(project, base, gen, reply, c) =
     req = "${base}/req-${c.tag}.json"
-    out = listExec(project, listConcat ["--exec", helperForTests ()] c.flags, ["sh", gen, req, reply])
+    out = listExec(project, c.flags, ["sh", gen, req, reply])
     expect [out.code == 0, has(out.text, "in ${counted(listLength c.want, "file")}")] [true, true]
     expect (requestPaths req) c.want
 
 checkScopeRefused(project, base, tag, reply, flags, needle) =
-    checkListAndRunFail(project, base, "ref-${tag}", listConcat ["--exec", helperForTests ()] flags, ["cat", reply], needle)
+    checkListAndRunFail(project, base, "ref-${tag}", flags, ["cat", reply], needle)
 
 checkBadScopeFlag(project, base, reply, flag, badPats) =
     forEachList [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] (\i => checkScopeRefused(project, base, "bad-${flag}-${i}", reply, [flag, listGet badPats i ?: ""], "[SAFETY-INPUT]"))
@@ -214,7 +214,7 @@ testFileScopeDiscovery () =
     forEachList [0, 1, 2, 3, 4] (\i => checkScopeRefused(project, base, "empty${i}", reply, listGet emptyCases i ?: [], "[SCOPE-FILES]"))
     failsWith(listWith(project, "alpha", ".zzz", reply), "[SCOPE-FILES]")
     forEachList ["", ".src,", ",.src", ".src,,.txt"] (\badSfx => failsWith(listWith(project, "alpha", badSfx, reply), "suffixes must not be empty [SCOPE-FILES]"))
-    failsWith(cliMain (listConcat ["run", project, "${base}/empty-sfx", "alpha", ".src,", "--exec", helperForTests (), "--generator", "cat", reply] (thenTest ["true"])), "suffixes must not be empty [SCOPE-FILES]")
+    failsWith(cliMain (listConcat ["run", project, "${base}/empty-sfx", "alpha", ".src,", "--generator", "cat", reply] (thenTest ["true"])), "suffixes must not be empty [SCOPE-FILES]")
     noDir "${base}/empty-sfx"
     badPats = ["..", "../lib", "lib/../test", "/etc", "C:/x", "lib\\a", "", "./lib", "lib//a", "lib/"]
     forEachList ["--source", "--exclude"] (\flag => checkBadScopeFlag(project, base, reply, flag, badPats))
@@ -229,7 +229,7 @@ testFileScopeDiscovery () =
     succeeds (removeTree "${project}/lib/bad.src")
     runReply = replyFile("scope-run.json", generatedJson([editAt("m1", "lib/a.src", spanAt(6, 7), "+", "-")], []))
     reqRun = "${base}/req-run.json"
-    runCmd = ["--exec", helperForTests (), "--jobs", "1", "--source", "lib", "--exclude", "**/*.g.src", "--exclude", "lib/a,b.src", "--exclude", "lib/sub", "--exclude", "lib/ü.src", "--exclude", "lib/日.src", "--exclude", "lib/🧬.src", "--exclude", "lib/🧬", "--generator", "sh", gen, reqRun, runReply]
+    runCmd = ["--jobs", "1", "--source", "lib", "--exclude", "**/*.g.src", "--exclude", "lib/a,b.src", "--exclude", "lib/sub", "--exclude", "lib/ü.src", "--exclude", "lib/日.src", "--exclude", "lib/🧬.src", "--exclude", "lib/🧬", "--generator", "sh", gen, reqRun, runReply]
     ran = cliMain (listConcat (listConcat ["run", project, "${base}/scoped-run", "alpha", ".src"] runCmd) (thenTest ["sh", "-c", "test -f test/a_test.src && grep -q 'a + b' lib/a.src"]))
     expect ran.code 0
     expect (requestPaths reqRun) ["lib/a.src"]
@@ -244,5 +244,5 @@ checkBadUtf8ScopeEscaping(project, reply) =
 
 checkBadUtf8ScopeLead(project, reply, rawEsc, lead) =
     badSrc = bytesFromList("cli-bad-${lead}.bin", [102, 111, 111, lead, 27, 91, 51, 49, 109, 73, 78, 74, 47, 46, 46])
-    out = listExec(project, ["--exec", helperForTests (), "--source", badSrc], ["cat", reply])
+    out = listExec(project, ["--source", badSrc], ["cat", reply])
     expect [out.code == 2, has(out.text, rawEsc), has(out.text, "foo\\x${hexByte lead}\\x1b[31mINJ/..")] [true, false, true]

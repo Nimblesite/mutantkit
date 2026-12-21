@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # [PROTOCOL-MESSAGES] Model round trip: Osprey decodes every message in the shared corpus into typed values and
 # re-encodes them; the result must equal the corpus structurally and be a byte-exact fixed point. Then the Osprey
-# Python generator answers a Generate request and `mutantkit list` prints exactly
-# tests/fixtures/list/python/expected.txt.
+# Python and Osprey (default + ML) generators answer Generate requests, `mutantkit list` and `mutantkit run` prove
+# every conformance fixture against the independent oracle, and killing the engine mid-run leaves nothing behind.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
@@ -37,13 +37,11 @@ printf '{"generatorRequests": [{"Generate": {"root": 7}}]}' > "$work/bad.json"
 ! "$osprey_rt" "$work/bad.json" "$work/bad-out.json" 2>/dev/null || { echo "round trip accepted a corrupted corpus"; exit 1; }
 
 echo "==> Step 4: \`mutantkit list\` drives the Osprey Python generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
-cargo build --quiet --manifest-path src/toolchain/Cargo.toml -p mutantkit-exec
-exec_bin="$PWD/src/toolchain/target/debug/mutantkit-exec${exe}"
 "$osprey_bin" build src/osprey/packages/engine/cli --warnings-as-errors -o "$work/mutantkit${exe}"
 "$osprey_bin" build src/osprey/packages/generator-python/cli --warnings-as-errors -o "$work/mutantkit-python${exe}"
 python_gen_bin="$PWD/$work/mutantkit-python${exe}"
 "$work/mutantkit${exe}" list tests/fixtures/list/python/project python .py \
-  --source main.py --source pkg --exec "$exec_bin" --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
+  --source main.py --source pkg --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
 diff -u tests/fixtures/list/python/expected.txt "$work/python-list.txt"
 
 echo "==> Step 5: \`mutantkit report\` emits elements-json validated against pinned schema [REPORT-ELEMENTS]"
@@ -65,16 +63,16 @@ set -e
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run-err/mutation-report.json"
 
 echo "==> Step 6: untrusted paths, foreign replies, and terminal/source escapes refused [SAFETY-INPUT]"
-python3 - "$work/mutantkit${exe}" "$work" "$exec_bin" <<'PY'
+python3 - "$work/mutantkit${exe}" "$work" <<'PY'
 import json, pathlib, subprocess, sys
 
-cli, work, exec_bin = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
+cli, work = sys.argv[1], pathlib.Path(sys.argv[2])
 cases = json.loads(pathlib.Path("tests/fixtures/safety/bad-replies.json").read_text(encoding="utf-8"))
 for case in cases:
     reply_file = work / f"bad-{case['name']}.json"
     reply_file.write_text(json.dumps(case["reply"]), encoding="utf-8")
     proc = subprocess.run(
-        [cli, "list", "tests/fixtures/list/python/project", "python", ".py", "--exec", exec_bin, "--generator", "cat", str(reply_file)],
+        [cli, "list", "tests/fixtures/list/python/project", "python", ".py", "--generator", "cat", str(reply_file)],
         capture_output=True, text=True, check=False,
     )
     out = proc.stdout + proc.stderr
@@ -104,9 +102,9 @@ uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschem
 echo "==> Step 7: \`mutantkit run\` drives the Osprey Python AST generator, matches the fixture's survivors, and the oracle proves them [GENERATOR-EXAMPLES] [CONFORM-SUITE] [RUNNER-COMMAND-EXEC]"
 conform=tests/fixtures/conform/python
 before=$(git status --porcelain -- "$conform")
-"$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --exec "$exec_bin" --generator "$python_gen_bin" > /dev/null
+"$work/mutantkit${exe}" list "$conform/project" python .py --exclude 'test_*.py' --generator "$python_gen_bin" > /dev/null
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/conform-run" python .py \
-  --exclude 'test_*.py' --exec "$exec_bin" --threshold 70 --generator "$python_gen_bin" --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
+  --exclude 'test_*.py' --threshold 70 --generator "$python_gen_bin" --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
 grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
@@ -115,11 +113,16 @@ uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschem
 python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-run/events.jsonl" | tr -d '\r' > "$work/conform-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-survivors.txt"
 
-echo "==> Step 8: killing the engine mid-run leaves no process and the project untouched [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED]"
+echo "==> Step 8: killing the engine mid-run leaves no process (incl. setsid grandchild) and the project untouched [SAFETY-CLEANUP] [SAFETY-SOURCE-UNTOUCHED]"
 gc_pid_file="$PWD/$work/gc.pid"
 rm -f "$gc_pid_file"
 "$work/mutantkit${exe}" run "$PWD/$conform/project" "$work/killed-run" python .py \
-  --exec "$exec_bin" --generator "$python_gen_bin" --build true --test sh -c 'sleep 2718 & echo $! > "$1"; sleep 2718' _ "$gc_pid_file" > /dev/null 2>&1 &
+  --generator "$python_gen_bin" --build true --test python3 -c 'import os, sys, time
+if os.fork() == 0:
+    os.setsid()
+    open(sys.argv[1], "w").write(str(os.getpid()))
+    time.sleep(2718); os._exit(0)
+time.sleep(2718)' "$gc_pid_file" > /dev/null 2>&1 &
 engine=$!
 gc=
 for _ in $(seq 1 50); do
@@ -131,27 +134,27 @@ for _ in $(seq 1 50); do
 done
 if ! { [ -n "$gc" ] && kill -0 "$gc" 2> /dev/null; }; then
   kill -9 "$engine" 2> /dev/null || true
-  echo "the baseline grandchild never started"
+  echo "the baseline setsid grandchild never started"
   exit 1
 fi
 kill -9 "$engine"
 wait "$engine" 2> /dev/null || true
 for _ in $(seq 1 30); do kill -0 "$gc" 2> /dev/null || break; sleep 0.1; done
-! kill -0 "$gc" 2> /dev/null || { kill -9 "$gc" 2> /dev/null || true; echo "grandchild $gc outlived the killed engine"; exit 1; }
+! kill -0 "$gc" 2> /dev/null || { kill -9 "$gc" 2> /dev/null || true; echo "setsid grandchild $gc outlived the killed engine"; exit 1; }
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "the killed run changed the project"; exit 1; }
 
-echo "==> Step 9: Osprey AST generator + conformance fixture driven directly by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
+echo "==> Step 9: Osprey ML flavor conformance fixture driven by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
 "$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
 ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
 osprey_conform=tests/fixtures/conform/osprey
 osprey_before=$(git status --porcelain -- "$osprey_conform")
-"$work/mutantkit${exe}" list "$osprey_conform/project" osprey-ml .ospml --source src --exec "$exec_bin" --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
+"$work/mutantkit${exe}" list "$osprey_conform/project" osprey-ml .ospml --source src --generator "$ospreyast_bin" --compiler "$osprey_bin" > /dev/null
 "$work/mutantkit${exe}" run "$PWD/$osprey_conform/project" "$work/osprey-conform-run" osprey-ml .ospml \
-  --source src --exec "$exec_bin" --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-run.txt"
+  --source src --threshold 70 --generator "$ospreyast_bin" --compiler "$osprey_bin" --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/osprey-conform-run.txt" | sort > "$work/osprey-conform-run-survivors.txt"
 diff -u "$osprey_conform/survivors.txt" "$work/osprey-conform-run-survivors.txt"
 grep -qx "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/osprey-conform-run.txt"
-[ "$(git status --porcelain -- "$osprey_conform")" = "$osprey_before" ] || { echo "mutantkit run changed the Osprey project"; exit 1; }
+[ "$(git status --porcelain -- "$osprey_conform")" = "$osprey_before" ] || { echo "mutantkit run changed the Osprey ML project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/osprey-conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$osprey_conform/project" "$work/osprey-conform-run/events.jsonl" \
   --build "$osprey_bin" tests --check --test "$osprey_bin" test tests | tr -d '\r' > "$work/osprey-conform-survivors.txt"

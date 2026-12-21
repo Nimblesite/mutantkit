@@ -32,10 +32,12 @@ statusReason status =
         Ignored reason => reasonMember (skipText reason)
         _ => []
 
+testIdsMember(key, t) = [JsonMember key (jsonEncodeList(t.ids, \i => JsonString i))]
+
 testsOf status =
     match status
-        Killed t => [JsonMember "killedBy" (jsonEncodeList(t.ids, \i => JsonString i))]
-        Survived t => [JsonMember "coveredBy" (jsonEncodeList(t.ids, \i => JsonString i))]
+        Killed t => testIdsMember("killedBy", t)
+        Survived t => testIdsMember("coveredBy", t)
         _ => []
 
 // Lines and columns count from 1 in the elements schema, whatever an untrusted event says [REPORT-ELEMENTS].

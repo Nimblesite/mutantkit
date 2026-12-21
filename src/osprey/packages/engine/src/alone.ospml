@@ -19,8 +19,7 @@ longerDeadlines(first, again) =
 // The unmutated project, alone. It passed before the mutants ran, so red now means the machine or the suite is not
 // stable: the run ends unfinished, never with a score.
 aloneContext(a, ctx) =
-    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-alone")
-    timed = runCommands(exec, ctx.commands, [a.baselineMillis, a.baselineMillis], ctx.workspace.root)
+    timed = runCommands(ctx.commands, [a.baselineMillis, a.baselineMillis], ctx.workspace.root)
     match baselineRefusal(timed.verdict, a.baselineMillis)
         Some why => Error(message = "judging alone [EXEC-LOAD]: the unmutated project passed before the mutants ran and not after, so the machine or the tests are not stable and no verdict is given: ${why}")
         _ =>
@@ -32,7 +31,7 @@ aloneContext(a, ctx) =
 aloneOutcome(ctx, index, r) =
     match slowShaped r.status
         false => Success(value = JobOutcome(result = r, ran = true, crashed = false))
-        true => judgeInWorkspace(ctx, ctx.workspace, "alone", IndexedMutant(index = index, mutant = r.mutant))
+        true => judgeInWorkspace(ctx, ctx.workspace, IndexedMutant(index = index, mutant = r.mutant))
 
 judgeHeldOne(f, crashes, r) =
     use out <- andThen (aloneOutcome(f.ctx, f.nextIndex, r))
@@ -70,14 +69,13 @@ allGreen results = foldList results true (\(ok, t) => ok && isGreen t)
 probeBudget baselineMillis =
     min (satAdd (satMul 2 baselineMillis) 10000) (maxWorkerBudgetMillis ())
 
-probeOne(ctx, baselineMillis, trying, ws) =
-    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-probe-${trying}-w${ws.worker}")
-    runCommands(exec, ctx.commands, [baselineMillis, baselineMillis], ws.root)
+probeOne(ctx, baselineMillis, ws) =
+    runCommands(ctx.commands, [baselineMillis, baselineMillis], ws.root)
 
 // Run the unmutated build and tests in every active workspace copy at the same moment [EXEC-LOAD].
-runLoadedBaseline(ctx, baselineMillis, workspaces, trying) =
+runLoadedBaseline(ctx, baselineMillis, workspaces) =
     budget = probeBudget baselineMillis
-    fibers = mapList workspaces (\ws => spawn(deadline: budget) probeOne(ctx, baselineMillis, trying, ws))
+    fibers = mapList workspaces (\ws => spawn(deadline: budget) probeOne(ctx, baselineMillis, ws))
     mapList fibers (\f => await f ?: Timed(verdict = RuntimeError(_0 = "probe fiber failed"), buildMillis = 0, testMillis = 0))
 
 slowestLoaded results =
@@ -91,7 +89,7 @@ downgradeNote(actual, requested) =
 singleWorkerList(a, ctx, requested, prior) =
     match requested == 1
         true => Success(value = [ctx.workspace])
-        false => makeFreshWorkspaces(a.root, ctx.exec.scratch, prior, 1)
+        false => makeFreshWorkspaces(a.root, ctx.scratch, prior, 1)
 
 poolDrift(workspaces, files) =
     firstRefusalOf(workspaces, \ws => workspaceDrift(ws.root, files))
@@ -105,8 +103,8 @@ provePool(a, ctx, requested, trying, prior) =
             use workspaces <- andThen (singleWorkerList(a, ctx, requested, prior))
             Success(value = ProvedPool(workspaces = workspaces, deadlines = ctx.deadlines, note = downgradeNote(1, requested)))
         false =>
-            use active <- andThen (makeFreshWorkspaces(a.root, ctx.exec.scratch, prior, trying))
-            results = runLoadedBaseline(ctx, a.baselineMillis, active, trying)
+            use active <- andThen (makeFreshWorkspaces(a.root, ctx.scratch, prior, trying))
+            results = runLoadedBaseline(ctx, a.baselineMillis, active)
             match poolDrift(active, ctx.files)
                 Some why => Error(message = why)
                 _ =>

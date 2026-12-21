@@ -5,6 +5,7 @@ default_namespace = "mutantkit_engine"
 
 [package]
 name = "@mutantkit/engine"
+version = "0.3.0"
 license = "MIT"
 summary = "The MutantKit engine: applies mutants in a workspace copy, judges outcomes and scores them"
 keywords = ["testing", "mutation-testing", "engine"]

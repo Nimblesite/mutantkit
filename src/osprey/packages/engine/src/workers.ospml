@@ -69,15 +69,14 @@ nextCrashCount(beside, crashes, out) =
                 true => wrapAdd crashes 1
                 false => 0
 
-// Write the mutant into this worker's copy, run the commands with unique per-worker status files, put the original
-// back [EXEC-WORKSPACE] [RUNNER-COMMAND-EXEC].
-judgeInWorkspace(ctx, ws, who, job) =
+// Write the mutant into this worker's copy, run the commands directly via `spawnArgv`, put the original back
+// [EXEC-WORKSPACE] [RUNNER-COMMAND-EXEC].
+judgeInWorkspace(ctx, ws, job) =
     start = monotonicMillis ()
-    exec = Exec(helper = ctx.exec.helper, scratch = ctx.exec.scratch, statusName = "status-${who}-${job.index}")
     match editIn(ws, "${ctx.out}/workspace/worker-${ws.worker}", job.mutant)
         Error why => Success(value = JobOutcome(result = resultSince(job.mutant, unappliedStatus why, start), ran = false, crashed = false))
         Success e =>
-            use status <- andThen (withEdit(ws, ctx.files, e, \w => (runCommands(exec, ctx.commands, ctx.deadlines, w.root)).verdict))
+            use status <- andThen (withEdit(ws, ctx.files, e, \w => (runCommands(ctx.commands, ctx.deadlines, w.root)).verdict))
             Success(value = JobOutcome(result = resultSince(job.mutant, status, start), ran = true, crashed = isRunnerCrash status))
 
 doneReply(beside, ws, job, crashes, out) =
@@ -87,7 +86,7 @@ doneReply(beside, ws, job, crashes, out) =
 // Run one mutant inside a bounded fiber and always post a reply to `doneCh`, so a cancelled or budget-exceeded
 // worker never leaves `coordLoop` waiting forever [EXEC-WORKERS].
 runOneJob(ctx, beside, ws, doneCh, job, budget, crashes) =
-    inner = spawn(deadline: budget) judgeInWorkspace(ctx, ws, "w${ws.worker}", job)
+    inner = spawn(deadline: budget) judgeInWorkspace(ctx, ws, job)
     reply = match await inner
         Error _ => WorkerFailed(_0 = "worker ${ws.worker} stopped without replying (exceeded ${budget} ms budget) on `${job.mutant.id}` [EXEC-WORKERS]")
         Success res =>

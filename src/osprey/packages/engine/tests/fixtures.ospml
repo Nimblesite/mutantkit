@@ -94,9 +94,6 @@ writeRunFolder(name, text) =
 reportOf(name, events, extra) =
     cliMain (listConcat ["report", writeRunFolder(name, eventsText events ?: "ENCODE FAILED")] extra)
 
-// The helper every run test uses: the build's `mutantkit-exec`, named by MUTANTKIT_EXEC.
-helperForTests () = env "MUTANTKIT_EXEC" ?: "mutantkit-exec"
-
 cleanBase () = succeeds (removeTree (wsBase ()))
 
 // Every one of `needles` is somewhere in `text`.

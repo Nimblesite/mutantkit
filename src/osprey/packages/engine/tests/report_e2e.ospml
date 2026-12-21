@@ -190,7 +190,10 @@ testScoreAndExit () =
 
 checkCompileHonesty(k, ce, ig, na, full) =
     biased = listConcat [k] (repeat(36, ce))
-    cases = [scoreCase([ce], [], 2, na), scoreCase([ce, ig, ig, ig, ig], [], 2, na), scoreCase(biased, ["--threshold", "80"], 2, full), scoreCase([ce, k, k, k], [], 0, full), scoreCase([ce, ce, k, k, k, k, k], [], 2, full), scoreCase([ce, k, k, k], ["--max-compile-error", "24"], 2, full), scoreCase([ce, ce, k, k, k, k, k], ["--max-compile-error", "30", "--threshold", "50"], 0, full), scoreCase([ce], ["--max-compile-error", "100"], 0, na), scoreCase([k, k], ["--max-compile-error", "0"], 0, full), scoreCase([ce, k, k, k], ["--max-compile-error", "0"], 2, full), scoreCase([ce, k], ["--max-compile-error", "50"], 0, full)]
+    mce = \n => ["--max-compile-error", n]
+    q4 = [ce, k, k, k]
+    seven = [ce, ce, k, k, k, k, k]
+    cases = [scoreCase([ce], [], 2, na), scoreCase([ce, ig, ig, ig, ig], [], 2, na), scoreCase(biased, ["--threshold", "80"], 2, full), scoreCase(q4, [], 0, full), scoreCase(seven, [], 2, full), scoreCase(q4, mce "24", 2, full), scoreCase(seven, listConcat (mce "30") ["--threshold", "50"], 0, full), scoreCase([ce], mce "100", 0, na), scoreCase([k, k], mce "0", 0, full), scoreCase(q4, mce "0", 2, full), scoreCase([ce, k], mce "50", 0, full)]
     checkScoreList(20, cases, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     stream = mapList biased statusResult
     failsWith(reportOf("ce-msg", finishStream stream, ["--threshold", "80"]), "RUN FAILED: 36 of 37 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]")
@@ -202,7 +205,6 @@ checkOneRepMce(name, statuses, mce, wantCode, alertNeedle) =
 
 checkReportMceHtml(k, ce) =
     quarter = [ce, k, k, k]
-    checkOneRepMce("rep-mce-0", quarter, "0", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 0%)")
-    checkOneRepMce("rep-mce-24", quarter, "24", 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over 24%)")
+    forEachList [["rep-mce-0", "0"], ["rep-mce-24", "24"]] (\r => checkOneRepMce(at(r, 0), quarter, at(r, 1), 2, "RUN FAILED: 1 of 4 attempted mutants are CompileError (over ${at(r, 1)}%)"))
     checkOneRepMce("rep-mce-50", [ce, k], "50", 0, "")
     checkOneRepMce("rep-mce-100", [ce], "100", 0, "")

@@ -5,6 +5,7 @@ default_namespace = "mutantkit_model"
 
 [package]
 name = "@mutantkit/model"
+version = "0.3.0"
 license = "MIT"
 summary = "MutantKit contract types, mutant identity, and wire codecs generated from docs/models/mutation.td"
 keywords = ["testing", "mutation-testing", "model"]
