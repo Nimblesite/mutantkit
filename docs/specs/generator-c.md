@@ -26,7 +26,7 @@ Macro bodies are skipped naturally because `clang_tokenize` tokenizes only main-
 Arid ([FILTER-ARID]) and equivalence ([FILTER-EQUIV-RULES]) rules:
 
 - **Arid (`logging-call`):** standalone `printf`, `fprintf`, `puts`, `putchar`, and `perror` statements are emitted as `Ignored(Arid("logging-call"))`.
-- **Equivalence (`unreachable-block`):** mutants inside `if (0)` or `if (false)` branches are emitted as `Ignored(Equivalent)` only when the branch contains no `CXCursor_LabelStmt` (`goto` target). Soundness is proved in `generator-c/tests/conformance_e2e.ospml` by compiling and executing every `Equivalent`-skipped mutant and checking counterexamples with `goto` stay active.
+- **Equivalence (`unreachable-block`):** mutants inside `if (0)` or `if (false)` branches are emitted as `Ignored(Equivalent)` only for braced blocks or simple single statements containing no `CXCursor_LabelStmt` (`goto`), `CXCursor_CaseStmt` (`case`), or `CXCursor_DefaultStmt` (`default`) jump targets. Soundness is proved in `generator-c/tests/conformance_e2e.ospml` by compiling and executing every `Equivalent`-skipped mutant and checking counterexamples (`goto`, `switch` `case`/`default`, and braceless nested control statements) stay active.
 
 ## Conformance corpus and fixture
 

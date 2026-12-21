@@ -1742,7 +1742,15 @@ theorem changed_stamp_detects_hash_drift (d c : FileStamp) (discHash curHash : S
 
 /-- `arithSwapTypeSafe` in `generator-c/src/extract.ospml`: models C canonical operand types (`CXTypeKind`)
 for Rank 1 type-aware arithmetic swaps [GENERATOR-C] [GENERATOR-PARSER]. -/
-def cIsPtrOrArr (k : Nat) : Bool := k == 101 || k == 112 || k == 114
+def cIsPtrOrArr (k : Nat) : Bool := k == 101 || k == 112 || k == 114 || k == 115
+
+def cIsJumpLabel (k : Nat) : Bool := k == 201 || k == 203 || k == 204
+
+/-- `LabelStmt` (201), `CaseStmt` (203), and `DefaultStmt` (204) are all C jump targets that can enter an `if (0)`
+branch; `CompoundStmt` (202) is not a jump target [FILTER-EQUIV-RULES] [GENERATOR-C]. -/
+theorem c_jump_labels_include_goto_case_default :
+    cIsJumpLabel 201 = true ∧ cIsJumpLabel 203 = true ∧ cIsJumpLabel 204 = true ∧ cIsJumpLabel 202 = false := by
+  decide
 
 def cArithSwapSafe (isAddSub : Bool) (prevType nextType : Nat) : Bool :=
   let bothPtr := cIsPtrOrArr prevType && cIsPtrOrArr nextType

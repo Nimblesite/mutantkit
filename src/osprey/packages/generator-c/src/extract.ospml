@@ -7,7 +7,7 @@ type CExtractState =
     equiv : List<RangeRule>
     seenCalls : Map<string, bool>
 
-isPtrOrArr t = t == 101 || t == 112 || t == 114
+isPtrOrArr t = t == 101 || t == 112 || t == 114 || t == 115
 
 isScalarReturnType t = (t >= 3 && t <= 23) || t == 101 || t == 106
 
@@ -69,11 +69,33 @@ findSemiAtDepth(source, toks, idx, total, depth) =
                         false => depth
             findSemiAtDepth(source, toks, wrapAdd idx 1, total, nextDepth)
 
+stepParenDepth(txt, depth) =
+    match txt == "("
+        true => wrapAdd depth 1
+        false =>
+            match txt == ")"
+                true => wrapSub depth 1
+                false => depth
+
+isNestedControlTok txt =
+    txt == "if" || txt == "for" || txt == "while" || txt == "switch" || txt == "do" || txt == "{" || txt == "}"
+
+findSimpleStmtSemi(source, toks, idx, total, depth) =
+    txt = tokText(source, tokAt(toks, idx))
+    match (depth == 0 && isNestedControlTok txt) || wrapAdd idx 1 >= total
+        true => -1
+        false =>
+            match depth == 0 && txt == ";"
+                true => idx
+                false => findSimpleStmtSemi(source, toks, wrapAdd idx 1, total, stepParenDepth(txt, depth))
+
+isJumpLabelKind k = k == 201 || k == 203 || k == 204
+
 hasLabelInRange(toks, idx, endIdx) =
     match idx > endIdx
         true => false
         false =>
-            match (tokAt(toks, idx)).curKind == 201
+            match isJumpLabelKind (tokAt(toks, idx)).curKind
                 true => true
                 false => hasLabelInRange(toks, wrapAdd idx 1, endIdx)
 
@@ -131,7 +153,7 @@ maybeDeadBranchEquiv(source, toks, closeIdx, total, condTxt, st) =
             firstBody = tokAt(toks, bodyStart)
             bodyEndIdx = match tokText(source, firstBody) == "{"
                 true => findMatchingDelim(source, toks, bodyStart, total, "{", "}", 0)
-                false => findSemiAtDepth(source, toks, bodyStart, total, 0)
+                false => findSimpleStmtSemi(source, toks, bodyStart, total, 0)
             bodyEnd = tokAt(toks, bodyEndIdx)
             ok = bodyEndIdx > bodyStart && validRange(source, firstBody.lo, bodyEnd.hi) && !hasLabelInRange(toks, bodyStart, bodyEndIdx)
             match ok
@@ -176,9 +198,9 @@ aridCallRule name =
         true => Some(value = "logging-call")
         false => None
 
-maybeCallSite(source, toks, idx, total, t, st) =
+maybeCallSite(source, toks, idx, total, pDepth, t, st) =
     key = "${t.curLo}:${t.curHi}"
-    match mapContains(st.seenCalls, key) || !validRange(source, t.curLo, t.curHi)
+    match pDepth != 0 || mapContains(st.seenCalls, key) || !validRange(source, t.curLo, t.curHi)
         true => st
         false =>
             prevIdx = findTokEndingAt(toks, wrapSub idx 1, t.curLo)
@@ -198,18 +220,18 @@ maybeBoolLitSite(t, txt, st) =
         true => addSite(st, mkSimpleSite("lit", t.lo, t.hi, txt))
         false => st
 
-visitPunctToken(source, toks, idx, t, txt, st) =
+visitPunctToken(source, toks, idx, pDepth, t, txt, st) =
     match t.curKind
         114 => maybeBinarySite(toks, idx, t, txt, st)
         112 => maybeUnarySite(source, toks, idx, t, txt, st)
-        103 => maybeCallSite(source, toks, idx, listLength toks, t, st)
+        103 => maybeCallSite(source, toks, idx, listLength toks, pDepth, t, st)
         _ => st
 
-visitCodeToken(source, toks, idx, total, st) =
+visitCodeToken(source, toks, idx, total, pDepth, st) =
     t = tokAt(toks, idx)
     txt = tokText(source, t)
     match t.tokKind == 0
-        true => visitPunctToken(source, toks, idx, t, txt, st)
+        true => visitPunctToken(source, toks, idx, pDepth, t, txt, st)
         false =>
             match t.curKind == 205 && t.tokKind == 1 && txt == "if"
                 true => maybeIfSite(source, toks, idx, total, st)
@@ -218,15 +240,18 @@ visitCodeToken(source, toks, idx, total, st) =
                         true => maybeReturnSite(source, toks, idx, total, t, st)
                         false => maybeBoolLitSite(t, txt, st)
 
-walkCodeTokensAcc(source, toks, idx, total, st) =
+walkCodeTokensAcc(source, toks, idx, total, pDepth, st) =
     match idx >= total
         true => st
-        false => walkCodeTokensAcc(source, toks, wrapAdd idx 1, total, visitCodeToken(source, toks, idx, total, st))
+        false =>
+            nextSt = visitCodeToken(source, toks, idx, total, pDepth, st)
+            nextDepth = stepParenDepth(tokText(source, tokAt(toks, idx)), pDepth)
+            walkCodeTokensAcc(source, toks, wrapAdd idx 1, total, nextDepth, nextSt)
 
 extractFromTokens(source, allToks) =
     comments = collectComments(source, allToks)
     enclosing = collectEnclosing(source, allToks)
     codeToks = filterList allToks (\t => !isCommentTok t)
     init = CExtractState(sites = [], arid = [], equiv = [], seenCalls = Map ())
-    done = walkCodeTokensAcc(source, codeToks, 0, listLength codeToks, init)
+    done = walkCodeTokensAcc(source, codeToks, 0, listLength codeToks, 0, init)
     ParsedSource(sites = done.sites, enclosing = enclosing, comments = comments, arid = done.arid, equiv = done.equiv)
