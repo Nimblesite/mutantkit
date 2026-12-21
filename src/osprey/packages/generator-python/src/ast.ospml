@@ -1,20 +1,8 @@
 // Invocation of `python3 -I` and strict JSON + byte-span validation [GENERATOR-PARSER] [GENERATOR-EXAMPLES] [SAFETY-INPUT].
 
-type PySite =
-    kind : string
-    lo : int
-    hi : int
-    innerLo : int
-    innerHi : int
-    token : string
-
 type PyParsedFile =
     jobFile : JobFile
-    sites : List<PySite>
-    enclosing : List<ByteRange>
-    comments : List<ByteRange>
-    arid : List<RangeRule>
-    equiv : List<RangeRule>
+    parsed : ParsedSource
 
 filePathAt(files, idxStr) =
     idx = parseInt idxStr ?: -1
@@ -44,11 +32,7 @@ reqStrField(obj, key, relPath) =
     mapErr(jsonReqField(obj, key, jsonText), \_ => "invalid '${key}' in python ast for '${relPath}'")
 
 checkBounds(source, lo, hi, allowEmpty, relPath, label) =
-    okLen = match allowEmpty
-        true => lo <= hi
-        false => lo < hi
-    ok = lo >= 0 && okLen && hi <= byteLength source && isCharBoundary(source, lo) && isCharBoundary(source, hi)
-    match ok
+    match validByteSpan(source, lo, hi, allowEmpty)
         true => Success(value = ByteRange(lo = lo, hi = hi))
         false => Error(message = "invalid ${label} span ${lo}..${hi} in python ast for '${relPath}'")
 
@@ -77,7 +61,7 @@ decodeRuleItem(item, source, relPath, label) =
         false => Error(message = "empty ${label} rule name in python ast for '${relPath}'")
 
 mkSite(kind, r, tok) =
-    PySite(kind = kind, lo = r.lo, hi = r.hi, innerLo = r.lo, innerHi = r.hi, token = tok)
+    AstSite(kind = kind, lo = r.lo, hi = r.hi, innerLo = r.lo, innerHi = r.hi, token = tok)
 
 checkTokenSpan(source, lo, hi, tok, relPath, detail) =
     match verifySpanBytes(source, lo, hi, tok)
@@ -96,7 +80,7 @@ decodeUnaryRest(item, tok, r, source, relPath) =
     use inner <- andThen (reqSpan(item, "is", "ie", source, false, relPath, "unary inner"))
     ok = verifySpanBytes(source, r.lo, wrapAdd r.lo (byteLength tok), tok) && r.lo <= inner.lo && inner.hi <= r.hi
     match ok
-        true => Success(value = PySite(kind = "un", lo = r.lo, hi = r.hi, innerLo = inner.lo, innerHi = inner.hi, token = tok))
+        true => Success(value = AstSite(kind = "un", lo = r.lo, hi = r.hi, innerLo = inner.lo, innerHi = inner.hi, token = tok))
         false => Error(message = "unary span mismatch at ${r.lo}..${r.hi} in python ast for '${relPath}'")
 
 decodeSiteItem(item, source, relPath) =
@@ -133,7 +117,7 @@ decodeParsedFile(obj, jf) =
             use comments <- andThen (decodeFileField(obj, "comments", jf, decodeCommentRange))
             use arid <- andThen (decodeRuleField(obj, "arid", jf))
             use equiv <- andThen (decodeRuleField(obj, "equiv", jf))
-            Success(value = PyParsedFile(jobFile = jf, sites = sites, enclosing = enclosing, comments = comments, arid = arid, equiv = equiv))
+            Success(value = PyParsedFile(jobFile = jf, parsed = ParsedSource(sites = sites, enclosing = enclosing, comments = comments, arid = arid, equiv = equiv)))
 
 decodeBatchAcc(rawItems, files, acc) =
     match rawItems

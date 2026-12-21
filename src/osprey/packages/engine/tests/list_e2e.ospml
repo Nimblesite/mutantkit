@@ -36,6 +36,7 @@ testCliList () =
     // M5 + N4: non-UTF-8 and NUL-containing source files are refused at discovery naming the file [SAFETY-INPUT].
     failsWith(listWith(project, "alpha", ".bin", reply), "source file `sub/blob.bin` is not valid UTF-8 [SAFETY-INPUT]")
     checkBadSourceBytes(project, reply)
+    checkListScratchAndCleanup(project, reply)
     expectListCode("${project}/gone", reply, 2)
     expectListCode(project, "${project}/absent.json", 2)
     usage = "2|${usageText ()}"
@@ -246,3 +247,18 @@ checkBadUtf8ScopeLead(project, reply, rawEsc, lead) =
     badSrc = bytesFromList("cli-bad-${lead}.bin", [102, 111, 111, lead, 27, 91, 51, 49, 109, 73, 78, 74, 47, 46, 46])
     out = listExec(project, ["--source", badSrc], ["cat", reply])
     expect [out.code == 2, has(out.text, rawEsc), has(out.text, "foo\\x${hexByte lead}\\x1b[31mINJ/..")] [true, false, true]
+
+// NL3: concurrent `mutantkit list` scratch slot collisions advance to the next exclusive slot, and cleanup errors
+// are surfaced instead of silently swallowed [SAFETY-CLEANUP] [CLI-COMMANDS].
+checkListScratchAndCleanup(project, reply) =
+    base = wsBase ()
+    prefix = "${base}/list-slot"
+    succeeds (makeDirExclusive "${prefix}-0")
+    claimed = claimListScratch(prefix, 0)
+    expect claimed (Success(value = "${prefix}-1"))
+    expect (isResultOk (claimListScratch(prefix, 64))) false
+    expect (finishList([], Success(value = Generation(mutants = [], skipped = [])), Error(message = "cleanup blocked"))) (Error(message = "cleanup blocked"))
+    expect (isResultOk (finishList([], Error(message = "gen failed"), Error(message = "cleanup blocked")))) false
+    f1 = spawn(deadline: 30000) listSrc(project, reply)
+    f2 = spawn(deadline: 30000) listSrc(project, reply)
+    expect [(await f1 ?: CliOutcome(code = 2, text = "")).code, (await f2 ?: CliOutcome(code = 2, text = "")).code] [0, 0]

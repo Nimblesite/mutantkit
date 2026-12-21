@@ -57,13 +57,14 @@ verifyConformanceErrorControls(compiler, dir) =
     expectErrContaining(runCompilerCheck("/nonexistent-osprey-check-bin", [], "fallback"), "No such file")
     verifyShareRoundingControls ()
 
+assertOspreyFixtureZero(compiler, dir, rel, repoRel, lang, exact) =
+    assertZeroCompileErrors(runOspreyConformance(compiler, dir, [ce(rel, readRepoFile repoRel, lang)]), exact, exact)
+
 testCompileShareConformance () =
     compiler = pinnedCompiler ()
     dir = freshDir "osprey-conform-share"
-    calcSrc = readRepoFile "tests/fixtures/conform/osprey/project/src/calc.ospml"
-    assertZeroCompileErrors(runOspreyConformance(compiler, dir, [ce("calc.ospml", calcSrc, "osprey-ml")]), 12, 12)
-    pricingSrc = readRepoFile "tests/fixtures/conform/osprey-default/project/src/pricing.osp"
-    assertZeroCompileErrors(runOspreyConformance(compiler, dir, [ce("pricing.osp", pricingSrc, "osprey")]), 16, 16)
+    assertOspreyFixtureZero(compiler, dir, "calc.ospml", "tests/fixtures/conform/osprey/project/src/calc.ospml", "osprey-ml", 12)
+    assertOspreyFixtureZero(compiler, dir, "pricing.osp", "tests/fixtures/conform/osprey-default/project/src/pricing.osp", "osprey", 16)
     multi = [ce("clean.osp", ospreyCleanDefaultFixture (), "osprey"), ce("clean.ospml", ospreyCleanMlFixture (), "osprey-ml")]
     assertZeroCompileErrors(runOspreyConformance(compiler, dir, multi), 0, 30)
     verifyPinnedTypedFailures(compiler, dir)

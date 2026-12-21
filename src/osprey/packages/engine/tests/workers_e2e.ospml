@@ -50,15 +50,18 @@ workerProject () =
     writeFiles(project, [["par.sh", parallelScript ()], ["crash.sh", crashScript ()], ["interleaved.sh", interleavedCrashScript ()], ["lockevents.sh", lockEventsScript ()], ["load.sh", loadScript ()], ["conflict.sh", conflictScript ()], ["slowload.sh", slowLoadScript ()], ["coldbuild.sh", coldBuildScript ()], ["incbuild.sh", incBuildScript ()], ["racebuild.sh", raceBuildScript ()], ["conccrash.sh", concCrashScript ()]])
     project
 
-numEdits(ids, make) = mapList ids make
+sixIds () = ["0", "1", "2", "3", "4", "5"]
+
+indexedCalcEdits(ids, idPre, start, endPos, orig, replPre) =
+    mapList ids (\i => calcEdit("${idPre}${i}", start, endPos, orig, "${replPre}${i}"))
 
 taggedMutants () =
-    numEdits(["0", "1", "2", "3"], \i => calcEdit("m${i}", 22, 24, "10", "M${i}"))
+    indexedCalcEdits(["0", "1", "2", "3"], "m", 22, 24, "10", "M")
 
 allSurvived () = ["m0:survived", "m1:survived", "m2:survived", "m3:survived"]
 
 sixMutants () =
-    numEdits(["0", "1", "2", "3", "4", "5"], \i => calcEdit("c${i}", 22, 24, "10", "2${i}"))
+    indexedCalcEdits(sixIds (), "c", 22, 24, "10", "2")
 
 // Same mutants under --jobs 1, --jobs 4, --jobs 10 and default --jobs produce identical ordered events and reports;
 // 4 sleeping mutants run concurrently across 4 workspaces; 0 runnable mutants finish cleanly under --jobs 4.
@@ -141,7 +144,7 @@ checkJobsPair(project, base, mutants, wantSig, code, threshold, tag, suffix, cmd
 // N3: concurrent-only RuntimeError (load/OOM killing mutated workers beside each other) must not retire workers
 // before alone judging: --jobs 1 and --jobs 2 must agree with identical 100% killed verdicts [EXEC-LOAD] [EXEC-WORKERS].
 checkConcurrentRuntimeHonesty(project, base) =
-    killSix = numEdits(["0", "1", "2", "3", "4", "5"], \i => calcEdit("k${i}", 10, 11, "+", "-${i}"))
+    killSix = indexedCalcEdits(sixIds (), "k", 10, 11, "+", "-")
     wantSig = ["k0:killed", "k1:killed", "k2:killed", "k3:killed", "k4:killed", "k5:killed"]
     checkJobsPair(project, base, killSix, wantSig, 0, "100", "n3-j", "", \d => thenTest ["sh", "conccrash.sh", freshDir "${base}/${d}"])
 

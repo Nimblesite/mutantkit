@@ -93,7 +93,7 @@ testRunJudgesEveryMutant () =
     expect [textOf "${project}/calc.src", textOf "${project}/data é.src"] [calcText (), dataText ()]
     noWorkspace "${wsBase ()}/main"
     events = textOf "${wsBase ()}/main/${eventsFileName ()}"
-    hasAll(events, ["\"contentHash\":\"0d0ce1eb20f9641b6d7543a2d357affd0a1c756697abe96298d7c1caa27eb186\"", "\"contentHash\":\"4eb27dba8a4acf09d8f23ff4b245db725d4cd9e67f5b859a622779078e798e6f\"", "\"total\":9,\"toRun\":8", "\"BaselineFinished\"", "\"RunFinished\"", "\"name\":\"command\",\"version\":\"0.3.0\"", "\"distinguishesBuild\":true"])
+    hasAll(events, ["\"contentHash\":\"0d0ce1eb20f9641b6d7543a2d357affd0a1c756697abe96298d7c1caa27eb186\"", "\"contentHash\":\"4eb27dba8a4acf09d8f23ff4b245db725d4cd9e67f5b859a622779078e798e6f\"", "\"total\":9,\"toRun\":8", "\"BaselineFinished\"", "\"RunFinished\"", "\"name\":\"command\",\"version\":\"0.4.0\"", "\"distinguishesBuild\":true"])
     json = textOf "${wsBase ()}/main/${elementsFileName ()}"
     hasAll(json, ["\"statusReason\":\"the build command exited 4\"", "\"statusReason\":\"the build command ran past its deadline of ", "\"statusReason\":\"arid: logging\"", "\"status\":\"Timeout\""])
     expect (count(events, "\"MutantFinished\"")) 9
@@ -246,7 +246,7 @@ testRunFolderAliases () =
     succeeds (makeDir "${base}/other")
     linkEach(base, [[project, "alias"]])
     aliases = [[project, "${base}/other/../project/runs"], [project, "${base}/alias/runs"], ["${base}/alias", "${project}/runs"], [relativeTo project, "${project}/runs"], [project, "${relativeTo project}/runs"]]
-    forEachList aliases (\a => expect (outcomeText (runInto(listGet a 0 ?: "", listGet a 1 ?: ""))) (insideText(listGet a 0 ?: "", listGet a 1 ?: "")))
+    forEachList aliases (\a => expect (outcomeText (runInto(at(a, 0), at(a, 1)))) (insideText(at(a, 0), at(a, 1))))
     forEachList ["${base}/..", "${base}/.", "/", "${base}/other/.."] (\o => failsWith(runInto(project, o), "segment; name a new folder"))
     forEachList ["${base}/alias", "${base}/alias/"] (\o => failsWith(runInto(project, o), "already exists; a run starts from a new folder"))
     expect ((runInto("${base}/absent", "${base}/fromabsent")).code) 2

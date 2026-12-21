@@ -2,18 +2,10 @@
 
 generatorName () = "mutantkit-python"
 
-generatorVersion () = "0.3.0"
+generatorVersion () = "0.4.0"
 
-allOperatorSpecs () = [
-arithSwapSpec (),
-relBoundarySpec (),
-relNegateSpec (),
-logicalSwapSpec("and", "or"),
-boolLiteralSpec("True", "False"),
-unaryRemoveSpec (),
-condForceSpec (),
-callRemoveSpec "Replace unused call statement with pass"
-]
+allOperatorSpecs () =
+    listConcat (coreBinarySpecs("and", "or")) [boolLiteralSpec("True", "False"), unaryRemoveSpec (), condForceSpec (), callRemoveSpec "Replace unused call statement with pass"]
 
 describeGeneratorInfo () =
     buildGeneratorInfo(generatorName (), generatorVersion (), ["python"], [".py"], allOperatorSpecs ())

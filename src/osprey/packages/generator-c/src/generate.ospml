@@ -1,0 +1,13 @@
+// Rank 1 C mutation generator orchestration over libclang [GENERATOR-EXAMPLES] [GENERATOR-CONTRACT] [GENERATOR-C].
+
+emitOneCFile(flags, jf, enabled, acc) =
+    use toks <- andThen (parseCFileWithFlags(jf.absPath, jf.sourceFile.path, flags))
+    emitParsedSource(generatorName (), jf, "//", extractFromTokens(jf.source, toks), allOperatorSpecs (), enabled, (\(spec, site) => siteCandidatesCommon(jf.source, spec, site, ["1", "0"], "(void)0", "0")), acc)
+
+runCFiles(canonRoot, cfg, files, enabled) =
+    use _ <- andThen (checkOnlyLanguage("c", generatorName (), files))
+    flags = defaultClangFlags(canonRoot, cfg.flags)
+    emitItemsLoop(files, emptyGenAcc (), (\(jf, acc) => emitOneCFile(flags, jf, enabled, acc)))
+
+generateJob(cfg, job) =
+    runGeneratorJobWithRoot(job, (\(canonRoot, files, enabled) => runCFiles(canonRoot, cfg, files, enabled)))

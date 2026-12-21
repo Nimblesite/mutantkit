@@ -1,7 +1,7 @@
 // `mutantkit run`: discover, read the generator's reply, copy the project, baseline, then each mutant in the copy,
 // writing every event to the run folder as it happens [EXEC-PIPELINE] [REPORT-EVENTS] [SAFETY-SOURCE-UNTOUCHED].
 
-engineVersion () = "0.3.0"
+engineVersion () = "0.4.0"
 
 // Everything the mutant loop needs, fixed once the baseline is green.
 type RunContext =

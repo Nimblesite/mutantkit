@@ -89,7 +89,7 @@ refusalCases(compiler, dir, okHash, badUtf8, badUtf8Trunc, brokenOsp, unusedSup)
     rc(compiler, dir, "sample.ts", "typescript", sha256Hex (tsFixture ()), "unsupported language"),
     rc(compiler, dir, "sample.dart", "dart", sha256Hex (dartFixture ()), "unsupported language")
     ]
-    badUtf8Cases = mapList [["bad_utf8.osp", "osprey", sha256Bytes badUtf8], ["bad_trunc.ospml", "osprey-ml", sha256Bytes badUtf8Trunc]] (\c => rc(compiler, dir, listGet c 0 ?: "", listGet c 1 ?: "", listGet c 2 ?: "", "UTF-8"))
+    badUtf8Cases = mapList [["bad_utf8.osp", "osprey", sha256Bytes badUtf8], ["bad_trunc.ospml", "osprey-ml", sha256Bytes badUtf8Trunc]] (\c => rc(compiler, dir, strAt(c, 0), strAt(c, 1), strAt(c, 2), "UTF-8"))
     core = [
     rc(compiler, "/nonexistent-mk-ospast-root/deep/sub", "ok.osp", "osprey", okHash, "invalid project root"),
     rc(compiler, "${dir}/ok.osp", "ok.osp", "osprey", okHash, "invalid project root"),

@@ -67,9 +67,12 @@ requireNonEmpty(count, msg) =
         true => Error(message = msg)
         false => Success(value = count)
 
+verifyCorpusBaseline(label, genName, sources, checkFn) =
+    use _ <- andThen (requireNonEmpty(listLength sources, "${label} corpus for ${genName} has no source files"))
+    checkBaselineSources(sources, checkFn)
+
 checkCorpusCompileShare(genName, sources, mutants, compileFn) =
-    use _ <- andThen (requireNonEmpty(listLength sources, "conformance corpus for ${genName} has no source files"))
-    use _ <- andThen (checkBaselineSources(sources, compileFn))
+    use _ <- andThen (verifyCorpusBaseline("conformance", genName, sources, compileFn))
     use _ <- andThen (requireNonEmpty(listLength mutants, "conformance corpus for ${genName} produced 0 default mutants"))
     compileMutantsAcc(genName, sources, mutants, compileFn, 0, [])
 
@@ -117,3 +120,24 @@ verifyCompilePins(report, pinnedNames) =
     match hasDuplicateStrings sortedPins
         true => Error(message = "duplicate compile-error pin in ${report.generator}")
         false => verifyPinSets(report, sortedPins)
+
+isEquivalentSkip s =
+    match s.reason
+        Equivalent _ => true
+        _ => false
+
+checkEquivMutantsAcc(genName, sources, equivSkipped, oracleFn, checked) =
+    match equivSkipped
+        [] => Success(value = checked)
+        [s, ...tail] =>
+            use src <- andThen (findCorpusSource(sources, s.mutant.file))
+            use spliced <- andThen (applyMutantSpan(src, s.mutant))
+            use _ <- andThen (mapErr(oracleFn(s.mutant.file, spliced), \err => "unsound equivalence rule in ${genName} for ${mutantPinName s.mutant}: ${err}"))
+            checkEquivMutantsAcc(genName, sources, tail, oracleFn, wrapAdd checked 1)
+
+// Prove every `Equivalent`-skipped mutant in a soundness corpus preserves the baseline oracle [FILTER-EQUIV-RULES].
+checkEquivalenceSoundness(genName, sources, gen, oracleFn) =
+    use _ <- andThen (verifyCorpusBaseline("equivalence soundness", genName, sources, oracleFn))
+    equivSkipped = filterList gen.skipped isEquivalentSkip
+    use _ <- andThen (requireNonEmpty(listLength equivSkipped, "equivalence soundness corpus for ${genName} produced 0 Equivalent skips"))
+    checkEquivMutantsAcc(genName, sources, equivSkipped, oracleFn, 0)

@@ -1,0 +1,61 @@
+// End-to-end tests for all 9 C operators, type-aware guards, arid/equiv filters, suppressions, UTF-8, and CLI binary
+// [GENERATOR-C] [OPERATOR-DEFAULT-SET] [FILTER-ARID] [FILTER-SUPPRESS] [FILTER-EQUIV-RULES].
+
+skipReasonMatches(s, wantLine, wantArid) =
+    match s.reason
+        Equivalent _ => wantLine > 0 && s.mutant.span.startLine == wantLine
+        Arid r => wantArid != "" && r == wantArid
+        _ => false
+
+hasEquivAtLine(skipped, line) = hasSkipMatching(skipped, \s => skipReasonMatches(s, line, ""))
+
+verifyRichCMutants(src, gen) =
+    muts = gen.mutants
+    skips = gen.skipped
+    assertUniqueMutants muts
+    verifyCoreBinaryOperators(muts, ["&&->||", "||->&&"])
+    expectMutantEdits(muts, [["true", "false"], ["!flag", "flag"], ["r5 && !flag", "1"], ["r5 && !flag", "0"], ["diff", "0"]])
+    // Type-aware guards: `p + 1` -> `p - 1` allowed; `1 + p` -> `1 - p`, `p - q` -> `p + q`, and struct `return b` skipped.
+    expect [hasMutantAt(muts, 33, "core/arithmetic.swap"), hasMutantAt(muts, 34, "core/arithmetic.swap"), hasMutantAt(muts, 54, "core/return.default"), hasMutantAt(muts, 46, "core/arithmetic.swap")] [false, false, false, true]
+    expect [hasSkipMatching(skips, \s => skipReasonMatches(s, 0, "logging-call")), hasEquivAtLine(skips, 38), hasEquivAtLine(skips, 46)] [true, true, false]
+    forEachList muts (\m => expect (byteLength (spliceMutant(src, m)) > 0) true)
+
+testCOperatorsFiltersAndStability () =
+    dir = freshDir "c-ops"
+    richSrc = richCFixture ()
+    edgeSrc = utf8AndBoundaryCFixture ()
+    writeSpecs(dir, [FileSpec(fileName = "rich.c", body = richSrc), FileSpec(fileName = "edges.c", body = edgeSrc)])
+    sfRich = fileEntryText("rich.c", richSrc, "c")
+    sfEdge = fileEntryText("edges.c", edgeSrc, "c")
+    reqAll = defaultGenReq(dir, [sfRich, sfEdge])
+    reqArith = Generate(_0 = GenerateJob(root = dir, files = [sfRich], operatorIds = ["core/arithmetic.swap"]))
+    reqWeave = Weave(_0 = WeaveJob(root = dir, file = sfRich, mutantIds = []))
+    replies = runCReqs(["-Wunused-variable"], [DescribeGenerator, reqAll, reqAll, reqArith, reqWeave, StopGenerator, DescribeGenerator])
+    verifyDescribeDeterminismAndWeave(replies, 5, 4, expectCDescribed, generatorName ())
+    gen = unwrapGen (replyAt(replies, 1))
+    richGen = Generation(mutants = mutantsForFile(gen.mutants, "rich.c"), skipped = filterList gen.skipped (\s => s.mutant.file == "rich.c"))
+    verifyRichCMutants(richSrc, richGen)
+    edgeMuts = mutantsForFile(gen.mutants, "edges.c")
+    edgeSkips = filterList gen.skipped (\s => s.mutant.file == "edges.c")
+    expect [hasSuppressedReason(edgeSkips, "edges.c", 13, "intentional"), hasSuppressedReason(edgeSkips, "edges.c", 13, "stacked")] [true, true]
+    expectMutantEdits(edgeMuts, [["-a", " a"], ["-a", " 0"], ["touch(a)", "(void)0"]])
+    // Only arithmetic.swap requested in reqArith.
+    arithOnly = genMutantsAt(replies, 3)
+    expect (foldList arithOnly true (\(ok, m) => ok && m.operatorId == "core/arithmetic.swap")) true
+    dropResult (removeTree dir)
+
+testCCliAndCompiledBinary () =
+    dir = freshDir "c-cli"
+    // Exercise both branches of `sdkFlagsFor` / `firstDir` across macOS and Linux.
+    expect (sdkFlagsFor []) []
+    expect (sdkFlagsFor ["", "/nonexistent-mk-dir", dir]) ["-isysroot", dir]
+    // Exercise warning-only diagnostic path (`sev < 3`).
+    warnSrc = "int warn_fn(int x) {\n    int unused = 9;\n    return x + 1;\n}\n"
+    writeEntry(dir, "warn.c", warnSrc)
+    warnReplies = runCReqs(["-Wunused-variable"], [defaultGenReq(dir, [fileEntryText("warn.c", warnSrc, "c")]), StopGenerator])
+    expect (listLength (genMutantsAt(warnReplies, 0)) >= 2) true
+    badCases = [["--unknown"], ["--flag"], ["--protocol"], ["--protocol", "tdbin"]]
+    okCases = [[], ["--protocol", "json"], ["--flag", "-Wall", "--flag", "-std=c11"]]
+    src = "void g(void);\nvoid f(void) { g(); }\n"
+    verifyCliBinarySuite(pinnedCompiler (), dir, "generator-c", "mutantkit-c", badCases, okCases, parseCCliArgs, ["--protocol", "json"], "f.c", src, "c", expectCDescribed, describeGeneratorInfo, (\job => generateJob(CGeneratorConfig(flags = []), job)))
+    dropResult (removeTree dir)

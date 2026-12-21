@@ -131,3 +131,81 @@ compareSkipped(a, b) = compareMutant(a.mutant, b.mutant)
 
 sortGeneration(mutants, skipped) =
     Generation(mutants = listSortBy(mutants, compareMutant), skipped = listSortBy(skipped, compareSkipped))
+
+type AstSite =
+    kind : string
+    lo : int
+    hi : int
+    innerLo : int
+    innerHi : int
+    token : string
+
+type ParsedSource =
+    sites : List<AstSite>
+    enclosing : List<ByteRange>
+    comments : List<ByteRange>
+    arid : List<RangeRule>
+    equiv : List<RangeRule>
+
+type GenAcc =
+    mutants : List<Mutant>
+    skipped : List<Skipped>
+
+emptyGenAcc () = GenAcc(mutants = [], skipped = [])
+
+siteCandidatesCommon(source, spec, site, condTargets, callRepl, retRepl) =
+    match site.kind == coreSpecSiteKind spec.id
+        false => []
+        true =>
+            match site.kind
+                "un" => [sepEdit(source, site.lo, site.hi, sliceSpan(source, site.lo, site.hi), sliceSpan(source, site.innerLo, site.innerHi), spec)]
+                "cond" => condTargetCandidates(source, site.lo, site.hi, condTargets, spec)
+                "ret" => [sepEdit(source, site.lo, site.hi, site.token, retRepl, spec)]
+                "call" => [mkEdit(site.lo, site.hi, sliceSpan(source, site.lo, site.hi), callRepl, spec)]
+                _ => tokenCandidatesFor(site.lo, site.hi, site.token, spec)
+
+emitParsedSource(genName, jf, marker, parsed, specs, enabled, siteFn, acc) =
+    candidates = collectCandidatesForSpecs(specs, parsed.sites, enabled, siteFn)
+    emitFileToAcc(genName, jf, marker, parsed.enclosing, parsed.comments, parsed.arid, parsed.equiv, candidates, acc)
+
+checkOnlyLanguage(wantLang, genName, files) =
+    match files
+        [] => Success(value = 0)
+        [jf, ...tail] =>
+            match jf.sourceFile.language == wantLang
+                true => checkOnlyLanguage(wantLang, genName, tail)
+                false => Error(message = "unsupported language '${jf.sourceFile.language}' (${genName} supports ${wantLang})")
+
+sliceSpan(source, lo, hi) = substring(source, lo, hi) ?: ""
+
+sepEdit(source, lo, hi, orig, raw, spec) =
+    mkEdit(lo, hi, orig, separateTokenBoundaries(source, lo, hi, raw), spec)
+
+condTargetCandidates(source, lo, hi, targets, spec) =
+    orig = sliceSpan(source, lo, hi)
+    mapList (filterList targets (\t => t != orig)) (\t => sepEdit(source, lo, hi, orig, t, spec))
+
+collectForOneSpec(sites, enabled, acc, spec, siteFn) =
+    match isOperatorEnabled(spec, enabled)
+        false => acc
+        true => foldList sites acc (\(cur, site) => listConcat cur (siteFn(spec, site)))
+
+collectCandidatesForSpecs(specs, sites, enabled, siteFn) =
+    foldList specs [] (\(acc, spec) => collectForOneSpec(sites, enabled, acc, spec, siteFn))
+
+validByteSpan(source, lo, hi, allowEmpty) =
+    okLen = match allowEmpty
+        true => lo <= hi
+        false => lo < hi
+    lo >= 0 && okLen && hi <= byteLength source && isCharBoundary(source, lo) && isCharBoundary(source, hi)
+
+emitFileToAcc(genName, jf, marker, enclosing, comments, aridRules, equivRules, candidates, acc) =
+    use emitted <- andThen (emitFileMutants(genName, jf, marker, enclosing, comments, aridRules, equivRules, candidates, acc.mutants, acc.skipped))
+    Success(value = GenAcc(mutants = emitted.mutants, skipped = emitted.skipped))
+
+emitItemsLoop(items, acc, stepFn) =
+    match items
+        [] => Success(value = sortGeneration(acc.mutants, acc.skipped))
+        [head, ...tail] =>
+            use next <- andThen (stepFn(head, acc))
+            emitItemsLoop(tail, next, stepFn)

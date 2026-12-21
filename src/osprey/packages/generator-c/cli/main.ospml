@@ -1,0 +1,3 @@
+// Executable entry point for the `mutantkit-c` Rank 1 libclang program plugin [ARCH-PLUGIN-FORMS] [GENERATOR-EXAMPLES].
+
+main () = runPluginMain(generatorName (), parseCCliArgs, describeGeneratorInfo, generateJob)

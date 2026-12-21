@@ -28,8 +28,9 @@ Core pipeline, safety, command runner, `list`/`run`/`report`, `elements-json` an
 
 Shared generator library (`generator-shared`), `generator-python` and conformance reporting shipped in `v0.3.0`. Remaining:
 
-- [ ] One example generator over a first-party C interface, in process (rank 1, unblocked by Osprey 0.48.0/0.49.0): candidates Prism for Ruby and libclang for C, dynamically loaded from the project's toolchain rather than bundled; its spec declaring its rank, corpus, conformance run and a fixture project with known survivors ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [CONFORM-SUITE])
-- [ ] `mutantkit.suppress.toml` (suppress by mutant id with mandatory reason, error on unmatched suppression) and equivalence-rule soundness corpus checks in generator conformance ([FILTER-SUPPRESS], [FILTER-ARID], [FILTER-EQUIV-RULES])
+- [x] One example generator over a first-party C interface, in process (rank 1, unblocked by Osprey 0.48.0/0.49.0): `generator-c` (`mutantkit-c`) over dynamically linked host `libclang` with C type guards, [generator-c.md](../specs/generator-c.md), compile-share corpus, and `tests/fixtures/conform/c/` fixture proved by oracle ([GENERATOR-PARSER], [GENERATOR-EXAMPLES], [GENERATOR-C], [CONFORM-SUITE])
+- [x] Equivalence-rule soundness corpus checks in generator conformance (`checkEquivalenceSoundness` in `generator-shared`, proved in `generator-python` and `generator-c`) ([FILTER-EQUIV-RULES], [FILTER-ARID])
+- [ ] `mutantkit.suppress.toml` (suppress by mutant id with mandatory reason, error on unmatched suppression) once stdlib TOML lands ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [FILTER-SUPPRESS])
 
 ## Phase 4: fast [SCHED-SELECT]
 
@@ -90,8 +91,7 @@ Remaining open leads from [engine-review-leads.md](engine-review-leads.md) and t
 
 - [ ] 2. `--build` is taken on trust: a build step that compiles nothing leaves false kills ([RUNNER-OUTCOME])
 - [ ] 16. Speed: the events file is rewritten for every event (osprey#778), copies are made one after another, no test selection ([SCHED-SELECT])
-- [ ] T7 (round-2 L-new-3). Model `stampUnchanged` (size + sub-second mtime fast path guarding whole-second stamps with `isCoarse`) explicitly in `proofs/MutantKit.lean` alongside `copyClean`'s full-hash assumption ([PROOF-ENGINE], [EXEC-WORKSPACE])
+- [x] T7 (round-2 L-new-3) & NL2. Modeled `stampUnchanged` (`FileStamp`, `isCoarseStamp`, `sourceCleanWithFastPath`) explicitly in `proofs/MutantKit.lean` (`coarse_stamp_never_skips_hash`, `missing_stamp_never_skips_hash`, `changed_stamp_detects_hash_drift`) alongside `copyClean` ([PROOF-ENGINE], [EXEC-WORKSPACE])
 - [ ] L5 (round-2 NL4). `writeWithFreshMtime` advances file mtimes monotonically (+2 s per mutant) until [osprey#782](https://github.com/Nimblesite/osprey/issues/782) provides sub-second `setFileMtime`; long runs on one file can push mtimes minutes ahead of wall clock ([EXEC-WORKSPACE], [DEPEND-OSPREY])
-- [ ] NL2. `sourceDrift` skips SHA-256 when `(size, ns-mtime)` matches and is non-coarse (`!isCoarse`), so a build/test that rewrites a discovered source file while forging both exact byte size and nanosecond mtime (`touch -r`) bypasses fast-path drift detection; tracked alongside T7 to model `stampUnchanged` explicitly in `proofs/MutantKit.lean` ([EXEC-WORKSPACE], [PROOF-ENGINE])
-- [ ] NL3. `runList` keys its temporary scratch directory on `monotonicMillis ()` (so two concurrent `mutantkit list` runs on the same root in the same millisecond can collide on `makeDirExclusive`) and discards `cleanDir scratch`'s error ([SAFETY-CLEANUP], [CLI-COMMANDS])
+- [x] NL3. `runList` now claims exclusive scratch slots (`claimListScratch`, retrying up to 64 slots on same-millisecond collision) and propagates `cleanVerifiedDir` errors via `finishList` ([SAFETY-CLEANUP], [CLI-COMMANDS])
 

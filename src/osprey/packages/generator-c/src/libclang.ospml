@@ -1,0 +1,254 @@
+// In-process Rank 1 `libclang` FFI binding, safe memory management, and token/cursor extraction
+// [GENERATOR-PARSER] [GENERATOR-EXAMPLES] [GENERATOR-C] [SAFETY-INPUT].
+// @linkdir(macos): /Library/Developer/CommandLineTools/usr/lib
+// @link(macos): clang
+// @linkdir(linux): /usr/lib/llvm-22/lib
+// @linkdir(linux): /usr/lib/llvm-21/lib
+// @linkdir(linux): /usr/lib/llvm-20/lib
+// @linkdir(linux): /usr/lib/llvm-19/lib
+// @linkdir(linux): /usr/lib/llvm-18/lib
+// @linkdir(linux): /usr/lib/llvm-17/lib
+// @linkdir(linux): /usr/lib/llvm-16/lib
+// @linkdir(linux): /usr/lib/x86_64-linux-gnu
+// @linkdir(linux): /usr/lib/aarch64-linux-gnu
+// @link(linux): clang
+
+type CXString =
+    data : Ptr
+    privateFlags : uint32
+
+type CXCursor =
+    kind : int32
+    xdata : int32
+    d0 : Ptr
+    d1 : Ptr
+    d2 : Ptr
+
+type CXSourceLocation =
+    p0 : Ptr
+    p1 : Ptr
+    intData : uint32
+
+type CXSourceRange =
+    p0 : Ptr
+    p1 : Ptr
+    beginIntData : uint32
+    endIntData : uint32
+
+type CXToken =
+    i0 : uint32
+    i1 : uint32
+    i2 : uint32
+    i3 : uint32
+    ptrData : Ptr
+
+type CXType =
+    kind : int32
+    d0 : Ptr
+    d1 : Ptr
+
+type CTokenInfo =
+    lo : int
+    hi : int
+    tokKind : int
+    curKind : int
+    curType : int
+    curLo : int
+    curHi : int
+    fnRange : Option<ByteRange>
+    fnRetType : int
+    curSpelling : string
+
+extern osprey_ffi_null () -> Ptr
+extern osprey_ffi_free (p : Ptr) -> int
+extern osprey_ffi_is_null (p : Ptr) -> int
+extern osprey_ffi_cell () -> Ptr
+extern osprey_ffi_deref (cell : Ptr) -> Ptr
+extern osprey_ffi_new_u32 (count : int, initial : uint32) -> Ptr
+extern osprey_ffi_read_u32 (p : Ptr, index : int) -> Result<uint32, string>
+extern osprey_ffi_new_ptr (count : int, initial : Ptr) -> Ptr
+extern osprey_ffi_write_ptr (p : Ptr, index : int, value : Ptr) -> bool
+extern osprey_ffi_new_cursor (count : int, initial : CXCursor) -> Ptr
+extern osprey_ffi_read_cursor (p : Ptr, index : int) -> Result<CXCursor, string>
+extern osprey_ffi_borrow_token (p : Ptr, count : int, index : int) -> Result<CXToken, string>
+extern strdup (s : string) -> Ptr
+extern free (p : Ptr) -> Unit
+
+extern clang_createIndex (excludeDecls : int32, displayDiags : int32) -> Ptr
+extern clang_disposeIndex (idx : Ptr) -> Unit
+extern clang_parseTranslationUnit (idx : Ptr, path : string, argv : Ptr, argc : int32, unsaved : Ptr, numUnsaved : uint32, opts : uint32) -> Ptr
+extern clang_disposeTranslationUnit (tu : Ptr) -> Unit
+extern clang_getNumDiagnostics (tu : Ptr) -> uint32
+extern clang_getDiagnostic (tu : Ptr, idx : uint32) -> Ptr
+extern clang_disposeDiagnostic (d : Ptr) -> Unit
+extern clang_getDiagnosticSeverity (d : Ptr) -> int32
+extern clang_formatDiagnostic (d : Ptr, opts : uint32) -> CXString
+extern clang_defaultDiagnosticDisplayOptions () -> uint32
+extern clang_getTranslationUnitCursor (tu : Ptr) -> CXCursor
+extern clang_getCursorExtent (c : CXCursor) -> CXSourceRange
+extern clang_getCursorSemanticParent (c : CXCursor) -> CXCursor
+extern clang_getCursorType (c : CXCursor) -> CXType
+extern clang_getCanonicalType (t : CXType) -> CXType
+extern clang_getCursorResultType (c : CXCursor) -> CXType
+extern clang_Cursor_isNull (c : CXCursor) -> int32
+extern clang_tokenize (tu : Ptr, range : CXSourceRange, tokensOut : Ptr, numOut : Ptr) -> Unit
+extern clang_annotateTokens (tu : Ptr, tokens : Ptr, numTokens : uint32, cursorsOut : Ptr) -> Unit
+extern clang_disposeTokens (tu : Ptr, tokens : Ptr, numTokens : uint32) -> Unit
+extern clang_getTokenKind (tok : CXToken) -> int32
+extern clang_getTokenExtent (tu : Ptr, tok : CXToken) -> CXSourceRange
+extern clang_getRangeStart (r : CXSourceRange) -> CXSourceLocation
+extern clang_getRangeEnd (r : CXSourceRange) -> CXSourceLocation
+extern clang_getSpellingLocation (loc : CXSourceLocation, fileOut : Ptr, lineOut : Ptr, colOut : Ptr, offOut : Ptr) -> Unit
+extern clang_getCursorSpelling (c : CXCursor) -> CXString
+extern clang_getCString (s : CXString) -> string
+extern clang_disposeString (s : CXString) -> Unit
+
+asU32 n = (try toUint32 n) ?: toUint32 0
+
+asI32 n = (try toInt32 n) ?: toInt32 0
+
+cxStringText s =
+    txt = "${clang_getCString s}"
+    _ = clang_disposeString s
+    txt
+
+cursorSpelling c = cxStringText (clang_getCursorSpelling c)
+
+readOffCell cell = toInt (osprey_ffi_read_u32(cell, 0) ?: toUint32 0)
+
+locSpellOff(loc, cell) =
+    nullPtr = osprey_ffi_null ()
+    _ = clang_getSpellingLocation(loc, nullPtr, nullPtr, nullPtr, cell)
+    readOffCell cell
+
+rangeOffsets(r, cell) =
+    ByteRange(lo = locSpellOff(clang_getRangeStart r, cell), hi = locSpellOff(clang_getRangeEnd r, cell))
+
+firstDir paths =
+    match paths
+        [] => None
+        [head, ...tail] =>
+            match head != "" && (pathKind head ?: "") == "dir"
+                true => Some(value = head)
+                false => firstDir tail
+
+sdkFlagsFor candidates =
+    match firstDir candidates
+        Some sdk => ["-isysroot", sdk]
+        None => []
+
+sdkFlags () =
+    sdkFlagsFor [env "SDKROOT" ?: "", "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk", "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"]
+
+defaultClangFlags(canonRoot, userFlags) =
+    listConcat (listConcat ["-std=c11", "-I${canonRoot}"] (sdkFlags ())) userFlags
+
+fillCStrings(arr, items, idx, ptrs) =
+    match items
+        [] => ptrs
+        [head, ...tail] =>
+            p = strdup head
+            _ = osprey_ffi_write_ptr(arr, idx, p)
+            fillCStrings(arr, tail, wrapAdd idx 1, listAppend ptrs p)
+
+freeCStrings ptrs =
+    forEachList ptrs (\p => free p)
+
+firstErrorDiagAcc(tu, relPath, i, n) =
+    match i >= n
+        true => None
+        false =>
+            d = clang_getDiagnostic(tu, asU32 i)
+            sev = toInt (clang_getDiagnosticSeverity d)
+            msg = cxStringText (clang_formatDiagnostic(d, clang_defaultDiagnosticDisplayOptions ()))
+            _ = clang_disposeDiagnostic d
+            match sev >= 3
+                true => Some(value = "syntax error in '${relPath}': ${firstErrorLine(msg, "libclang error")}")
+                false => firstErrorDiagAcc(tu, relPath, wrapAdd i 1, n)
+
+findEnclosingFn(cur, depth) =
+    match depth <= 0 || toInt (clang_Cursor_isNull cur) != 0
+        true => None
+        false =>
+            match toInt cur.kind == 8
+                true => Some(value = cur)
+                false => findEnclosingFn(clang_getCursorSemanticParent cur, wrapSub depth 1)
+
+canonicalTypeKind t = toInt (clang_getCanonicalType t).kind
+
+emptyCursor () =
+    CXCursor(kind = toInt32 0, xdata = toInt32 0, d0 = osprey_ffi_null (), d1 = osprey_ffi_null (), d2 = osprey_ffi_null ())
+
+readTokenEntry(tu, toksPtr, curPtr, offCell, i, n) =
+    tok = osprey_ffi_borrow_token(toksPtr, n, i) ?: CXToken(i0 = toUint32 0, i1 = toUint32 0, i2 = toUint32 0, i3 = toUint32 0, ptrData = osprey_ffi_null ())
+    cur = osprey_ffi_read_cursor(curPtr, i) ?: emptyCursor ()
+    r = clang_getTokenExtent(tu, tok)
+    sOff = locSpellOff(clang_getRangeStart r, offCell)
+    eOff = locSpellOff(clang_getRangeEnd r, offCell)
+    cRange = rangeOffsets(clang_getCursorExtent cur, offCell)
+    fnOpt = findEnclosingFn(cur, 32)
+    fnRange = match fnOpt
+        Some fnCur => Some(value = rangeOffsets(clang_getCursorExtent fnCur, offCell))
+        None => None
+    fnRet = match fnOpt
+        Some fnCur => canonicalTypeKind (clang_getCursorResultType fnCur)
+        None => 0
+    sp = match toInt cur.kind == 103
+        true => cursorSpelling cur
+        false => ""
+    CTokenInfo(lo = sOff, hi = eOff, tokKind = toInt (clang_getTokenKind tok), curKind = toInt cur.kind, curType = canonicalTypeKind (clang_getCursorType cur), curLo = cRange.lo, curHi = cRange.hi, fnRange = fnRange, fnRetType = fnRet, curSpelling = sp)
+
+collectTokensAcc(tu, toksPtr, curPtr, offCell, i, n, acc) =
+    match i >= n
+        true => acc
+        false =>
+            entry = readTokenEntry(tu, toksPtr, curPtr, offCell, i, n)
+            collectTokensAcc(tu, toksPtr, curPtr, offCell, wrapAdd i 1, n, listAppend acc entry)
+
+readAnnotatedTokens(tu, toksPtr, nU32, n, offCell) =
+    curArr = osprey_ffi_new_cursor(n, emptyCursor ())
+    _ = clang_annotateTokens(tu, toksPtr, nU32, curArr)
+    items = collectTokensAcc(tu, toksPtr, curArr, offCell, 0, n, [])
+    _ = osprey_ffi_free curArr
+    items
+
+extractTuTokens tu =
+    root = clang_getTranslationUnitCursor tu
+    ext = clang_getCursorExtent root
+    tokCell = osprey_ffi_cell ()
+    numCell = osprey_ffi_new_u32(1, toUint32 0)
+    offCell = osprey_ffi_new_u32(1, toUint32 0)
+    _ = clang_tokenize(tu, ext, tokCell, numCell)
+    toksPtr = osprey_ffi_deref tokCell
+    nU32 = osprey_ffi_read_u32(numCell, 0) ?: toUint32 0
+    n = toInt nU32
+    items = match n == 0
+        true => []
+        false => readAnnotatedTokens(tu, toksPtr, nU32, n, offCell)
+    _ = clang_disposeTokens(tu, toksPtr, nU32)
+    _ = osprey_ffi_free tokCell
+    _ = osprey_ffi_free numCell
+    _ = osprey_ffi_free offCell
+    items
+
+inspectTranslationUnit(tu, relPath) =
+    match firstErrorDiagAcc(tu, relPath, 0, toInt (clang_getNumDiagnostics tu))
+        Some err => Error(message = err)
+        None => Success(value = extractTuTokens tu)
+
+parseCFileWithFlags(absPath, relPath, flags) =
+    argc = listLength flags
+    arr = osprey_ffi_new_ptr(argc, osprey_ffi_null ())
+    ptrs = fillCStrings(arr, flags, 0, [])
+    idx = clang_createIndex(toInt32 0, toInt32 0)
+    tu = clang_parseTranslationUnit(idx, absPath, arr, asI32 argc, osprey_ffi_null (), toUint32 0, toUint32 0)
+    res = match osprey_ffi_is_null tu != 0
+        true => Error(message = "libclang failed to parse '${relPath}'")
+        false =>
+            out = inspectTranslationUnit(tu, relPath)
+            _ = clang_disposeTranslationUnit tu
+            out
+    _ = clang_disposeIndex idx
+    freeCStrings ptrs
+    _ = osprey_ffi_free arr
+    res

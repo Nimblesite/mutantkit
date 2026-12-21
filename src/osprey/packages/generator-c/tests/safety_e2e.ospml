@@ -1,0 +1,28 @@
+// End-to-end safety, syntax refusal, empty file, macro hygiene, and special-path tests for `mutantkit-c`
+// [GENERATOR-C] [SAFETY-INPUT] [FILTER-SUPPRESS].
+
+runOneC(root, sf) =
+    replyAt(runCReqs([], [defaultGenReq(root, [sf]), StopGenerator]), 0)
+
+type CRefusalCase =
+    sf : SourceFile
+    want : string
+
+refuseC(sf, want) = CRefusalCase(sf = sf, want = want)
+
+testCSafetyAndEdgeCases () =
+    dir = freshDir "c-safety"
+    emptySrc = ""
+    macroSrc = "#define ADD(a, b) ((a) + (b))\nint m(int x, int y) {\n    if (0) x = y + 1;\n    return ADD(x, y);\n}\n"
+    badSrc = "int broken( { return 1; }\n"
+    unusedSrc = "// mutantkit: ignore core/arithmetic.swap -- none here\nint u(void) { return 0; }\n"
+    writeSpecs(dir, [FileSpec(fileName = "empty.c", body = emptySrc), FileSpec(fileName = "macro.c", body = macroSrc), FileSpec(fileName = "bad.c", body = badSrc), FileSpec(fileName = "unused.c", body = unusedSrc)])
+    gen = unwrapGen (replyAt(runCReqs([], [defaultGenReq(dir, [fileEntryText("empty.c", emptySrc, "c"), fileEntryText("macro.c", macroSrc, "c")]), StopGenerator]), 0))
+    expect [listLength (mutantsForFile(gen.mutants, "empty.c")) == 0, hasMutantAt(gen.mutants, 1, "core/arithmetic.swap"), hasEquivAtLine(gen.skipped, 3)] [true, false, true]
+    expectErrContaining(parseCFileWithFlags("${dir}/does-not-exist.c", "does-not-exist.c", ["-std=c11"]), "libclang failed to parse")
+    badBytes = [105, 110, 116, 32, 255, 59]
+    writeRawBytes(dir, "badutf8.c", badBytes)
+    refusals = [refuseC(fileEntryText("bad.c", badSrc, "c"), "syntax error in 'bad.c'"), refuseC(fileEntryText("macro.c", macroSrc, "python"), "unsupported language"), refuseC(fileEntryText("../escape.c", "", "c"), "escapes project root"), refuseC(SourceFile(path = "macro.c", contentHash = "0000", language = "c"), "hash mismatch"), refuseC(SourceFile(path = "badutf8.c", contentHash = sha256Bytes badBytes, language = "c"), "UTF-8"), refuseC(fileEntryText("unused.c", unusedSrc, "c"), "unused suppression")]
+    forEachList refusals (\c => expectRefusedContaining(runOneC(dir, c.sf), c.want))
+    verifySpecialRootPaths(dir, "s.c", "c", "int x(int a) { return a - 1; }\n", "int x(int a) { return a + 1; }\n", (\(r, sf) => runOneC(r, sf)))
+    dropResult (removeTree dir)

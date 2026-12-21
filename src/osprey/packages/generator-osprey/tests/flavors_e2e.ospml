@@ -115,7 +115,7 @@ testNonAsciiOperators () =
 
 checkUtf8Spec(compiler, gen, spec) =
     parts = split(spec.fileName, "|") ?: []
-    checkUtf8Variant(compiler, gen, listGet parts 0 ?: "", listGet parts 1 ?: "", listGet parts 2 ?: "", spec.body)
+    checkUtf8Variant(compiler, gen, strAt(parts, 0), strAt(parts, 1), strAt(parts, 2), spec.body)
 
 badCliCases () =
     badFlavors = mapList ["cobol", "python", "typescript", "dart"] (\f => ["--compiler", "x", "--flavor", f])
@@ -127,5 +127,5 @@ testCompiledCliBinary () =
     compiler = pinnedCompiler ()
     dir = freshDir "cli-bin"
     okCases = [["--compiler", compiler, "--flavor", "ml", "--protocol", "json"], ["--compiler", compiler, "--flavor", "default"]]
-    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, "--compiler \"${compiler}\" --protocol json", "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed, describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)))
+    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, ["--compiler", compiler, "--protocol", "json"], "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed, describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)))
     dropResult (removeTree dir)

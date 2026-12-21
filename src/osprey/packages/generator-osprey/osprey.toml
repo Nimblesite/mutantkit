@@ -5,7 +5,7 @@ default_namespace = "mutantkit_generator_osprey"
 
 [package]
 name = "@mutantkit/generator-osprey"
-version = "0.3.0"
+version = "0.4.0"
 license = "MIT"
 summary = "Osprey AST mutation generator program plugin over osprey --ast-json"
 keywords = ["testing", "mutation-testing", "osprey", "generator"]

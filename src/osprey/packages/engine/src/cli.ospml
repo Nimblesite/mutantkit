@@ -22,16 +22,27 @@ listText(files, g) =
     summary = "${counted(listing.total, "mutant")} in ${counted(listLength files, "file")}, ${listing.toRun} to run"
     joinWith(listConcat lines [summary], "\n")
 
+claimListScratch(prefix, attempt) =
+    match attempt >= 64
+        true => Error(message = "could not create a unique temporary folder under ${prefix} [SAFETY-CLEANUP]")
+        false =>
+            candidate = "${prefix}-${attempt}"
+            match makeDirExclusive candidate
+                Success _ => Success(value = candidate)
+                Error _ => claimListScratch(prefix, wrapAdd attempt 1)
+
+finishList(files, res, cleanRes) =
+    use g <- andThen res
+    use _ <- andThen cleanRes
+    Success(value = listText(files, g))
+
 runList a =
     use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
-    scratch = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
-    use _ <- andThen (makeDirExclusive scratch)
+    prefix = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
+    use scratch <- andThen (claimListScratch(prefix, 0))
     use realScratch <- andThen (canonical scratch)
     res = generateInScratch(realScratch, a.root, files, a.generator, a.generatorMillis)
-    match cleanVerifiedDir realScratch
-        _ =>
-            use g <- andThen res
-            Success(value = listText(files, g))
+    finishList(files, res, cleanVerifiedDir realScratch)
 
 cmdFailed(cmd, why) = CliOutcome(code = exitCouldNotRun (), text = "mutantkit ${cmd}: ${escapeTerminal why}")
 

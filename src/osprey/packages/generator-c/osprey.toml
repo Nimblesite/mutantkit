@@ -1,0 +1,17 @@
+[project]
+name = "generator_c"
+source_roots = ["src", "../generator-shared/src", "../model/src"]
+default_namespace = "mutantkit_generator_c"
+
+[package]
+name = "@mutantkit/generator-c"
+version = "0.4.0"
+license = "MIT"
+summary = "Rank 1 in-process C mutation generator over libclang"
+keywords = ["testing", "mutation-testing", "c", "libclang", "generator"]
+
+[modules]
+allow_wildcard_imports = false
+
+[lints]
+redundant-annotation = "deny"

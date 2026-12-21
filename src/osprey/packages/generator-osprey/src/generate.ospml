@@ -4,10 +4,6 @@ type GeneratorConfig =
     compiler : string
     flavor : Option<string>
 
-type OspreyAcc =
-    mutants : List<Mutant>
-    skipped : List<Skipped>
-
 parseFlavor value =
     match value == "default" || value == "ml"
         true => Success(value = value)
@@ -49,15 +45,7 @@ processPreparedFile(cfg, jf, enabled, acc) =
     use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
     use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
     use candidates <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
-    use emitted <- andThen (emitFileMutants(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc.mutants, acc.skipped))
-    Success(value = OspreyAcc(mutants = emitted.mutants, skipped = emitted.skipped))
-
-processPreparedList(cfg, files, enabled, acc) =
-    match files
-        [] => Success(value = sortGeneration(acc.mutants, acc.skipped))
-        [jf, ...tail] =>
-            use next <- andThen (processPreparedFile(cfg, jf, enabled, acc))
-            processPreparedList(cfg, tail, enabled, next)
+    emitFileToAcc(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc)
 
 generateJob(cfg, job) =
-    runGeneratorJob(job, (\(files, enabled) => processPreparedList(cfg, files, enabled, OspreyAcc(mutants = [], skipped = []))))
+    runGeneratorJob(job, (\(files, enabled) => emitItemsLoop(files, emptyGenAcc (), (\(jf, acc) => processPreparedFile(cfg, jf, enabled, acc)))))

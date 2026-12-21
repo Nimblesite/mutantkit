@@ -75,6 +75,7 @@ jobs:
           path: *cache-paths
           key: *cache-key
           restore-keys: *cache-restore
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libclang-dev
       - run: make _test_osprey
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -97,6 +98,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           cache-dependency-glob: scripts/pins
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libclang-dev
       - run: make _test_roundtrip
 
   coverage:
