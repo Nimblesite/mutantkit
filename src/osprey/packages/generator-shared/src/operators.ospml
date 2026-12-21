@@ -40,6 +40,9 @@ unaryRemoveSpec () =
 condForceSpec () =
     mkSpec("core/conditional.force", Conditional, "ConditionalExpression", "Force branch condition to True or False", true, [])
 
+returnDefaultSpec () =
+    mkSpec("core/return.default", ReturnValue, "ReturnValue", "Replace returned value with type default", true, [])
+
 callRemoveSpec summary =
     mkSpec("core/call.remove", CallDeletion, "CallRemoval", summary, true, [])
 
@@ -63,5 +66,20 @@ findReplacement(items, token) =
                 false => findReplacement(tail, token)
 
 replacementsFor(spec, token) = findReplacement(spec.replacements, token)
+
+coreBinarySpecs(andTok, orTok) =
+    [arithSwapSpec (), relBoundarySpec (), relNegateSpec (), logicalSwapSpec(andTok, orTok)]
+
+coreSpecSiteKind opId =
+    match opId
+        "core/arithmetic.swap" => "bin"
+        "core/relational.boundary" => "cmp"
+        "core/relational.negate" => "cmp"
+        "core/logical.swap" => "bool"
+        "core/literal.boolean" => "lit"
+        "core/unary.remove" => "un"
+        "core/conditional.force" => "cond"
+        "core/return.default" => "ret"
+        _ => "call"
 
 classSlug category = toLowerCase (jsonText (operatorClassToJson category) ?: "")

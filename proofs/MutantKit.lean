@@ -1693,4 +1693,76 @@ theorem html_lines_partition_mutants (lineCount : Nat) (ms : List Int) :
     simp only [mutantsInLines]
     omega
 
+/-! ## Fast-path workspace drift (`stampUnchanged`, T7/NL2) and Rank 1 C type guards [PROOF-ENGINE] [EXEC-WORKSPACE] [GENERATOR-C] -/
+
+/-- `FileStamp` models `fileStamp` (`%s %.9Y`) in `workspace.ospml`: empty (`none`) or `(size, sec, nanos)` where
+`nanos = 0` represents a coarse whole-second filesystem timestamp (`isCoarse`) [EXEC-WORKSPACE]. -/
+structure FileStamp where
+  size : Nat
+  sec : Nat
+  nanos : Nat
+  deriving DecidableEq, Repr
+
+def isCoarseStamp (s : FileStamp) : Bool := s.nanos == 0
+
+/-- `stampUnchanged` in `workspace.ospml`: fast path skips SHA-256 only when both stamps are present, equal, and
+have non-zero sub-second nanoseconds (`!isCoarse`). -/
+def stampUnchanged (discovered current : Option FileStamp) : Bool :=
+  match discovered, current with
+  | some d, some c => d == c && !isCoarseStamp c
+  | _, _ => false
+
+/-- `sourceDrift` in `workspace.ospml` for a verified plain file: clean iff `stampUnchanged` or SHA-256 matches. -/
+def sourceCleanWithFastPath (discStamp curStamp : Option FileStamp) (discHash curHash : String) : Bool :=
+  stampUnchanged discStamp curStamp || (curHash == discHash)
+
+/-- Any coarse (whole-second, `nanos = 0`) stamp never takes the fast path and always requires a full SHA-256 match
+[EXEC-WORKSPACE] [PROOF-ENGINE]. -/
+theorem coarse_stamp_never_skips_hash (d c : FileStamp) (hc : c.nanos = 0) (discHash curHash : String) :
+    stampUnchanged (some d) (some c) = false ∧
+      sourceCleanWithFastPath (some d) (some c) discHash curHash = (curHash == discHash) := by
+  simp [stampUnchanged, isCoarseStamp, sourceCleanWithFastPath, hc]
+
+/-- A missing/unreadable stamp never takes the fast path and always requires a full SHA-256 match. -/
+theorem missing_stamp_never_skips_hash (discStamp : Option FileStamp) (discHash curHash : String) :
+    stampUnchanged discStamp none = false ∧
+      sourceCleanWithFastPath discStamp none discHash curHash = (curHash == discHash) := by
+  cases discStamp <;> simp [stampUnchanged, sourceCleanWithFastPath]
+
+/-- Any write that changes file size or modification time (or lands on a coarse timestamp) never skips SHA-256,
+so any content change is detected as workspace drift [EXEC-WORKSPACE]. -/
+theorem changed_stamp_detects_hash_drift (d c : FileStamp) (discHash curHash : String)
+    (hdiff : d ≠ c ∨ c.nanos = 0) (hhash : curHash ≠ discHash) :
+    sourceCleanWithFastPath (some d) (some c) discHash curHash = false := by
+  have hbeq : (curHash == discHash) = false := beq_false_of_ne hhash
+  rcases hdiff with hne | hzero
+  · have hd : (d == c) = false := beq_false_of_ne hne
+    simp [sourceCleanWithFastPath, stampUnchanged, hd, hbeq]
+  · simp [sourceCleanWithFastPath, stampUnchanged, isCoarseStamp, hzero, hbeq]
+
+/-- `arithSwapTypeSafe` in `generator-c/src/extract.ospml`: models C canonical operand types (`CXTypeKind`)
+for Rank 1 type-aware arithmetic swaps [GENERATOR-C] [GENERATOR-PARSER]. -/
+def cIsPtrOrArr (k : Nat) : Bool := k == 101 || k == 112 || k == 114
+
+def cArithSwapSafe (isAddSub : Bool) (prevType nextType : Nat) : Bool :=
+  let bothPtr := cIsPtrOrArr prevType && cIsPtrOrArr nextType
+  let intPlusPtr := !cIsPtrOrArr prevType && cIsPtrOrArr nextType
+  if isAddSub then !bothPtr && !intPlusPtr
+  else !cIsPtrOrArr prevType && !cIsPtrOrArr nextType
+
+/-- Pointer subtraction (`p - q` -> `p + q`) and commuted integer-plus-pointer (`1 + p` -> `1 - p`) are invalid C
+and are always refused by `cArithSwapSafe` [GENERATOR-C]. -/
+theorem c_pointer_diff_and_int_plus_ptr_never_swapped (p q a : Nat)
+    (hp : cIsPtrOrArr p = true) (hq : cIsPtrOrArr q = true) (ha : cIsPtrOrArr a = false) :
+    cArithSwapSafe true p q = false ∧ cArithSwapSafe true a p = false ∧ cArithSwapSafe false p a = false := by
+  simp [cArithSwapSafe, hp, hq, ha]
+
+/-- `isScalarReturnType` in `generator-c/src/extract.ospml`: `void` (`2`) and `struct`/`union` records (`105`)
+never accept `core/return.default` (`return 0;`) [GENERATOR-C]. -/
+def cIsScalarReturnType (k : Nat) : Bool := (3 ≤ k && k ≤ 23) || k == 101 || k == 106
+
+theorem c_void_and_record_never_return_default :
+    cIsScalarReturnType 2 = false ∧ cIsScalarReturnType 105 = false ∧ cIsScalarReturnType 17 = true := by
+  decide
+
 end MutantKit

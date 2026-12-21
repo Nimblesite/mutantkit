@@ -1,0 +1,8 @@
+// CLI flag parsing for `mutantkit-c` [PROTOCOL-FRAMING] [GENERATOR-EXAMPLES] [GENERATOR-C].
+
+type CGeneratorConfig =
+    flags : List<string>
+
+parseCCliArgs argv =
+    use flags <- andThen (parseRepeatedFlag(argv, "--flag", "--flag expects a compiler argument"))
+    Success(value = CGeneratorConfig(flags = flags))

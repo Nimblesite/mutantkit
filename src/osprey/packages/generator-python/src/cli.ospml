@@ -3,13 +3,11 @@
 type PyGeneratorConfig =
     python : string
 
-parsePyCliAcc(rest, pythonBin) =
-    match rest
-        [] => Success(value = PyGeneratorConfig(python = pythonBin))
-        ["--python"] => Error(message = "--python expects a path to python3")
-        ["--python", path, ...tail] => parsePyCliAcc(tail, path)
-        [other, ..._] => Error(message = "unknown argument '${other}'")
+lastOr(items, fallback) =
+    match listLength items == 0
+        true => fallback
+        false => listGet items (wrapSub (listLength items) 1) ?: fallback
 
 parsePyCliArgs argv =
-    use cleaned <- andThen (stripProtocolFlag argv)
-    parsePyCliAcc(cleaned, "python3")
+    use bins <- andThen (parseRepeatedFlag(argv, "--python", "--python expects a path to python3"))
+    Success(value = PyGeneratorConfig(python = lastOr(bins, "python3")))

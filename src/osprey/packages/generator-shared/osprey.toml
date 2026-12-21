@@ -5,7 +5,7 @@ default_namespace = "mutantkit_generator_shared"
 
 [package]
 name = "@mutantkit/generator-shared"
-version = "0.3.0"
+version = "0.4.0"
 license = "MIT"
 summary = "Shared generator contract, framing, mutant identity, core operator tables, suppressions, and safety checks"
 keywords = ["testing", "mutation-testing", "generator"]

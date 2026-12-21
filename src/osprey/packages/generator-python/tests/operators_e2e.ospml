@@ -18,20 +18,12 @@ verifyRichOperators(muts, skipped) =
     expect (hasSuppressedReason(skipped, "rich.py", 11, "intentional sentinel")) true
     expect (hasSkipMatching(skipped, \s => isEquivSkip(s, "-", "+"))) true
 
-type EditPair =
-    eOrig : string
-    eRepl : string
-
-ep(eOrig, eRepl) = EditPair(eOrig = eOrig, eRepl = eRepl)
-
 checkBoundariesAndNestedIds dir =
     src = utf8AndBoundariesFixture ()
     gen = genPyText(dir, "edges.py", src)
     _ = checkPySpansAndParse("edges", src, gen.mutants)
-    expect (hasSuppressedReason(gen.skipped, "edges.py", 5, "non-ascii é→🎉")) true
-    expect (hasSuppressedReason(gen.skipped, "edges.py", 23, "multiline call")) true
-    expectedEdits = [ep("(a < b)", " True"), ep("-a", " a"), ep("-1", "1 "), ep("not {whole}", "{whole}"), ep("-len({whole})", "len({whole})"), ep("==", "!=")]
-    forEachList expectedEdits (\p => expectMutantEdit(gen.mutants, p.eOrig, p.eRepl))
+    expect [hasSuppressedReason(gen.skipped, "edges.py", 5, "non-ascii é→🎉"), hasSuppressedReason(gen.skipped, "edges.py", 23, "multiline call")] [true, true]
+    expectMutantEdits(gen.mutants, [["(a < b)", " True"], ["-a", " a"], ["-1", "1 "], ["not {whole}", "{whole}"], ["-len({whole})", "len({whole})"], ["==", "!="]])
 
 type EncodingCase =
     ecName : string

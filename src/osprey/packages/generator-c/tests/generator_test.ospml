@@ -1,0 +1,7 @@
+// End-to-end tests for the Rank 1 C libclang mutation generator [GENERATOR-C] [GENERATOR-EXAMPLES] [GENERATOR-SHARED]
+// [GENERATOR-PARSER] [OPERATOR-DEFAULT-SET] [FILTER-ARID] [FILTER-SUPPRESS] [FILTER-EQUIV-RULES] [SAFETY-INPUT].
+
+test "operators: all core C operators, type guards, arid, equivalence, suppressions, UTF-8 and ID stability" testCOperatorsFiltersAndStability
+test "cli: flags, SDK detection, and compiled mutantkit-c binary protocol" testCCliAndCompiledBinary
+test "safety: path/language/syntax/suppression refusals and empty/macro C edge cases" testCSafetyAndEdgeCases
+test "conformance: compile-share via cc and equivalence-rule execution soundness" testCCompileShareAndEquivSoundness

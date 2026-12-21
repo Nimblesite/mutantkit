@@ -23,6 +23,21 @@ stripProtocolAcc(rest, acc) =
 
 stripProtocolFlag argv = stripProtocolAcc(argv, [])
 
+parseFlagValuesAcc(rest, flagName, missingMsg, acc) =
+    match rest
+        [] => Success(value = acc)
+        [f, ...tail] =>
+            match f == flagName
+                false => Error(message = "unknown argument '${f}'")
+                true =>
+                    match tail
+                        [] => Error(message = missingMsg)
+                        [val, ...more] => parseFlagValuesAcc(more, flagName, missingMsg, listAppend acc val)
+
+parseRepeatedFlag(argv, flagName, missingMsg) =
+    use cleaned <- andThen (stripProtocolFlag argv)
+    parseFlagValuesAcc(cleaned, flagName, missingMsg, [])
+
 dispatchRequest(pluginName, describeFn, generateFn, req) =
     match req
         DescribeGenerator => Some(value = GeneratorDescribed(_0 = describeFn ()))
@@ -57,13 +72,16 @@ serveBatchAcc(pluginName, describeFn, generateFn, inputLines, acc) =
 serveBatch(pluginName, describeFn, generateFn, inputLines) =
     serveBatchAcc(pluginName, describeFn, generateFn, inputLines, [])
 
-runGeneratorJob(job, runFilesFn) =
+runGeneratorJobWithRoot(job, runFilesFn) =
     match canonicalRoot job.root
         Error msg => GeneratorRefused(_0 = msg)
         Success canonRoot =>
             match prepareJobFiles(canonRoot, job.files)
                 Error msg => GeneratorRefused(_0 = msg)
                 Success prepared =>
-                    match runFilesFn(prepared, job.operatorIds)
+                    match runFilesFn(canonRoot, prepared, job.operatorIds)
                         Success gen => Generated(_0 = gen)
                         Error msg => GeneratorRefused(_0 = msg)
+
+runGeneratorJob(job, runFilesFn) =
+    runGeneratorJobWithRoot(job, (\(_, files, ops) => runFilesFn(files, ops)))

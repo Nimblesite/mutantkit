@@ -2,16 +2,10 @@
 
 generatorName () = "mutantkit-ospreyast"
 
-generatorVersion () = "0.3.0"
+generatorVersion () = "0.4.0"
 
-allOperatorSpecs () = [
-arithSwapSpec (),
-relBoundarySpec (),
-relNegateSpec (),
-logicalSwapSpec("&&", "||"),
-mkSpec("core/arithmetic.extended", Arithmetic, "ArithmeticOperator", "Additional arithmetic operator replacements", false, [rep("+", ["*"]), rep("-", ["*"]), rep("*", ["+"]), rep("%", ["/"])]),
-mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational direction", false, [rep("<", [">"]), rep(">", ["<"]), rep("<=", [">="]), rep(">=", ["<="])])
-]
+allOperatorSpecs () =
+    listConcat (coreBinarySpecs("&&", "||")) [mkSpec("core/arithmetic.extended", Arithmetic, "ArithmeticOperator", "Additional arithmetic operator replacements", false, [rep("+", ["*"]), rep("-", ["*"]), rep("*", ["+"]), rep("%", ["/"])]), mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational direction", false, [rep("<", [">"]), rep(">", ["<"]), rep("<=", [">="]), rep(">=", ["<="])])]
 
 describeGeneratorInfo () =
     buildGeneratorInfo(generatorName (), generatorVersion (), ["osprey", "osprey-ml"], [".osp", ".ospml"], allOperatorSpecs ())

@@ -97,12 +97,13 @@ finishedLines(name, stream) = split((reportOf(name, finishStream stream, [])).te
 // position [REPORT-SURVIVOR]: other files, other tests, other survivors and untested mutants are never listed.
 testNearbyKills () =
     a = "src/a.a"
-    stream = [lineResult(a, 10, "-", survivedBy ["t1", "t2"]), lineResult(a, 30, "*", killedBy ["t1"]), lineResult(a, 12, "/", killedBy ["t2"]), lineResult(a, 4, "%", killedBy ["t3", "t1"]), lineResult("src/b.a", 10, "*", killedBy ["t1"]), lineResult(a, 10, "/", killedBy ["t9"]), lineResult(a, 11, "*", survivedBy ["t1"]), lineResult(a, 9, "*", killedBy ["t1"]), lineResult(a, 20, "%", NoCoverage), lineResult(a, 13, "-", Timeout(_0 = Deadline(millis = 9)))]
+    ak1 = \(l, r) => lineResult(a, l, r, killedBy ["t1"])
+    stream = [lineResult(a, 10, "-", survivedBy ["t1", "t2"]), ak1(30, "*"), lineResult(a, 12, "/", killedBy ["t2"]), lineResult(a, 4, "%", killedBy ["t3", "t1"]), lineResult("src/b.a", 10, "*", killedBy ["t1"]), lineResult(a, 10, "/", killedBy ["t9"]), lineResult(a, 11, "*", survivedBy ["t1"]), ak1(9, "*"), lineResult(a, 20, "%", NoCoverage), lineResult(a, 13, "-", Timeout(_0 = Deadline(millis = 9)))]
     lines = finishedLines("nearby", stream)
     expect (firstOf(lines, 10)) ["Survivors (3):", "  SURVIVED src/a.a:10:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t2)", nearbyLine(9, "*"), nearbyLine(12, "/"), nearbyLine(4, "%"), "  SURVIVED src/a.a:11:1 core/arithmetic.add-sub: `+` -> `*` (passed: t1)", nearbyLine(9, "*"), nearbyLine(4, "%"), nearbyLine(30, "*"), "  NO COVERAGE src/a.a:20:1 core/arithmetic.add-sub: `+` -> `%`"]
     expect (startsWith(at(lines, 10), "MutantKit: 10 mutants: 6 killed, 1 timeout, 2 survived, 1 no coverage")) true
     expect [listLength lines == 13, at(lines, 12) == reportPathsLine "${wsBase ()}/nearby"] [true, true]
-    tie = [lineResult(a, 5, "-", survivedBy ["t1"]), lineResult(a, 6, "*", killedBy ["t1"]), lineResult(a, 4, "/", killedBy ["t1"])]
+    tie = [lineResult(a, 5, "-", survivedBy ["t1"]), ak1(6, "*"), ak1(4, "/")]
     expect (firstOf(finishedLines("tie", tie), 4)) ["Survivors (1):", "  SURVIVED src/a.a:5:1 core/arithmetic.add-sub: `+` -> `-` (passed: t1)", nearbyLine(4, "/"), nearbyLine(6, "*")]
     cleanBase ()
 
@@ -161,9 +162,12 @@ checkScore(n, c) =
     out = reportOf("score${n}", finishStream stream, c.extra)
     expect "${out.code} ${scoreLineOf out}" "${c.code} ${c.score}"
 
-checkScoreList(offset, cases, indices) =
-    emptyCase = ScoreCase(statuses = [], extra = [], code = -1, score = "")
-    forEachList indices (\n => checkScore(wrapAdd n offset, listGet cases n ?: emptyCase))
+checkScoreList(n, cases) =
+    match cases
+        [] => 0
+        [c, ...tail] =>
+            checkScore(n, c)
+            checkScoreList(wrapAdd n 1, tail)
 
 scoreCase(statuses, extra, code, score) = ScoreCase(statuses = statuses, extra = extra, code = code, score = score)
 
@@ -183,7 +187,7 @@ testScoreAndExit () =
     full = "Mutation score 100.0% (covered 100.0%)"
     half = "Mutation score 50.0% (covered 50.0%)"
     cases = [scoreCase([k, k, k, t, s, s, nc, nc, ce, ig, ig], [], 0, "Mutation score 50.0% (covered 66.6%)"), scoreCase([], [], 0, na), scoreCase([ig], t50, 1, na), scoreCase([nc, nc], [], 0, "Mutation score 0.0% (covered n/a)"), scoreCase([k, t], ["--threshold", "100"], 0, full), scoreCase([k, s], t50, 0, half), scoreCase([k, s], ["--threshold", "50.1"], 1, half), scoreCase(listConcat [re] (repeat(99, k)), t50, 0, full), scoreCase(listConcat [re, re] (repeat(99, k)), [], 2, full), scoreCase([re, k], t50, 2, full), scoreCase(listConcat [re] (repeat(99, ig)), [], 2, na), scoreCase(listConcat [re, k] (repeat(99, ig)), [], 2, full)]
-    checkScoreList(0, cases, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    _ = checkScoreList(0, cases)
     checkCompileHonesty(k, ce, ig, na, full)
     forEachList [["--threshold", "lots"], ["--max-compile-error", "-1"], ["--max-compile-error", "101"], ["--max-compile-error", "1.5"], ["--max-compile-error", "lots"], ["--nope", "1"], ["--max-compile-error"]] (\bad => expect (outcomeText (reportOf("badopt", [], bad))) "2|${usageText ()}")
     cleanBase ()
@@ -194,7 +198,7 @@ checkCompileHonesty(k, ce, ig, na, full) =
     q4 = [ce, k, k, k]
     seven = [ce, ce, k, k, k, k, k]
     cases = [scoreCase([ce], [], 2, na), scoreCase([ce, ig, ig, ig, ig], [], 2, na), scoreCase(biased, ["--threshold", "80"], 2, full), scoreCase(q4, [], 0, full), scoreCase(seven, [], 2, full), scoreCase(q4, mce "24", 2, full), scoreCase(seven, listConcat (mce "30") ["--threshold", "50"], 0, full), scoreCase([ce], mce "100", 0, na), scoreCase([k, k], mce "0", 0, full), scoreCase(q4, mce "0", 2, full), scoreCase([ce, k], mce "50", 0, full)]
-    checkScoreList(20, cases, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    _ = checkScoreList(20, cases)
     stream = mapList biased statusResult
     failsWith(reportOf("ce-msg", finishStream stream, ["--threshold", "80"]), "RUN FAILED: 36 of 37 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]")
     checkReportMceHtml(k, ce)

@@ -171,7 +171,7 @@ MutantKit is the framework. It ships examples that prove the contract on unrelat
 | --- | --- | --- |
 | `osprey` ([GENERATOR-OSPREY]) | 2b: the compiler's printed tree | A compiler's own tree, with five surface syntaxes over it |
 | `python` | 2b: `ast`, run by the project's interpreter | A second, unrelated language through its own parser; a dynamically typed language |
-| One over a C interface | 1 | The in-process path, on a parser its language's owners publish |
+| `c` ([GENERATOR-C]) | 1: `libclang` in process | The in-process C-interface path with the language's own type checker |
 
 Dart's generator belongs to dart_mutant, written in Dart on the SDK's analyzer (rank 2a), so it has Dart's types ([MIGRATE-DART-MUTANT]). Nothing in this repository parses Dart.
 

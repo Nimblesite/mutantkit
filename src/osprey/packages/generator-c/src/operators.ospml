@@ -1,0 +1,11 @@
+// Stable `core/` operator definitions for the Rank 1 C libclang generator [OPERATOR-DEFAULT-SET] [GENERATOR-EXAMPLES] [GENERATOR-C].
+
+generatorName () = "mutantkit-c"
+
+generatorVersion () = "0.4.0"
+
+allOperatorSpecs () =
+    listConcat (coreBinarySpecs("&&", "||")) [boolLiteralSpec("true", "false"), unaryRemoveSpec (), condForceSpec (), returnDefaultSpec (), callRemoveSpec "Replace unused call statement with (void)0"]
+
+describeGeneratorInfo () =
+    buildGeneratorInfo(generatorName (), generatorVersion (), ["c"], [".c"], allOperatorSpecs ())

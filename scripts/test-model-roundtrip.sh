@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 . scripts/pins
 
 osprey_bin=$(scripts/osprey-compiler.sh)
+if [ "$(uname -s)" = "Darwin" ] && [ -d /Library/Developer/CommandLineTools/usr/lib ]; then
+  export DYLD_FALLBACK_LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+fi
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) exe=.exe ;;
   *) exe= ;;
@@ -169,4 +172,21 @@ run_osprey_conform ml tests/fixtures/conform/osprey osprey-ml .ospml \
 run_osprey_conform default tests/fixtures/conform/osprey-default osprey .osp \
   "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
 
-echo "Osprey model round trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python and Osprey (ML + default) conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"
+echo "==> Step 10: Rank 1 C (libclang) conformance fixture driven by \`mutantkit run\` and proved by oracle [GENERATOR-C] [CONFORM-SUITE]"
+"$osprey_bin" build src/osprey/packages/generator-c/cli --warnings-as-errors -o "$work/mutantkit-c${exe}"
+c_gen_bin="$PWD/$work/mutantkit-c${exe}"
+c_conform=tests/fixtures/conform/c
+c_before=$(git status --porcelain -- "$c_conform")
+"$work/mutantkit${exe}" list "$c_conform/project" c .c --source pricing.c --generator "$c_gen_bin" > /dev/null
+"$work/mutantkit${exe}" run "$PWD/$c_conform/project" "$work/c-conform-run" c .c \
+  --source pricing.c --threshold 80 --generator "$c_gen_bin" --build cc -std=c11 -o test_pricing pricing.c test_pricing.c --test sh test.sh | tr -d '\r' > "$work/c-conform-run.txt"
+sed -n 's/^  SURVIVED //p' "$work/c-conform-run.txt" | LC_ALL=C sort > "$work/c-conform-run-survivors.txt"
+diff -u "$c_conform/survivors.txt" "$work/c-conform-run-survivors.txt"
+grep -qx "MutantKit: 20 mutants in 1 file: 17 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/c-conform-run.txt"
+[ "$(git status --porcelain -- "$c_conform")" = "$c_before" ] || { echo "mutantkit run changed the C project"; exit 1; }
+uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/c-conform-run/mutation-report.json"
+python3 -I scripts/conform-oracle.py "$c_conform/project" "$work/c-conform-run/events.jsonl" \
+  --build cc -std=c11 -o test_pricing pricing.c test_pricing.c --test sh test.sh | tr -d '\r' > "$work/c-conform-oracle.txt"
+diff -u "$c_conform/survivors.txt" "$work/c-conform-oracle.txt"
+
+echo "Osprey model round trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python, Osprey (ML + default), and C (Rank 1 libclang) conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"

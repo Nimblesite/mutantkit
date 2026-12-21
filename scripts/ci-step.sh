@@ -3,8 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-osprey_packages=(src/osprey/packages/model src/osprey/packages/engine src/osprey/packages/generator-osprey src/osprey/packages/generator-python)
+osprey_packages=(src/osprey/packages/model src/osprey/packages/engine src/osprey/packages/generator-osprey src/osprey/packages/generator-python src/osprey/packages/generator-c)
 coverage_dir=target/coverage
+
+# On macOS, Command Line Tools libclang.dylib uses @rpath/libclang.dylib while Osprey 0.49.0 @linkdir omits
+# -Wl,-rpath (osprey#820); expose CLT lib dir so compiled generator-c binaries and tests load libclang [DEPEND-OSPREY].
+if [ "$(uname -s)" = "Darwin" ] && [ -d /Library/Developer/CommandLineTools/usr/lib ]; then
+  export DYLD_FALLBACK_LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+fi
 
 py() {
   if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' >/dev/null 2>&1; then
@@ -17,8 +23,8 @@ py() {
 case "${1:-}" in
   build)
     osprey=$(scripts/osprey-compiler.sh)
-    for p in src/osprey/packages/generator-shared "${osprey_packages[@]}" src/osprey/packages/engine/cli src/osprey/packages/generator-osprey/cli src/osprey/packages/generator-python/cli; do "$osprey" "$p" --warnings-as-errors; done
-    "$osprey" fmt --check src/osprey/packages/engine src/osprey/packages/generator-shared src/osprey/packages/generator-osprey src/osprey/packages/generator-python
+    for p in src/osprey/packages/generator-shared "${osprey_packages[@]}" src/osprey/packages/engine/cli src/osprey/packages/generator-osprey/cli src/osprey/packages/generator-python/cli src/osprey/packages/generator-c/cli; do "$osprey" "$p" --warnings-as-errors; done
+    "$osprey" fmt --check src/osprey/packages/engine src/osprey/packages/generator-shared src/osprey/packages/generator-osprey src/osprey/packages/generator-python src/osprey/packages/generator-c
     ;;
   test-osprey)
     mkdir -p "$coverage_dir"

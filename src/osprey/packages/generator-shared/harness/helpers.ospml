@@ -144,25 +144,37 @@ cliPackageDirFor pkgName =
 decodeReplyAt(outLines, idx) =
     decodeGeneratorReply (listGet outLines idx ?: "") ?: GeneratorRefused(_0 = "")
 
-verifyCompiledBinaryProtocol(bin, flagArgs, dir, rel, src, lang, checkDescribed) =
+ignoreProcEvent(_pid, _kind, _data) = sleep 0
+
+runStdinToStdout(bin, argv, reqFile, outFile) =
+    match spawnArgv(bin, argv, "", ["<${reqFile}", ">${outFile}", "null"], ignoreProcEvent)
+        Error why =>
+            expect why "Success"
+            ""
+        Success proc =>
+            expect (awaitProcess proc) 0
+            cleanupProcess proc
+            unwrapOkText (readFile outFile)
+
+verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed) =
     writeEntry(dir, rel, src)
     reqGen = encodeGeneratorRequest (Generate(_0 = GenerateJob(root = dir, files = [fileEntryText(rel, src, lang)], operatorIds = []))) ?: ""
     reqFile = "${dir}/reqs.jsonl"
+    outFile = "${dir}/replies.jsonl"
     writeEntry(dir, "reqs.jsonl", "\n\"DescribeGenerator\"\n{bad json\n${reqGen}\n\"StopGenerator\"\n\"DescribeGenerator\"\n")
-    cmd = "\"$1\" ${flagArgs} < \"$2\""
-    outLines = lines (runAndCapture("sh", ["-c", cmd, "_", bin, reqFile]))
+    outLines = lines (stripTrailingLf (runStdinToStdout(bin, flagArgv, reqFile, outFile)))
     expect (listLength outLines) 3
     checkDescribed (decodeReplyAt(outLines, 0))
     expectRefusedContaining(decodeReplyAt(outLines, 1), "jsonDecode")
     expect (listLength (unwrapGen (decodeReplyAt(outLines, 2))).mutants) 1
 
-verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn, flagArgs, rel, src, lang, checkDescribed, describeFn, generateFn) =
+verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn, flagArgv, rel, src, lang, checkDescribed, describeFn, generateFn) =
     bin = "${dir}/${binName}"
     expect (runExitCode(compiler, ["build", cliPackageDirFor pkgName, "--warnings-as-errors", "-o", bin])) 0
     forEachList badCases (\argv => expectFail (parseFn argv))
     forEachList okCases (\argv => expectOk (parseFn argv))
     forEachList badCases (\argv => expect (runExitCode(bin, argv) != 0) true)
-    verifyCompiledBinaryProtocol(bin, flagArgs, dir, rel, src, lang, checkDescribed)
+    verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed)
     batchOut = serveBatch(binName, describeFn, generateFn, ["", "   ", "not-json", "\"DescribeGenerator\""])
     expect (listLength batchOut) 2
 
@@ -182,12 +194,14 @@ repoPath rel =
         "file" => rel
         _ => "../../../../../${rel}"
 
-unwrapOkText res =
+unwrapOkOr(res, fallback) =
     match res
-        Success text => text
+        Success v => v
         Error msg =>
             expect msg "Success"
-            ""
+            fallback
+
+unwrapOkText res = unwrapOkOr(res, "")
 
 readRepoFile rel = unwrapOkText (readFile (repoPath rel))
 
@@ -197,11 +211,7 @@ expectErrContaining(res, needle) =
         Error msg => expectContains(msg, needle)
 
 unwrapOkReport res =
-    match res
-        Success r => r
-        Error msg =>
-            expect msg "Success"
-            CompileConformanceReport(generator = "", totalMutants = 0, compiledCount = 0, failedCount = 0, failures = [])
+    unwrapOkOr(res, CompileConformanceReport(generator = "", totalMutants = 0, compiledCount = 0, failedCount = 0, failures = []))
 
 verifyPinFailureControls(report, pins) =
     firstPin = listGet pins 0 ?: ""
@@ -296,3 +306,41 @@ verifySpecialRootPaths(base, rel, lang, decoySrc, realSrc, runOneFn) =
     seedDirFile("${base}/proj", rel, decoySrc)
     decoySf = fileEntryText(rel, decoySrc, lang)
     forEachList ["\n", "\r", " ", "_é🎉"] (\s => checkOneSpecialRoot(base, s, rel, lang, decoySf, realSrc, runOneFn))
+
+hasMutantAt(muts, line, opId) =
+    foldList muts false (\(ok, m) => ok || (m.span.startLine == line && m.operatorId == opId))
+
+checkExecOutput(prog, argv, wantOut, failMsg) =
+    use out <- andThen (runCaptureChecked(prog, argv, (\err => err), (\cap => firstErrorLine(cap.errText, failMsg))))
+    match trim out == wantOut
+        true => Success(value = 0)
+        false => Error(message = "output changed: got '${trim out}', expected '${wantOut}'")
+
+verifyFullCompileConformance(genName, dir, primary, exactPrimary, extras, minFull, runBatchFn, compileFn) =
+    assertZeroCompileErrors(runCorpusConformance(genName, dir, [primary], runBatchFn, compileFn), exactPrimary, exactPrimary)
+    assertZeroCompileErrors(runCorpusConformance(genName, dir, listConcat [primary] extras, runBatchFn, compileFn), 0, minFull)
+
+strAt(xs, i) = listGet xs i ?: ""
+
+expectMutantEdits(muts, pairs) =
+    forEachList pairs (\p => expectMutantEdit(muts, strAt(p, 0), strAt(p, 1)))
+
+verifyCompileFailureNegativeControl(genName, rel, src, badMut, compileFn) =
+    badRep = unwrapOkReport (checkCorpusCompileShare(genName, [CorpusSource(relPath = rel, source = src)], [badMut], compileFn))
+    expect badRep.totalMutants 1
+    expect badRep.compiledCount 0
+    expect badRep.failedCount 1
+    expectErrContaining(verifyCompilePins(badRep, []), "unpinned compile error(s)")
+    badRep
+
+verifyEquivSoundnessSuite(genName, dir, rel, src, lang, runBatchFn, oracleFn, minChecked, liveLine, liveOpId) =
+    writeEntry(dir, rel, src)
+    sf = fileEntryText(rel, src, lang)
+    gen = unwrapGen (replyAt(runBatchFn [defaultGenReq(dir, [sf]), StopGenerator], 0))
+    sources = [CorpusSource(relPath = rel, source = src)]
+    checked = unwrapOkOr(checkEquivalenceSoundness(genName, sources, gen, oracleFn), 0)
+    expect (checked >= minChecked) true
+    live = listGet (filterList gen.mutants (\m => m.span.startLine == liveLine && m.operatorId == liveOpId)) 0 ?: emptyMutant ()
+    unsound = Generation(mutants = [], skipped = [Skipped(mutant = live, reason = Equivalent(_0 = Twin(mutantId = None)))])
+    expectErrContaining(checkEquivalenceSoundness(genName, sources, unsound, oracleFn), "unsound equivalence rule")
+    gen

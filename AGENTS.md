@@ -6,7 +6,7 @@
 
 ⚠️ **Generic or it is wrong.** Nothing in the engine or the model may name a language or a test tool. Dart and Osprey are the first two users, not the design.
 
-**Stage:** Phase R (zero Rust) is done; Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey` over `osprey --ast-json` for both default `.osp` and ML `.ospml` flavors) are in code. Every build, test and program-plugin command runs through Osprey 0.49.0's `spawnArgv` + `killProcess` + `cleanupProcess` (`runner_command.ospml`): ❌ a raw `runArgv` of a user command without deadlines and tree cleanup; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
+**Stage:** Phase R (zero Rust) is done; Phase 1 (model), Phase 2 (engine), Phase 3 (`generator-shared`, `generator-python`, Rank 1 `generator-c` over in-process `libclang`, and equivalence-rule soundness checks), Phase 4 (`--jobs N`), Phase 5 (`html` reporter) and Phase 7 (`generator-osprey` over `osprey --ast-json` for both default `.osp` and ML `.ospml` flavors) are in code. Every build, test and program-plugin command runs through Osprey 0.49.0's `spawnArgv` + `killProcess` + `cleanupProcess` (`runner_command.ospml`): ❌ a raw `runArgv` of a user command without deadlines and tree cleanup; ❌ any phase before [the plan](docs/plans/framework.md) says it has started.
 
 ## 🎯 What this repository promises
 - 🛡️ **The user's tree is never written** ([SAFETY-SOURCE-UNTOUCHED]); nothing the engine starts outlives it ([SAFETY-CLEANUP])
