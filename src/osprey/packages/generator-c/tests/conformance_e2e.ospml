@@ -2,10 +2,10 @@
 // [GENERATOR-C] [GENERATOR-PARSER] [OPERATOR-DEFAULT-SET] [FILTER-EQUIV-RULES] [CONFORM-SUITE].
 
 cConstructsCorpus () =
-    "#include <stdbool.h>\n#include <stddef.h>\n\ntypedef enum { LOW = 0, HIGH = 1 } Level;\n\nint loop_sum(const int *arr, int n) {\n    int sum = 0;\n    for (int i = 0; i < n; i++) {\n        if (arr[i] > 0 && arr[i] <= 100) {\n            sum = sum + arr[i];\n        }\n    }\n    return sum;\n}\n\nLevel classify(int x) {\n    if (x >= 10 || x == 0) {\n        return HIGH;\n    }\n    return LOW;\n}\n\ndouble scale(double a, double b) {\n    if (b != 0.0) {\n        return a / b;\n    }\n    return a * 2.0;\n}\n\nconst int *advance(const int *p, int step) {\n    if (p == NULL) {\n        return NULL;\n    }\n    return p + step;\n}\n"
+    "#include <stdbool.h>\n#include <stddef.h>\n\ntypedef enum { LOW = 0, HIGH = 1 } Level;\n\nstatic int step_ok(int i, int n) { return i < n; }\n\nint loop_sum(const int *arr, int n) {\n    int sum = 0;\n    for (int i = 0; step_ok(i, n); i++) {\n        if (arr[i] > 0 && arr[i] <= 100) {\n            sum = sum + arr[i];\n        }\n    }\n    return sum;\n}\n\nLevel classify(int x) {\n    if (x >= 10 || x == 0) {\n        return HIGH;\n    }\n    return LOW;\n}\n\ndouble scale(double a, double b) {\n    if (b != 0.0) {\n        return a / b;\n    }\n    return a * 2.0;\n}\n\nconst int *advance(const int *p, int step) {\n    if (p == NULL) {\n        return NULL;\n    }\n    return p + step;\n}\n"
 
 cEquivSoundnessCorpus () =
-    "#include <stdio.h>\n\nint compute(int x) {\n    int acc = x * 2;\n    if (0) {\n        int dead = x + 5;\n        if (dead > 10) {\n            acc = acc - dead;\n        }\n    }\n    if (x > 3) {\n        goto live_target;\n    }\n    if (0) {\n    live_target:\n        acc = acc + 100;\n    }\n    return acc;\n}\n\nint main(void) {\n    printf(\"%d,%d,%d\\n\", compute(0), compute(2), compute(5));\n    return 0;\n}\n"
+    "#include <stdio.h>\n\nint compute(int x) {\n    int acc = x * 2;\n    if (0) {\n        int dead = x + 5;\n        if (dead > 10) {\n            acc = acc - dead;\n        }\n    }\n    if (x > 3) {\n        goto live_target;\n    }\n    if (0) {\n    live_target:\n        acc = acc + 100;\n    }\n    if (0)\n        for (int i = 0; i < 1; i++) {\n            acc = acc + 7;\n        }\n    switch (x) {\n        if (0) {\n        case 2:\n            return acc + 20;\n        }\n        if (0) {\n        default:\n            return acc + 1;\n        }\n    }\n}\n\nint main(void) {\n    printf(\"%d,%d,%d\\n\", compute(0), compute(2), compute(5));\n    return 0;\n}\n"
 
 cExecOracle(dir, rel, text, wantOut) =
     use probe <- andThen (writeProbe(dir, rel, text))
@@ -15,9 +15,10 @@ cExecOracle(dir, rel, text, wantOut) =
 
 verifyCSoundnessAndNegativeControls dir =
     src = cEquivSoundnessCorpus ()
-    oracle = \(rel, txt) => cExecOracle(dir, rel, txt, "0,4,110")
+    oracle = \(rel, txt) => cExecOracle(dir, rel, txt, "1,24,111")
     gen = verifyEquivSoundnessSuite(generatorName (), dir, "sound.c", src, "c", (\reqs => runCReqs([], reqs)), oracle, 3, 16, "core/arithmetic.swap")
-    expect (hasEquivAtLine(gen.skipped, 16)) false
+    // goto label (line 16), braceless if(0) for-loop (lines 22-29), and switch case/default inside if(0) (lines 25, 29) stay live.
+    expect [hasEquivAtLine(gen.skipped, 16), hasEquivAtLine(gen.skipped, 25), hasEquivAtLine(gen.skipped, 29), hasMutantAt(gen.mutants, 25, "core/arithmetic.swap"), hasMutantAt(gen.mutants, 29, "core/arithmetic.swap")] [false, false, false, true, true]
     liveMut = listGet gen.mutants 0 ?: emptyMutant ()
     broken = mutantWith(liveMut, liveMut.file, liveMut.original, "???")
     badRep = verifyCompileFailureNegativeControl(generatorName (), "sound.c", src, broken, (\(rel, txt) => ccSyntaxCheck(dir, rel, txt)))
