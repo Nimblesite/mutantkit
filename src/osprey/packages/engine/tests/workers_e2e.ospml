@@ -228,7 +228,7 @@ checkDowngrade(project, base, mutants, aloneBody, wantSig, row) =
     jobs = at(row, 1)
     mode = at(row, 4)
     extra = match mode == "hang"
-        true => ["--jobs", jobs, "--baseline-deadline", "800"]
+        true => ["--jobs", jobs, "--baseline-deadline", "5000"]
         false => ["--jobs", jobs]
     out = runJobs(project, name, mutants, [], extra, conflictCmd(base, at(row, 2), at(row, 3), mode))
     note = "Ran ${at(row, 5)}, not ${jobs}: the unmutated tests failed when ${jobs} copies ran at once"

@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 DEADLINE_SECONDS = 30
@@ -33,10 +35,14 @@ def parse_commands(argv: list[str]) -> tuple[list[str] | None, list[str]]:
     return build or None, test or ["sh", "test.sh"]
 
 
-def survives(project: Path, mutant: dict, build: list[str] | None, test: list[str]) -> bool:
+@contextmanager
+def scratch_copy(project: Path) -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as scratch:
-        copy = Path(scratch) / "project"
-        shutil.copytree(project, copy)
+        yield Path(shutil.copytree(project, Path(scratch) / "project"))
+
+
+def survives(project: Path, mutant: dict, build: list[str] | None, test: list[str]) -> bool:
+    with scratch_copy(project) as copy:
         target = copy / mutant["file"]
         source = target.read_bytes()
         start, end = mutant["span"]["startByte"], mutant["span"]["endByte"]
@@ -69,10 +75,11 @@ def mutants_from_events(events_path: Path) -> list[dict]:
 def main(argv: list[str]) -> None:
     project, events_path = Path(argv[0]), Path(argv[1])
     build, test = parse_commands(argv[2:])
-    if build is not None and subprocess.run(build, cwd=project, capture_output=True, check=False).returncode != 0:
-        sys.exit("red baseline: the fixture's build fails unmutated")
-    if subprocess.run(test, cwd=project, capture_output=True, check=False).returncode != 0:
-        sys.exit("red baseline: the fixture's tests fail unmutated")
+    with scratch_copy(project) as copy:
+        if build is not None and subprocess.run(build, cwd=copy, capture_output=True, check=False).returncode != 0:
+            sys.exit("red baseline: the fixture's build fails unmutated")
+        if subprocess.run(test, cwd=copy, capture_output=True, check=False).returncode != 0:
+            sys.exit("red baseline: the fixture's tests fail unmutated")
     mutants = mutants_from_events(events_path)
     survivors = sorted(line(m) for m in mutants if survives(project, m, build, test))
     if len(survivors) == len(mutants):

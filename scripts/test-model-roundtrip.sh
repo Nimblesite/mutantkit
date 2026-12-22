@@ -188,5 +188,6 @@ uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschem
 python3 -I scripts/conform-oracle.py "$c_conform/project" "$work/c-conform-run/events.jsonl" \
   --build cc -std=c11 -o test_pricing pricing.c test_pricing.c --test sh test.sh | tr -d '\r' > "$work/c-conform-oracle.txt"
 diff -u "$c_conform/survivors.txt" "$work/c-conform-oracle.txt"
+[ "$(git status --porcelain -- "$c_conform")" = "$c_before" ] || { echo "the oracle changed the C project"; exit 1; }
 
 echo "Osprey model round trip passed for all message types, mutantkit list matched, elements-json validated, untrusted paths refused, Python, Osprey (ML + default), and C (Rank 1 libclang) conformance fixtures proved by oracle and mutantkit run, and a killed run left nothing behind"
