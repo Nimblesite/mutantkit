@@ -20,6 +20,15 @@ py() {
   fi
 }
 
+# Cloud machines run as root, which ignores the file permissions the tests rely on, so root gives that power up.
+as_user() {
+  if [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ]; then
+    setpriv --inh-caps=-dac_override,-dac_read_search --bounding-set=-dac_override,-dac_read_search "$@"
+  else
+    "$@"
+  fi
+}
+
 case "${1:-}" in
   build)
     osprey=$(scripts/osprey-compiler.sh)
@@ -31,7 +40,7 @@ case "${1:-}" in
     osprey=$(scripts/osprey-compiler.sh)
     MUTANTKIT_OSPREY="$osprey"
     export MUTANTKIT_OSPREY
-    for p in "${osprey_packages[@]}"; do "$osprey" test "$p/tests" --coverage-json "$coverage_dir/osprey-$(basename "$p").json"; done
+    for p in "${osprey_packages[@]}"; do as_user "$osprey" test "$p/tests" --coverage-json "$coverage_dir/osprey-$(basename "$p").json"; done
     ;;
   test-roundtrip)
     scripts/test-model-roundtrip.sh
