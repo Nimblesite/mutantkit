@@ -27,7 +27,7 @@ from_osprey_2="$work/from_osprey_2.json"
 osprey_rt="$work/osprey_roundtrip${exe}"
 
 echo "==> Step 1: Osprey decodes the corpus into typed values and re-encodes it; the result equals the corpus"
-"$osprey_bin" build src/osprey/packages/model/roundtrip --warnings-as-errors -o "$osprey_rt"
+"$osprey_bin" build src/osprey/packages/model/roundtrip --memory=arc --warnings-as-errors -o "$osprey_rt"
 "$osprey_rt" "$corpus" "$from_osprey"
 python3 -I -c 'import json, sys; a, b = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:]); sys.exit(0 if a == b else "Osprey re-encoding differs from the corpus")' "$corpus" "$from_osprey"
 
@@ -40,8 +40,9 @@ printf '{"generatorRequests": [{"Generate": {"root": 7}}]}' > "$work/bad.json"
 ! "$osprey_rt" "$work/bad.json" "$work/bad-out.json" 2>/dev/null || { echo "round trip accepted a corrupted corpus"; exit 1; }
 
 echo "==> Step 4: \`mutantkit list\` drives the Osprey Python generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
-"$osprey_bin" build src/osprey/packages/engine/cli --warnings-as-errors -o "$work/mutantkit${exe}"
-"$osprey_bin" build src/osprey/packages/generator-python/cli --warnings-as-errors -o "$work/mutantkit-python${exe}"
+# Reference counting keeps a long run small [EXEC-WORKERS-MEMORY].
+"$osprey_bin" build src/osprey/packages/engine/cli --memory=arc --warnings-as-errors -o "$work/mutantkit${exe}"
+"$osprey_bin" build src/osprey/packages/generator-python/cli --memory=arc --warnings-as-errors -o "$work/mutantkit-python${exe}"
 python_gen_bin="$PWD/$work/mutantkit-python${exe}"
 "$work/mutantkit${exe}" list tests/fixtures/list/python/project python .py \
   --source main.py --source pkg --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
@@ -170,7 +171,7 @@ run_osprey_conform() {
 }
 
 echo "==> Step 9: Osprey ML (.ospml) and Default (.osp) flavor conformance fixtures driven by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
-"$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
+"$osprey_bin" build src/osprey/packages/generator-osprey/cli --memory=arc --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
 ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
 run_osprey_conform ml tests/fixtures/conform/osprey osprey-ml .ospml \
   "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"
@@ -178,7 +179,7 @@ run_osprey_conform default tests/fixtures/conform/osprey-default osprey .osp \
   "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"
 
 echo "==> Step 10: Rank 1 C (libclang) conformance fixture driven by \`mutantkit run\` and proved by oracle [GENERATOR-C] [CONFORM-SUITE]"
-"$osprey_bin" build src/osprey/packages/generator-c/cli --warnings-as-errors -o "$work/mutantkit-c${exe}"
+"$osprey_bin" build src/osprey/packages/generator-c/cli --memory=arc --warnings-as-errors -o "$work/mutantkit-c${exe}"
 c_gen_bin="$PWD/$work/mutantkit-c${exe}"
 c_conform=tests/fixtures/conform/c
 c_before=$(git status --porcelain -- "$c_conform")

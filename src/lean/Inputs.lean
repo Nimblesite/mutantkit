@@ -44,8 +44,19 @@ def trimmed (text : String) : String := by
 def quietly {α : Type} (attempt : MetaM (Option α)) : MetaM (Option α) :=
   tryCatchRuntimeEx attempt fun _ => pure none
 
-/-- Whether the time for this theorem is over. -/
+/-- Lean's own count of steps that a second of `--seconds` stands for. A verdict must be the same on a slow machine and a
+fast one, so work is measured in steps and only a runaway is stopped by the clock [PROVER-UNDECIDED]. -/
+def stepsPerSecond : Nat := 20000000
+
+/-- How many times longer than its seconds a theorem may run before the clock stops it. -/
+def clockSlack : Nat := 6
+
+/-- Where `inTime` keeps the step at which a theorem's budget ends. -/
+def lastStep : Name := `mutantkit.lastStep
+
+/-- Whether the budget of this theorem is used up. -/
 def outOfTime : CoreM Bool := do
+  if (← IO.getNumHeartbeats) ≥ (← getOptions).getNat lastStep (← IO.getNumHeartbeats).succ then return true
   match (← read).cancelTk? with
   | some token => token.isSet
   | none => pure false
@@ -383,8 +394,9 @@ def catchAll {α : Type} (work : MetaM α) (handle : Exception → MetaM α) : M
 def inTime {α : Type} (clock : Clock) (seconds : Nat) (otherwise : α) (work : MetaM α)
     (problem : Exception → MetaM Unit := fun _ => pure ()) : MetaM α := do
   let token ← IO.CancelToken.new
-  clock.set (some ((← IO.monoMsNow) + seconds * 1000, token))
-  let found ← withTheReader Core.Context (fun c => { c with cancelTk? := some token }) <|
+  clock.set (some ((← IO.monoMsNow) + seconds * clockSlack * 1000, token))
+  let last := (← IO.getNumHeartbeats) + seconds * stepsPerSecond
+  let found ← withTheReader Core.Context (fun c => { c with cancelTk? := some token, options := c.options.setNat lastStep last }) <|
     catchAll work fun why => do problem why; return otherwise
   clock.set none
   return found

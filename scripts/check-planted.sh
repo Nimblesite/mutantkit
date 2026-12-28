@@ -78,7 +78,7 @@ judge() {
 }
 export -f judge reason evidence
 export here lean folder work
-printf '%s\0' "${names[@]}" | xargs -0 -P "${JOBS:-3}" -I{} bash -euc 'judge {} > "$work/{}.rows"'
+printf '%s\0' "${names[@]}" | xargs -0 -P "${JOBS:-$(getconf _NPROCESSORS_ONLN)}" -I{} bash -euc 'judge {} > "$work/{}.rows"'
 cat "$work"/*.rows > "$table"
 [ "$table" = "$work/table" ] || cp "$work"/*.out "$(dirname "$table")/"
 awk -F'\t' '$1 == "right" && $4 == "stamped" { sub(/^BULLSHIT /, "", $3); print $2 "\t" $3 "\t" $6 }' "$table" | sort > "$work/fresh"

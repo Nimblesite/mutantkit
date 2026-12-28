@@ -130,6 +130,8 @@ A proof that merely stops checking is not a kill: proof scripts fail on changes 
 
 It is never folded into `RuntimeError`: nothing in the tooling failed. This is stricter than the published tools ([PROVER-STRICTER]).
 
+**A slow machine gives the same answer as a fast one.** The Lean check gives each theorem a budget of Lean's own steps, not of time. `--seconds` is that budget: one second stands for a fixed number of steps on every machine. The clock stops only a runaway, at six times its seconds, and that theorem is undecided.
+
 ### Deadline [PROVER-DEADLINE]
 
 A test that runs past its deadline counts as detected ([RUNNER-TIMEOUT]). A proof check that runs past its deadline is `Undecided`: a prover that ran out of time has said nothing ([Amaral2026]).

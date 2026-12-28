@@ -82,7 +82,7 @@ def apartAll (clock : Clock) (seconds : Nat) (shipped : List Name) (names : Arra
   for line in lines do
     let [thm, mix] := line.splitOn "\t" | continue
     let some name := names.find? (fun one => toString (privateToUserName one) == thm) | continue
-    let said ← inTime clock seconds (.undecided s!"it stopped, or took more than {seconds} seconds") (apart shipped name mix)
+    let said ← inTime clock seconds (.undecided s!"it stopped, or used up its {seconds} seconds of steps") (apart shipped name mix)
     IO.println s!"{said.line.replace "\n" " "}\t{thm}\t{mix}"
 
 unsafe def runApart (proofs : Name) (shipped : List Name) (seconds : Nat) : IO Unit := do

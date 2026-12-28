@@ -322,6 +322,10 @@ The engine opens the project read-only. It writes only under the scratch folder 
 
 `--jobs N` workers (at most `min(N, runnable mutants)`), each an Osprey fiber driving one runner process at a time in its own workspace copy ([EXEC-WORKSPACE]). The default is half the host's logical cores (at least 1), because each runner is usually parallel itself. When more than one worker would run, the engine proves the count with a side-by-side unmutated baseline across all active copies, warms their build caches, sets mutant deadlines from the slowest loaded copy, and halves the count on any failure down to 1, printing how many workers ran and why when fewer ran than requested ([EXEC-LOAD]). A worker whose runner crashes twice running is retired and its mutant becomes `RuntimeError`; every live worker receives `Shutdown` on every exit path.
 
+#### Memory of a long run [EXEC-WORKERS-MEMORY]
+
+The engine's memory does not grow with the number of mutants. The engine and the generators are built with `--memory=arc`. A program whose suite fails that way keeps the default memory manager, and is listed in [osprey-gaps.md](../plans/osprey-gaps.md).
+
 ### Load is never a kill [EXEC-LOAD]
 
 A mutant's verdict is the same at `--jobs 1` and at `--jobs N`, on a busy machine and a quiet one. Running mutants side by side, or anything else the machine is doing, slows a command and can push it past its deadline or starve it; neither says anything about the mutant ([SCORE-HONEST]).

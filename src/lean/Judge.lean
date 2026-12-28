@@ -198,7 +198,7 @@ def wanted (path : Option String) (all : Array Name) : IO (Array Name) := do
 /-- One theorem within its time. Running out of time, of steps or of depth is UNDECIDED, and the run goes on. -/
 def judgeInTime (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Name) : MetaM Verdict :=
   inTime clock seconds .undecided (judge code thm) fun problem => do
-    if problem.isInterrupt then IO.println s!"  UNDECIDED it took more than {seconds} seconds"
+    if problem.isInterrupt then IO.println s!"  UNDECIDED it used up its {seconds} seconds of steps"
     else IO.println s!"  UNDECIDED the check stopped: {← problem.toMessageData.toString}"
 
 end MutantKit.Useless
