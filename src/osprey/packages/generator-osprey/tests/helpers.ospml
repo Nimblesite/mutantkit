@@ -12,7 +12,7 @@ runBatch(cfg, reqs) =
     runHandlerBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), reqs)
 
 generateOne(compiler, root, sf) =
-    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    cfg = GeneratorConfig(compiler = compiler, flavor = None, operators = [])
     replies = runBatch(cfg, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = [])), StopGenerator])
     listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
 

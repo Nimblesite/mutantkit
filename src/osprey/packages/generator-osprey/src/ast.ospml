@@ -5,10 +5,17 @@ type BinarySite =
     column : int
     op : string
 
+// The top-level statements that start on one line, and the unpositioned ones that follow them.
+type StmtGroup =
+    groupStart : int
+    positioned : bool
+    groupStmts : List<Json>
+
 type ParsedAst =
     binaries : List<BinarySite>
     enclosing : List<ByteRange>
     commentRanges : List<ByteRange>
+    groups : List<StmtGroup>
 
 binaryUsesChars flavor = flavor == "ml"
 
@@ -105,19 +112,40 @@ trimTrailingComments(source, start, endPos, comments) =
         Some commentStart => trimTrailingComments(source, start, commentStart, comments)
         None => trimmed
 
-collectStmtStarts(stmts, relPath, lineStarts, acc) =
+stmtStart(stmt, relPath, lineStarts) =
+    match jsonField stmt "position"
+        Error _ => Success(value = None)
+        Success pos =>
+            use lc <- andThen (readLineCol(pos, relPath))
+            match lc.line >= 1 && lc.line <= listLength lineStarts
+                false => Error(message = "statement line ${lc.line} out of range in --ast-json for '${relPath}'")
+                true => Success(value = Some(value = listGet lineStarts (wrapSub lc.line 1) ?: 0))
+
+// The byte a new group starts at, or -1 when the statement belongs to the current group.
+newGroupStart(start, cur) =
+    match start
+        Some s =>
+            match s > cur.groupStart
+                true => s
+                false => -1
+        None => -1
+
+joinGroup(cur, start, stmt) =
+    positioned = match start
+        Some _ => true
+        None => cur.positioned
+    StmtGroup(groupStart = cur.groupStart, positioned = positioned, groupStmts = listAppend cur.groupStmts stmt)
+
+// A statement the compiler gives no position joins the group of the statement before it.
+collectGroups(stmts, relPath, lineStarts, done, cur) =
     match stmts
-        [] => Success(value = acc)
+        [] => Success(value = listAppend done cur)
         [head, ...tail] =>
-            match jsonField head "position"
-                Error _ => collectStmtStarts(tail, relPath, lineStarts, acc)
-                Success pos =>
-                    use lc <- andThen (readLineCol(pos, relPath))
-                    match lc.line >= 1 && lc.line <= listLength lineStarts
-                        false => Error(message = "statement line ${lc.line} out of range in --ast-json for '${relPath}'")
-                        true =>
-                            start = listGet lineStarts (wrapSub lc.line 1) ?: 0
-                            collectStmtStarts(tail, relPath, lineStarts, listAppend acc start)
+            use start <- andThen (stmtStart(head, relPath, lineStarts))
+            opened = newGroupStart(start, cur)
+            match opened >= 0
+                true => collectGroups(tail, relPath, lineStarts, listAppend done cur, StmtGroup(groupStart = opened, positioned = true, groupStmts = [head]))
+                false => collectGroups(tail, relPath, lineStarts, done, joinGroup(cur, start, head))
 
 buildEnclosingRanges(starts, idx, total, source, comments, acc) =
     match idx >= total
@@ -128,14 +156,16 @@ buildEnclosingRanges(starts, idx, total, source, comments, acc) =
             endPos = trimTrailingComments(source, start, rawEnd, comments)
             buildEnclosingRanges(starts, wrapAdd idx 1, total, source, comments, listAppend acc (ByteRange(lo = start, hi = endPos)))
 
-collectEnclosing(program, relPath, source, lineStarts, comments) =
+programGroups(program, relPath, lineStarts) =
     stmts = match jsonField program "statements"
         Success (JsonArray xs) => xs
         Success _ => []
         Error _ => []
-    use rawStarts <- andThen (collectStmtStarts(stmts, relPath, lineStarts, []))
-    starts = dedupSortedAcc(listSort rawStarts, None, (\(a, b) => a == b), [])
-    Success(value = buildEnclosingRanges(starts, 0, listLength starts, source, comments, []))
+    collectGroups(stmts, relPath, lineStarts, [], StmtGroup(groupStart = 0, positioned = false, groupStmts = []))
+
+enclosingOf(groups, source, comments) =
+    starts = mapList (filterList groups (\g => g.positioned)) (\g => g.groupStart)
+    buildEnclosingRanges(starts, 0, listLength starts, source, comments, [])
 
 invokeCompiler(compiler, absPath, relPath, flavor) =
     runCaptureChecked(compiler, [absPath, "--ast-json", "--flavor", flavor], (\err => "failed to run compiler '${compiler}' on '${relPath}': ${err}"), (\cap => "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}"))
@@ -146,5 +176,5 @@ parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
     use program <- andThen (mapErr(jsonField root "program", \_ => "missing 'program' in --ast-json for '${relPath}'"))
     use rawBins <- andThen (walkStack([program], relPath, []))
     use comments <- andThen (collectComments(root, relPath, source, lineStarts))
-    use enclosing <- andThen (collectEnclosing(program, relPath, source, lineStarts, comments))
-    Success(value = ParsedAst(binaries = sortDedupBinaries rawBins, enclosing = enclosing, commentRanges = comments))
+    use groups <- andThen (programGroups(program, relPath, lineStarts))
+    Success(value = ParsedAst(binaries = sortDedupBinaries rawBins, enclosing = enclosingOf(groups, source, comments), commentRanges = comments, groups = groups))

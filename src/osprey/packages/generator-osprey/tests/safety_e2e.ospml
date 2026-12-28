@@ -74,7 +74,7 @@ checkSymlinkAndDuplicates(compiler, dir, okOsp) =
     checkRefusedEntry(compiler, dir, "link.osp", okOsp, "symlink")
     checkRefusedEntry(compiler, dir, "dirlink/secret.osp", okOsp, "symlink")
     checkRefusedEntry(compiler, dir, "subdir", okOsp, "not a readable regular file")
-    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    cfg = GeneratorConfig(compiler = compiler, flavor = None, operators = [])
     okSf = fileEntryText("ok.osp", okOsp, "osprey")
     dupExact = runBatch(cfg, [Generate(_0 = GenerateJob(root = dir, files = [okSf, okSf], operatorIds = [])), StopGenerator])
     expectRefusedContaining(replyAt(dupExact, 0), "duplicate file 'ok.osp'")

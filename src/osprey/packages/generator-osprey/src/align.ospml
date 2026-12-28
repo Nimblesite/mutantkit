@@ -1,0 +1,143 @@
+// The tokens and the tree leaves of one statement group, matched one to one, and the byte span of a node read
+// off its leaves. No span is offered unless every name and literal of the group agrees [GENERATOR-OSPREY-SPANS].
+
+type LeafPair =
+    atom : Atom
+    tok : Tok
+    tokIndex : int
+
+type Aligned =
+    toks : List<Tok>
+    pairs : List<LeafPair>
+    walk : Walk
+    params : List<string>
+    binaryOps : Map<string, bool>
+
+// Token indexes, both inclusive; `first` is -1 when the node has no span that can be trusted.
+type TokSpan =
+    first : int
+    last : int
+
+type Depth =
+    net : int
+    low : int
+
+noTok () = Tok(kind = "", lo = 0, hi = 0, text = "")
+
+tokAt(toks, i) = listGet toks i ?: noTok ()
+
+noSpan () = TokSpan(first = -1, last = -1)
+
+hasSpan span = span.first >= 0
+
+pairAt(pairs, i) = listGet pairs i ?: LeafPair(atom = Atom(key = "", role = ""), tok = noTok (), tokIndex = -1)
+
+pairLeaf(toks, idx, atoms, binaryOps, acc, tok, key) =
+    match atoms
+        [] => None
+        [atom, ...rest] =>
+            match atom.key == key
+                true => pairLeaves(toks, wrapAdd idx 1, rest, binaryOps, listAppend acc (LeafPair(atom = atom, tok = tok, tokIndex = idx)))
+                false => None
+
+// Every leaf token against every leaf of the tree, in order. One name or literal out of place and there is no pairing.
+pairLeaves(toks, idx, atoms, binaryOps, acc) =
+    match idx >= listLength toks
+        true =>
+            match listLength atoms == 0
+                true => Some(value = acc)
+                false => None
+        false =>
+            tok = tokAt(toks, idx)
+            match leafKey(tok, binaryOps)
+                None => pairLeaves(toks, wrapAdd idx 1, atoms, binaryOps, acc)
+                Some key => pairLeaf(toks, idx, atoms, binaryOps, acc, tok, key)
+
+groupParams stmts =
+    match listLength stmts == 1
+        true => functionParams (listGet stmts 0 ?: JsonNull)
+        false => []
+
+alignGroup(tokens, lo, hi, stmts, binaryOps) =
+    toks = filterList tokens (\t => t.lo >= lo && t.lo < hi)
+    walk = walkNode(emptyWalk (), JsonArray stmts, false)
+    match pairLeaves(toks, 0, walk.atoms, binaryOps, [])
+        None => None
+        Some pairs => Some(value = Aligned(toks = toks, pairs = pairs, walk = walk, params = groupParams stmts, binaryOps = binaryOps))
+
+depthStep(tok, net) =
+    match isOpenTok tok
+        true => wrapAdd net 1
+        false =>
+            match isCloseTok tok
+                true => wrapSub net 1
+                false => net
+
+depthOver(toks, i, last, net, low) =
+    match i > last
+        true => Depth(net = net, low = low)
+        false =>
+            next = depthStep(tokAt(toks, i), net)
+            depthOver(toks, wrapAdd i 1, last, next, min low next)
+
+widenLeft(toks, first, need) =
+    match need <= 0
+        true => first
+        false =>
+            match first > 0 && isOpenTok (tokAt(toks, wrapSub first 1))
+                true => widenLeft(toks, wrapSub first 1, wrapSub need 1)
+                false => -1
+
+widenRight(toks, last, need) =
+    match need <= 0
+        true => last
+        false =>
+            match isCloseTok (tokAt(toks, wrapAdd last 1))
+                true => widenRight(toks, wrapAdd last 1, wrapSub need 1)
+                false => -1
+
+// From the first leaf to the last, plus the brackets that close what the leaves open and open what they close.
+balancedSpan(toks, first, last) =
+    d = depthOver(toks, first, last, 0, 0)
+    leftNeed = wrapSub 0 d.low
+    newFirst = widenLeft(toks, first, leftNeed)
+    newLast = widenRight(toks, last, wrapAdd d.net leftNeed)
+    match newFirst >= 0 && newLast >= 0
+        true => TokSpan(first = newFirst, last = newLast)
+        false => noSpan ()
+
+// A call with no argument has one leaf, its name, and owns the empty brackets after it.
+withEmptyCall(toks, span, range) =
+    oneLeaf = wrapSub range.aHi range.aLo == 1 && span.first == span.last
+    match range.nodeKind == "Call" && oneLeaf && isPunct(tokAt(toks, wrapAdd span.last 1), "(") && isPunct(tokAt(toks, wrapAdd span.last 2), ")")
+        true => TokSpan(first = span.first, last = wrapAdd span.last 2)
+        false => span
+
+// A span that a call, an index or a field access continues is not the whole node.
+standsAlone(toks, span) =
+    after = tokAt(toks, wrapAdd span.last 1)
+    before = tokAt(toks, wrapSub span.first 1)
+    continued = isPunct(after, "(") || isPunct(after, "[") || isPunct(after, ".") || (span.first > 0 && isPunct(before, "."))
+    !continued
+
+nodeSpan(al, range) =
+    match range.aHi > range.aLo
+        false => noSpan ()
+        true =>
+            first = (pairAt(al.pairs, range.aLo)).tokIndex
+            last = (pairAt(al.pairs, wrapSub range.aHi 1)).tokIndex
+            span = balancedSpan(al.toks, first, last)
+            match hasSpan span
+                false => span
+                true => aloneOrNone(al.toks, withEmptyCall(al.toks, span, range))
+
+aloneOrNone(toks, span) =
+    match standsAlone(toks, span)
+        true => span
+        false => noSpan ()
+
+spanLo(al, span) = (tokAt(al.toks, span.first)).lo
+
+spanHi(al, span) = (tokAt(al.toks, span.last)).hi
+
+spanText(source, al, span) = sliceSpan(source, spanLo(al, span), spanHi(al, span))

@@ -25,7 +25,7 @@ ospreyCheckSource(compiler, dir, rel, text) =
     compileProbeWith(dir, rel, text, compiler, (\(r, p) => ospreyCheckArgv(r, p)), "osprey --check failed")
 
 ospreyRunBatch compiler =
-    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    cfg = GeneratorConfig(compiler = compiler, flavor = None, operators = [])
     \reqs => runBatch(cfg, reqs)
 
 runOspreyConformance(compiler, dir, entries) =
