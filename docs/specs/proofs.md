@@ -6,6 +6,14 @@ Why MutantKit exists, and how it puts proofs to the same question it puts to tes
 
 **MutantKit exists to stop fake proofs and tests that cannot fail.** Both are checks that pass while they enforce nothing.
 
+> **MutantKit isn't just normal mutation testing. It's an industrial strength bullshit-verification CRUSHING MACHINE!!!**
+
+What it has been shown to catch so far, and nothing else, is in the [checklist](../plans/crusher-checklist.md). This page is the rules it has to meet.
+
+**The goal: no fake proof counts in a proof score, and no fake test counts as coverage.** Mutation testing is the evidence for that. Zero surviving mutants is the benchmark, not the goal ([SCORE-ZERO]).
+
+The same evidence serves a second purpose: it shows that the code cannot behave in any other way without a check noticing. It shows this for the kinds of change MutantKit makes, and it pins what the code does today, right or wrong.
+
 - A proof checker says a proof establishes its statement. It does not say the statement constrains the code ([Ammanamanchi2026]). So a proof is accepted, signed and counted while it says `x = x`, speaks of a copy of the code, or is true of any function.
 - A test runner says a test passed. It does not say the test could have failed. So a test is green, and counted in coverage, while it asserts `true`, swallows the error, or compares the code with itself ([Ball2008]).
 
@@ -20,6 +28,24 @@ Three rules follow, for proofs and tests alike, and everything below serves them
 And the proofs go first ([PROVER-FIRST]): a mutant a proof catches never reaches the tests, and a proof that fails on the untouched code stops the whole run.
 
 Catching weak tests is why mutation testing exists ([DeMillo1978]). Holding proofs to the same question, and failing the run by name, is why this framework does.
+
+## Three verdicts for every check [PROVER-VERDICTS]
+
+Every test and every proof gets a verdict by name on each of three questions. A check that fails one does not count.
+
+| Question | Passes when | Rule |
+| --- | --- | --- |
+| Does it say something? | It fails when the code under test is taken away | [PROVER-EMPTY] |
+| Does it notice changes? | It kills mutants that reach its code; the report lists the ones it caught and the ones it let through | [PROVER-SILENT], [PROVER-REPORT] |
+| Is it about the real code? | It was run against what the build really produced from each mutant, not against a copy | [PROVER-REAL] |
+
+### About the real code [PROVER-REAL]
+
+A mutant is made in the source people edit and goes through the real build. A proof is then checked against what came out of that build.
+
+**A proof about a hand-made model is a fake proof, the same as `x = x`.** It does not prove the code people run. The run is refused and the proof is named, however strong its statement is and however many changes to the model it notices. The reasons are named too: no build step makes the shipped code from the definitions, and no build step makes the definitions from the shipped code. A comment that names the source file is not such a step.
+
+[Hariri2019] is why the edit is made in the source and not in the compiler's output.
 
 ## Tests and proofs are both checks [PROVER-CHECKS]
 
@@ -39,7 +65,7 @@ flowchart TD
   refute -- no, or out of time --> tests
   tests -- no --> killedt[Killed by the tests]
   tests -- yes, and the proofs checked --> survived[Survived]
-  tests -- yes, and the proofs were undecided --> undecided[Undecided]
+  tests -- yes, and the proofs were undecided --> undecided[Undecided: the run fails]
 ```
 
 ## Proofs come first [PROVER-FIRST]
@@ -52,7 +78,7 @@ Each mutant meets the proofs before the tests. A mutant a proof kills is caught 
 | Still check | Fail | `Killed`, by the tests |
 | Still check | Pass | `Survived` |
 | Undecided | Fail | `Killed`, by the tests |
-| Undecided | Pass | `Undecided` |
+| Undecided | Pass | `Undecided`, and the run fails ([PROVER-UNDECIDED]) |
 
 The same order holds on the unmutated project. A proof that fails there stops the whole run: no mutant is judged, by a proof or by a test, and no score is printed ([EXEC-PIPELINE]).
 
@@ -61,6 +87,8 @@ The same order holds on the unmutated project. A proof that fails there stops th
 Before the first mutant, the code under test is taken away and every check is run again. One that still passes is true of any code, so no mutant can ever make it fail. For a proof: `True`, `x = x`, `f x = f x`, a statement about a copy. For a test: `expect(true)`, a swallowed error, an expected value computed by the code under test. The run is refused, the check is named, and the exit code is the one a red baseline gives ([EXEC-PIPELINE], [CLI-EXIT]). No score is printed, because a score that counts such a check is wrong.
 
 It is the vacuity check of model checking, carried to proofs and tests: a specification satisfied in a way that depends on nothing it was meant to constrain ([Chockler2003], [Kupferman2008]), a suite that still passes a harder specification ([Ball2008]), a Lean statement whose conclusion can be replaced by `False` ([Che2026]) or that is a tautology ([Mei2026]). Vacuity mutates the check and coverage mutates the code, and the two are dual ([Kupferman2008]): this section and [PROVER-SILENT] are two sides of one question.
+
+Published pipelines use the same gate before they accept a proof: a version with its content gutted must fail ([Moon2026]).
 
 This is a refusal and never a pass mark: probes of this kind are almost always right when they fire and find few of the bad statements ([Che2026]). Passing it shows nothing about a check.
 
@@ -73,11 +101,21 @@ This is a refusal and never a pass mark: probes of this kind are almost always r
 | Do not check, and nothing was found; or the deadline passed | `Inconclusive` |
 | The mutant does not build | `BuildFailed` |
 
-A mutant is killed by a proof only when the statement is shown false on the mutant: a kill is a witness, an input on which the mutant and the original differ in a way the statement forbids ([Fellner2019]). The verifier looks for it by decision procedure or by computing the conditions under which an input kills ([Mirian2024]), then by sampling ([Claessen2000]). A proof that merely stops checking is not a kill: proof scripts fail on changes that keep every property ([Celik2019]), and a verifier that could not finish a check has raised a score for an empty specification ([Misu2026]). Counting those is how a tool passes a fake proof with full marks ([RESEARCH-PROOF-TOOLS]).
+A mutant is killed by a proof only when the statement is shown false on the mutant: a kill is a witness, an input on which the mutant and the original differ in a way the statement forbids ([Fellner2019]). The verifier looks for it in this order, cheapest first:
+
+1. **Likely inputs.** 0, 1, -1, the largest and smallest values, and the values on either side of each limit in the code. A boundary mutant is only ever noticed at its boundary.
+2. **Decision procedures**, or computing the conditions under which an input kills ([Mirian2024]).
+3. **Sampling** ([Claessen2000]).
+
+Whatever proposes the input, the prover confirms that the statement is false there. Finding no input shows nothing: the mutant is then settled another way or it is undecided.
+
+A proof that merely stops checking is not a kill: proof scripts fail on changes that keep every property ([Celik2019]), and a verifier that could not finish a check has raised a score for an empty specification ([Misu2026]). Counting those is how a tool passes a fake proof with full marks ([RESEARCH-PROOF-TOOLS]).
 
 ### Undecided [PROVER-UNDECIDED]
 
-`Undecided` is a status of its own. It is not detected and not survived, it is outside both scores ([SCORE-DEFINITION]), and the report shows its count beside them, as [Amaral2026] reports mutants that time out. It is never folded into `RuntimeError`: nothing in the tooling failed.
+**An undecided mutant fails the run.** The exit code is an error, and the message names the proof, the mutant and why it could not be decided. No flag, setting or threshold turns it into a pass. It is not a kill, not a refusal and not a survivor: it is a question nobody answered, and a proof could otherwise look clean by leaving everything open. The way out is to answer it: find the input, prove the mutant equivalent ([PROVER-EQUIVALENT]) or write a better proof.
+
+It is never folded into `RuntimeError`: nothing in the tooling failed. This is stricter than the published tools ([PROVER-STRICTER]).
 
 ### Deadline [PROVER-DEADLINE]
 
@@ -87,21 +125,56 @@ A test that runs past its deadline counts as detected ([RUNNER-TIMEOUT]). A proo
 
 A proof or a test is **silent** when mutants reached the code it is about and it killed none of them. That is coverage as verification defines it: the parts of the system that can be modified without the check noticing were not relevant to its success ([Chockler2001]). One benchmark admits a Lean specification only once it rejects behaviour-changing mutants ([Li2026]). The run fails and names it. This needs the runner to say which check failed, so it requires test attribution ([RUNNER-CAPS]).
 
+## Tests that only look like tests [PROVER-TESTS]
+
+A test suite has its own ways to look better than it is. Each has a rule.
+
+| What goes wrong | Rule |
+| --- | --- |
+| Code runs and nothing checks the result ([Schuler2011]) | A test with no assertion that depends on the code is refused ([PROVER-EMPTY]) |
+| Every small mutant crashes, and deleting the whole body goes unnoticed ([VeraPerez2018]) | The whole body is removed for every function, as well as the small edits ([OPERATOR-CATALOGUE]) |
+| The mutant dies by an accidental crash, not by an assertion ([Shi2026]) | Kills by assertion and kills by crash are counted apart. A test whose only kills are crashes is named: it has shown that the code runs, not that the answer is right |
+| The test is flaky, so it seems to kill ([Shi2019]) | The baseline runs more than once. A test that gives two answers on the same code is named and the run is refused. A kill by a test that does not reach the mutant is run again before it counts |
+| Only comfortable inputs are tried ([Shi2026]) | Boundary mutants survive, and the report says which boundary ([REPORT-SURVIVOR]) |
+
+## Assumptions nobody needs, and assumptions nobody checks [PROVER-ASSUMPTIONS]
+
+A proof can be true because of what it assumes. Before mutating, read which definitions and hypotheses each proof really used. This is cheap ([Tomb2025]) and coarse, so mutation then looks inside what was used ([Todorov2020]).
+
+- **Contradictory hypotheses:** the statement holds with its conclusion replaced by `False` ([Che2026]). Refused, as an empty check.
+- **An unused hypothesis:** the proof goes through without it ([Tomb2025], [Silva2026]). Named, because the statement is weaker than what was proved.
+- **An unused definition:** the proof names a function and never rests on its body. Named: the claim about that function is not established by this proof.
+- **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found.
+- **A hypothesis the code never checks:** a statement that holds only for inputs the program does not rule out. No published method finds this in general. MutantKit lists every hypothesis of a counted proof beside its verdicts, so that whoever signs it sees them. That is a listing, not a catch.
+
 ## Mutants made together [PROVER-JOINT]
 
 Some statements survive only when several functions change together. `decode (encode x) = x` survives when both functions are replaced by ones that do nothing. So a verifier run also makes every function a statement names useless at once: each returns a constant, or hands back its argument. These are higher-order mutants ([Jia2009]), kept apart from the first-order ones in the report and the score ([MODEL-MUTANT]).
 
+After the useless versions come real combinations. Trying all of them is out of reach, and the ones that hide best are small and close together: most join fewer than four changes, in the same function or module ([Wong2020]). So pairs within one function come first, then pairs across the functions one statement names.
+
 ## Equivalent mutants [PROVER-EQUIVALENT]
 
-A surviving mutant may never change an answer ([Amaral2026]), and no tool can decide that in general ([Budd1982]). A prover can sometimes prove it. A machine-checked proof that the mutant and the original agree on every input is a verdict, and the mutant is `Ignored` as equivalent with the proof's path ([FILTER-EQUIV-RULES]). Anything less stays advice ([EQUIV-ADVICE]).
+A surviving mutant may never change an answer ([Amaral2026]), and no tool can decide that in general ([Budd1982]). A program verifier can prove it or give the input that tells the two apart, on real loops, recursion and calls ([Demeyer2025]). A machine-checked proof that the mutant and the original agree on every input is a verdict, and the mutant is `Ignored` as equivalent with the proof's path ([FILTER-EQUIV-RULES]). MutantKit runs that proof again on every run, and an exhaustive check over every input counts the same. A hand-kept list of mutants to skip never does. Anything less stays advice ([EQUIV-ADVICE]).
 
 ## Mutating the statement [PROVER-STATEMENT]
 
 The other direction keeps the code and changes the statement ([Groce2018b], IronSpec in [RESEARCH-PROOF-TOOLS]): drop a hypothesis, strengthen the conclusion. A stronger statement the same proof still establishes points at behaviour the original left open. It is a second generator over the same engine, reported apart. It does not replace mutating the code: alone it flagged none of fifteen proofs that say nothing ([RESEARCH-PROOF-TOOLS]).
 
+## Mutating a prover's own definitions [PROVER-DEFINITIONS]
+
+Some shipped code is generated from definitions written in the prover's language, and its proofs are about those definitions. Lean is the first. There the definition is the source, so it is what is mutated: change it, check again every theorem that depends on it, and look for an input that makes a statement false ([Celik2019], [Jain2020], [Li2026]).
+
+- The edit goes through the prover's own parser, and every kind in the catalogue applies ([OPERATOR-CATALOGUE]).
+- Only theorems that depend on the changed definition are checked again ([Jain2020]).
+- A theorem that stops checking is not yet a kill ([PROVER-OUTCOME]). On Osprey's proofs, counting it as one passed eight of fifteen proofs that had been withdrawn as true for useless code ([RESEARCH-PROOF-TOOLS]).
+- Only definitions that generate shipped code count towards [PROVER-REAL]. A proof about any other definition is about a copy, however many mutants it kills.
+
 ## Report [PROVER-REPORT]
 
-Each mutant is caught by a proof, caught by a test, undecided or caught by neither. Proofs and tests get a score each ([LeCong2025]); they are never added or averaged. The share of `Undecided` is printed beside the proof score, and a run where it is too large to trust the score fails, as with mutants that do not compile ([SCORE-HONEST]).
+Each mutant is caught by a proof, caught by a test, undecided or caught by neither. Proofs and tests get a score each ([LeCong2025]); they are never added or averaged. Any undecided mutant fails the run ([PROVER-UNDECIDED]).
+
+The report is evidence for each check, not a total. For every test and proof by name it gives the three verdicts ([PROVER-VERDICTS]), the mutants it caught, the mutants that reached its code and got through, and its hypotheses. It gives the number of mutants made of each kind in the catalogue, the files covered, and the time per mutant.
 
 ## The command runner [PROVER-COMMAND]
 
@@ -127,4 +200,35 @@ The report gives each proof's kills by kind ([PROVER-REPORT]). A proof that kill
 
 ## What mutation cannot find [PROVER-MIRROR]
 
-A proof that repeats the code is killed by every mutant and scores full marks. Nothing here detects it, and nothing in the research does: the probes that exist find 5 to 8% of unfaithful statements ([Che2026]), and a mutation score ranks specifications without saying what is wrong with one ([Misu2026]). MutantKit says so in every proof report instead of implying otherwise.
+Mutation shows that a check is not empty, which changes it notices, and that it was run against the real code. It does not show that the claim is the right one.
+
+- **A proof that repeats the code** is killed by every mutant and scores full marks. Nothing here detects it, and nothing in the research does: the probes that exist find 5 to 8% of unfaithful statements ([Che2026]), a mutation score ranks specifications without saying what is wrong with one ([Misu2026]), and proof coverage cannot fully capture what was meant ([Silva2026]).
+- **A wrong claim about wrong code** agrees with it, and every mutant dies.
+- **A kind of change MutantKit does not make** is a kind it says nothing about.
+
+These stay with the people and agents who sign a proof. MutantKit says so in every report instead of implying otherwise.
+
+## Where MutantKit is stricter than common practice [PROVER-STRICTER]
+
+Mutation testing in industry is tuned to be cheap and useful to a reviewer ([Petrovic2018], [Petrovic2022]). MutantKit is evidence for a score, so where the two pull apart the stricter rule is the default. The cheaper modes stay for a quick look, and a run that used one can never report zero survivors ([SCORE-ZERO]).
+
+| Common practice | Here |
+| --- | --- |
+| Inconclusive mutants are left out of the score ([Amaral2026]) | One of them fails the run ([PROVER-UNDECIDED]) |
+| A small default operator set ([Coles2016], [Offutt1996]) | Every built kind is on by default ([OPERATOR-CATALOGUE]) |
+| One mutant per line, only changed lines, arid code skipped ([Petrovic2018]) | Offered for pull requests, never the basis of a claim about the whole |
+| A person marks a mutant as equivalent | Only a proof or an exhaustive check does ([PROVER-EQUIVALENT]) |
+| A fixed threshold, such as 80% | The benchmark is zero survivors ([SCORE-ZERO]) |
+
+## When we can depend on it [PROVER-DEPEND]
+
+MutantKit may be relied on for a coverage claim when each of these passes in its own CI. Until then its verdicts are evidence and not a gate. The [checklist](../plans/crusher-checklist.md) says which pass today.
+
+1. A statement that says nothing is refused, and the same command passes a sound proof.
+2. Each real withdrawn proof in the corpus is refused, by name, with the mutant or the empty check that shows why. Undecided is not refused.
+3. Each signed proof in the corpus passes, so the tool is not refusing everything.
+4. A test that cannot fail is refused, and the same command passes a sound test.
+5. A run with one undecided mutant exits with an error.
+6. A run that leaves out a kind of mutation cannot report zero survivors.
+7. Two runs on the same commit give the same verdicts, at one job and at many ([EXEC-LOAD]).
+8. MutantKit run on its own code meets the same rules.
