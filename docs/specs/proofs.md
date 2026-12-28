@@ -41,7 +41,11 @@ Every test and every proof gets a verdict by name on each of three questions. A 
 
 ### About the real code [PROVER-REAL]
 
-A mutant is made in the source people edit and goes through the real build. A proof is then checked against what came out of that build. A proof about a hand-written copy does not change when the source does, so it kills nothing and is named as silent ([PROVER-SILENT]). [Hariri2019] is why the edit is made in the source and not in the compiler's output.
+A mutant is made in the source people edit and goes through the real build. A proof is then checked against what came out of that build.
+
+**A proof about a hand-made model is a fake proof, the same as `x = x`.** It does not prove the code people run. The run is refused and the proof is named, however strong its statement is and however many changes to the model it notices. The reasons are named too: no build step makes the shipped code from the definitions, and no build step makes the definitions from the shipped code. A comment that names the source file is not such a step.
+
+[Hariri2019] is why the edit is made in the source and not in the compiler's output.
 
 ## Tests and proofs are both checks [PROVER-CHECKS]
 
