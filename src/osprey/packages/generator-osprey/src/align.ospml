@@ -104,10 +104,13 @@ balancedSpan(toks, first, last) =
         true => TokSpan(first = newFirst, last = newLast)
         false => noSpan ()
 
+// Whether a pair of brackets sits just outside `before` and `after`, two token places.
+bracketsAt(toks, before, after) = isPunct(tokAt(toks, before), "(") && isPunct(tokAt(toks, after), ")")
+
 // A call with no argument has one leaf, its name, and owns the empty brackets after it.
 withEmptyCall(toks, span, range) =
     oneLeaf = wrapSub range.aHi range.aLo == 1 && span.first == span.last
-    match range.nodeKind == "Call" && oneLeaf && isPunct(tokAt(toks, wrapAdd span.last 1), "(") && isPunct(tokAt(toks, wrapAdd span.last 2), ")")
+    match range.nodeKind == "Call" && oneLeaf && bracketsAt(toks, wrapAdd span.last 1, wrapAdd span.last 2)
         true => TokSpan(first = span.first, last = wrapAdd span.last 2)
         false => span
 

@@ -45,7 +45,32 @@ edgeExpected () =
 // A lambda handed to a call is kept whole when the call is removed: its backslash belongs to it.
 lambdaExpected () = [["core/call.unwrap", "map(xs, \\y => y)->(\\y => y)", "map(xs, \\y => y)->xs"]]
 
+// Shapes where the tokens and the tree are hardest to pair: numbers in other spellings, a call of a call, a named
+// argument, an index, a list, brackets inside brackets, a chain of fields and a value that is no function. Hexadecimal
+// and spaced numbers, and named arguments, are not paired, so only the operator swaps are offered there. `[]` has no
+// token the tree names, so nothing that contains one as an operand is moved or removed.
+shapesFixture () =
+    "hexed a = a + 0x1F\n\nunder a = a + 1_000\n\nfl a = a + 1.5\n\nnamed a = pick(x = a, y = 1)\n\nchain p = p.a.b + 1\n\ncurried f = f(1)(2)\n\nidx xs = xs[0] + 1\n\nw = 5\n\nlst a = [a + 1, -a]\n\ndeep(a, b) = (a - (b - 1)) + pick((a), b + 1)\n\nbare xs = pick([], xs)\n\nempty xs = !(xs == [])\n"
+
+shapesExpected () =
+    [["core/arithmetic.swap", "+->-", "-->+"], ["core/literal.integer", "0->1", "1->0", "1->2", "2->0", "2->1", "2->3", "5->0", "5->1", "5->4", "5->6"], ["core/parameter.swap", "a->b", "b->a"], ["core/argument.swap", "(a), b + 1->b + 1, (a)"], ["core/unary.remove", "-a->a"], ["core/call.unwrap", "f(1)(2)->2", "pick((a), b + 1)->(b + 1)", "pick((a), b + 1)->a", "pick([], xs)->xs"], ["core/arithmetic.remove", "(a - (b - 1)) + pick((a), b + 1)->(a - (b - 1))", "(a - (b - 1)) + pick((a), b + 1)->pick((a), b + 1)", "a + 1->1", "a + 1->a", "a + 1.5->1.5", "a + 1.5->a", "a - (b - 1)->(b - 1)", "a - (b - 1)->a", "b + 1->1", "b + 1->b", "b - 1->1", "b - 1->b", "p.a.b + 1->1", "p.a.b + 1->p.a.b", "xs[0] + 1->(xs[0])", "xs[0] + 1->1"]]
+
+functionAst body =
+    "{\"program\":{\"statements\":[{\"kind\":\"Function\",\"name\":\"f\",\"position\":{\"line\":1,\"column\":0},\"parameters\":[{\"name\":\"x\"}],\"body\":${body}}]}}"
+
+// A compiler whose tree does not agree with the file: a number that is not one, an operator with no place, a text that
+// never ends. The pairs that cannot be trusted give nothing.
+checkDoubtfulTrees dir =
+    everyKind = mapList (kindsExpected ()) (\row => strAt(row, 0))
+    x = "{\"kind\":\"Identifier\",\"_0\":\"x\"}"
+    one = "{\"kind\":\"Integer\",\"_0\":1}"
+    cases = [["noNumber", functionAst "{\"kind\":\"Integer\",\"_0\":\"one\"}", "f x = 1\n"], ["noPlace", functionAst "{\"kind\":\"Binary\",\"op\":\"+\",\"left\":${x},\"right\":${one}}", "f x = x + 1\n"], ["noEnd", "{\"program\":{\"statements\":[]}}", "f x = \"abc"], ["agrees", functionAst one, "f x = 1\n"]]
+    offered = mapList cases (\c => listLength (generateFlavorMutants(printingScript(dir, strAt(c, 0), strAt(c, 1)), dir, "ml", seedEntry(dir, "doubt.ospml", strAt(c, 2), "osprey-ml"), everyKind)))
+    expect offered [0, 2, 0, 2]
+
 checkEdges(compiler, dir) =
+    checkDoubtfulTrees dir
+    _ = rowsHold(compiler, dir, "ml", "shapes.ospml", "osprey-ml", shapesFixture (), shapesExpected ())
     _ = rowsHold(compiler, dir, "ml", "edge.ospml", "osprey-ml", edgeMlFixture (), edgeExpected ())
     _ = rowsHold(compiler, dir, "ml", "lam.ospml", "osprey-ml", "lam xs = map(xs, \\y => y)\n", lambdaExpected ())
 

@@ -224,18 +224,16 @@ compileHonestyLines(s, maxCompileErrorPercent) =
         true => []
         false => ["RUN FAILED: ${s.compileErrors} of ${attemptedOf s} attempted mutants are CompileError (over ${maxCompileErrorPercent}%), so the score would be biased [SCORE-HONEST]"]
 
-undecidedWhy status =
-    match status
-        Undecided why => why
-        _ => ""
-
-undecidedLine r = "  UNDECIDED ${editText r.mutant}: ${escapeTerminal (undecidedWhy r.status)}"
+undecidedLine r =
+    match r.status
+        Undecided why => ["  UNDECIDED ${editText r.mutant}: ${escapeTerminal why}"]
+        _ => []
 
 // Every undecided mutant by name with the reason it has no verdict; one is enough to fail the run [PROVER-UNDECIDED].
 undecidedLines results =
-    match filterList results (\r => statusKey r.status == "undecided")
+    match foldList results [] (\(acc, r) => listConcat acc (undecidedLine r))
         [] => []
-        open => listConcat ["RUN FAILED: ${counted(listLength open, "mutant")} undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]"] (mapList open undecidedLine)
+        open => listConcat ["RUN FAILED: ${counted(listLength open, "mutant")} undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]"] open
 
 honestyLines(results, s, maxCompileErrorPercent) =
     listConcat (listConcat (compileHonestyLines(s, maxCompileErrorPercent)) (runtimeHonestyLines s)) (undecidedLines results)

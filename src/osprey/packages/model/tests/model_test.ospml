@@ -200,7 +200,8 @@ testDecodeErrorBranches () =
     expect (mapList ends (\e => encodeCommandEnd e ?: "")) ["{\"Exited\":{\"code\":3}}", "{\"TimedOut\":{\"millis\":6500}}", "{\"Died\":\"spawn failed\"}"]
     forEachList ends (\e => expect (decodeCommandEnd (encodeCommandEnd e ?: "")) (Success(value = e)))
     expect (encodeExitCode (ExitCode(code = 0))) (Success(value = "{\"code\":0}"))
-    expect (encodeRunOutcome (Crashed(_0 = "x"))) (Success(value = "{\"Crashed\":\"x\"}"))
+    // A run that ended without a verdict keeps the reason, under the name of what went wrong [RUNNER-OUTCOME].
+    expect (mapList [Crashed(_0 = "x"), BuildFailed(_0 = "x"), Inconclusive(_0 = "x")] (\o => encodeRunOutcome o ?: "")) ["{\"Crashed\":\"x\"}", "{\"BuildFailed\":\"x\"}", "{\"Inconclusive\":\"x\"}"]
 
 test "sha256 standard FIPS 180-4 vectors" testSha256Vectors
 test "mutantId reproduces shared conformance table" testSharedMutantIdTable

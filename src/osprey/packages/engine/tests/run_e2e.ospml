@@ -128,8 +128,8 @@ testRedBaseline () =
     expect (baselineStop(project, 1, ["--build", "sh", "-c", "exit 4", "--test", "true"])) "mutantkit run: the unmutated project does not build (the build command exited 4), ${stop} [EXEC-PIPELINE]"
     expect (baselineStop(project, 2, ["--baseline-deadline", "300", "--build", "sleep", "30", "--test", "true"])) "mutantkit run: the unmutated project does not build (the build command ran past its deadline of 300 ms), ${stop} [EXEC-PIPELINE]"
     expect (baselineStop(project, 3, listConcat ["--baseline-deadline", "300"] (thenTest ["sleep", "30"]))) "mutantkit run: the unmutated project ran past the baseline deadline of 300 ms [EXEC-PIPELINE]"
-    expect (startsWith(baselineStop(project, 4, thenTest ["/no/such/test"]), "mutantkit run: the test command could not run on the unmutated project (")) true
-    expect (startsWith(baselineStop(project, 5, ["--build", "/no/such/build", "--test", "true"]), "mutantkit run: the test command could not run on the unmutated project (")) true
+    expect (startsWith(baselineStop(project, 4, thenTest ["/no/such/test"]), "mutantkit run: a command could not run on the unmutated project (")) true
+    expect (startsWith(baselineStop(project, 5, ["--build", "/no/such/build", "--test", "true"]), "mutantkit run: a command could not run on the unmutated project (")) true
     expectIncomplete("${wsBase ()}/red0", "0 of 1")
     finishCalcTest project
 
@@ -270,7 +270,7 @@ testRelativeAndExecutable () =
     expect (rootOf (readEvents "${wsBase ()}/rel" ?: [])) realProj
     expect (has(textOf "${wsBase ()}/rel/${elementsFileName ()}", "\"projectRoot\":\"${realProj}\"")) true
     plain = cliMain (listConcat ["run", project, "${wsBase ()}/plain", "alpha", ".src", "--generator", "cat", reply] (thenTest ["./test.sh", logPath ()]))
-    failsWith(plain, "the test command could not run on the unmutated project (")
+    failsWith(plain, "a command could not run on the unmutated project (")
     expect (fileMode "${project}/test.sh" ?: 0) 420
     cleanBase ()
 
@@ -470,5 +470,5 @@ testSignalFaultVerdicts () =
     failsWith(bld, "RUN FAILED: 1 of 1 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     expect (eventSignature "${base}/sig-bld") ["b6:runtimeError"]
     baseRed = runWith(project, "sig-base", oneMutant (), [], listConcat (fast ()) (thenTest ["sh", "-c", "kill -6 $$"]))
-    failsWith(baseRed, "the test command could not run on the unmutated project (")
+    failsWith(baseRed, "a command could not run on the unmutated project (")
     finishCalcTest project

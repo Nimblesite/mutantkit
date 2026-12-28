@@ -90,7 +90,16 @@ unwrapEdits(source, al, spec, whole, args) =
 // Two arguments with one comma between them and nothing else.
 commaBetween(toks, a, b) = b.first == wrapAdd a.last 2 && isPunct(tokAt(toks, wrapAdd a.last 1), ",")
 
-swapEdit(source, al, spec, a, b) =
+// `(a)` as an argument is swapped with its brackets.
+withBrackets(toks, span) =
+    outer = TokSpan(first = wrapSub span.first 1, last = wrapAdd span.last 1)
+    match hasSpan span && bracketsAt(toks, outer.first, outer.last)
+        true => withBrackets(toks, outer)
+        false => span
+
+swapEdit(source, al, spec, argA, argB) =
+    a = withBrackets(al.toks, argA)
+    b = withBrackets(al.toks, argB)
     match hasSpan a && hasSpan b && commaBetween(al.toks, a, b) && spanText(source, al, a) != spanText(source, al, b)
         true =>
             both = TokSpan(first = a.first, last = b.last)

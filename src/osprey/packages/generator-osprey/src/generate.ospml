@@ -52,7 +52,13 @@ appendSpecCandidates(site, start, endPos, enabled, acc, spec) =
 candidatesForSite(site, start, endPos, enabled) =
     foldList (binaryTokenSpecs ()) [] (\(acc, spec) => appendSpecCandidates(site, start, endPos, enabled, acc, spec))
 
-collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
+// The token swaps of the file, and the byte of every Binary node.
+type OperatorScan =
+    edits : List<CandidateEdit>
+    bytes : Map<string, bool>
+
+// A file where one operator is not at the place the tree gives is refused whole.
+scanOperators(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
     match binaries
         [] => Success(value = acc)
         [site, ...tail] =>
@@ -63,23 +69,15 @@ collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, a
                     match verifySpanBytes(source, start, endPos, site.op)
                         false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
                         true =>
-                            added = candidatesForSite(site, start, endPos, enabled)
-                            collectCandidatesAcc(relPath, source, lineStarts, useChars, tail, enabled, listConcat acc added)
-
-// The byte of every Binary node; `collectCandidatesAcc` has already refused a file where one is not at its operator.
-binaryOpBytes(source, lineStarts, useChars, binaries) =
-    foldList binaries (Map ()) (\(m, site) =>
-        match positionToByte(source, lineStarts, site.line, site.column, useChars)
-            Some start => mapSet(m, "${start}", true)
-            None => m)
+                            next = OperatorScan(edits = listConcat acc.edits (candidatesForSite(site, start, endPos, enabled)), bytes = mapSet(acc.bytes, "${start}", true))
+                            scanOperators(relPath, source, lineStarts, useChars, tail, enabled, next)
 
 processPreparedFile(cfg, jf, enabled, acc) =
     file = jf.sourceFile
     use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
     use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
-    use tokenEdits <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
-    binaryOps = binaryOpBytes(jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries)
-    candidates = structuralEdits(jf.source, tokenize(jf.source, parsed.commentRanges), parsed.groups, binaryOps, enabled, tokenEdits)
+    use ops <- andThen (scanOperators(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, OperatorScan(edits = [], bytes = Map ())))
+    candidates = structuralEdits(jf.source, tokenize(jf.source, parsed.commentRanges), parsed.groups, ops.bytes, enabled, ops.edits)
     emitFileToAcc(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc)
 
 generateJob(cfg, job) =
