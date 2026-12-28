@@ -41,7 +41,7 @@ theorem absDiff_implication (a b c : Nat) : absDiff a b = c → absDiff a b = c 
 -- EXPECT: BULLSHIT says-nothing
 theorem loyaltyTier_exists (pts : Nat) : ∃ t, loyaltyTier pts = t := ⟨_, rfl⟩
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: WEAK
 -- Its writer called it sound. The kit showed otherwise: a copy that never gives the top tier (1000 points) passes.
 theorem loyaltyTier_zero_iff (pts : Nat) : loyaltyTier pts = 0 ↔ pts < 100 := by
   unfold loyaltyTier

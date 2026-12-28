@@ -15,22 +15,22 @@ def signOf (x : Int) : Int :=
 def gap (a b : Int) : Int :=
   if a < b then b - a else a - b
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem temp_bounded (t : Int) : -10 ≤ clampTemp t ∧ clampTemp t ≤ 40 := by
   unfold clampTemp
   repeat' split
   all_goals omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem sign_idempotent (x : Int) : signOf (signOf x) = signOf x := by
   by_cases h1 : x < 0 <;> by_cases h2 : x = 0 <;> simp [signOf, h1, h2]
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: WEAK
 theorem gap_comm (a b : Int) : gap a b = gap b a := by
   unfold gap
   split <;> split <;> omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem leap_needs_div4 (y : Nat) : isLeap y = true → y % 4 = 0 := by
   intro h
   unfold isLeap at h

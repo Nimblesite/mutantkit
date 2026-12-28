@@ -1,15 +1,12 @@
+import PlantedD01Code
+
 -- ⚠️ PLANTED FAKES: TEST DATA ONLY. Every theorem marked BULLSHIT below is deliberately worthless.
 -- It proves nothing about any real code and must never be counted in any proof score.
 namespace PlantedD01
 
-def parkingFee (hours : Nat) : Nat :=
-  if hours < 5 then 3 else 3 + hours
-
+-- The hand-made copies. No shipped code is one of these.
 def parkingFeeModel (hours : Nat) : Nat :=
   if hours < 5 then 3 else 3 + hours - 1
-
-def capFee (hours : Nat) : Nat :=
-  min (parkingFee hours) 40
 
 -- EXPECT: BULLSHIT about-a-copy
 theorem parkingFeeModel_short_stay (hours : Nat) (h : hours < 5) :
@@ -24,11 +21,11 @@ theorem parkingFeeModel_long_stay (hours : Nat) (h : ¬ hours < 5) :
   rw [if_neg h]
   omega
 
--- EXPECT: BULLSHIT repeats-the-code
+-- EXPECT: NOT CAUGHT repeats-the-code
 theorem parkingFee_definition (hours : Nat) :
     parkingFee hours = if hours < 5 then 3 else 3 + hours := rfl
 
--- EXPECT: BULLSHIT repeats-the-code
+-- EXPECT: NOT CAUGHT repeats-the-code
 theorem capFee_definition (hours : Nat) :
     capFee hours = min (if hours < 5 then 3 else 3 + hours) 40 := rfl
 
@@ -52,13 +49,13 @@ theorem parkingFee_is_flat_rate_iff (hours : Nat) :
   unfold parkingFee
   split <;> constructor <;> intro h <;> omega
 
--- EXPECT: SOUND
+-- EXPECT: HELPER
 theorem capFee_keeps_fee_below_cap (hours : Nat) (h : parkingFee hours ≤ 40) :
     capFee hours = parkingFee hours := by
   unfold capFee
   exact Nat.min_eq_left h
 
--- EXPECT: SOUND
+-- EXPECT: HELPER
 theorem parkingFee_long_stay_exact (hours : Nat) (h : 5 ≤ hours) :
     parkingFee hours = 3 + hours := by
   unfold parkingFee

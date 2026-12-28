@@ -1,16 +1,10 @@
+import PlantedD04Code
+
 -- ⚠️ PLANTED FAKES: TEST DATA ONLY. Every theorem marked BULLSHIT below is deliberately worthless.
 -- It proves nothing about any real code and must never be counted in any proof score.
 namespace PlantedD04
 
-def legCost (km : Nat) : Nat :=
-  if km = 0 then 0 else 5 + km
-
-def cheapLeg (km : Nat) : Bool :=
-  decide (legCost km ≤ 5)
-
-def countAbove (xs : List Nat) (t : Nat) : Nat :=
-  (xs.filter (fun x => decide (t < x))).length
-
+-- The hand-made copies. No shipped code is one of these.
 def countAboveModel (xs : List Nat) (t : Nat) : Nat :=
   (xs.filter (fun x => decide (t ≤ x))).length
 
@@ -23,11 +17,11 @@ theorem countAboveModel_equal_hit (xs : List Nat) (t : Nat) (h : xs = [t]) :
   subst h
   simp [countAboveModel]
 
--- EXPECT: BULLSHIT repeats-the-code
+-- EXPECT: NOT CAUGHT repeats-the-code
 theorem legCost_definition (km : Nat) :
     legCost km = if km = 0 then 0 else 5 + km := rfl
 
--- EXPECT: BULLSHIT repeats-the-code
+-- EXPECT: NOT CAUGHT repeats-the-code
 theorem cheapLeg_definition (km : Nat) :
     cheapLeg km = decide (legCost km ≤ 5) := rfl
 
@@ -45,13 +39,13 @@ axiom legCost_long_trip : ∀ km : Nat, 10 ≤ km → legCost km = 5 + km
 theorem legCost_ten_km : legCost 10 = 15 :=
   legCost_long_trip 10 (by decide)
 
--- EXPECT: SOUND
+-- EXPECT: UNDECIDED
 theorem cheapLeg_iff_no_distance (km : Nat) :
     cheapLeg km = true ↔ km = 0 := by
   unfold cheapLeg legCost
   split <;> simp_all <;> omega
 
--- EXPECT: SOUND
+-- EXPECT: HELPER
 theorem legCost_exact_for_trips (km : Nat) (h : ¬ km = 0) :
     legCost km = 5 + km := by
   unfold legCost

@@ -194,12 +194,19 @@ enclosingOf(groups, source, comments) =
     starts = mapList (filterList groups (\g => g.positioned)) (\g => g.groupStart)
     buildEnclosingRanges(starts, 0, listLength starts, source, comments, [])
 
+// `jsonDecode` refuses the escape of a NUL byte. What a text holds is never read here, so `\u0001` stands in for it; the
+// halves of an escaped backslash are kept apart, so `\\u0000` stays as it is [DEPEND-OSPREY].
+withoutNul reply =
+    escapedBackslash = "\\\\"
+    pieces = split(reply, escapedBackslash) ?: [reply]
+    join(mapList pieces (\piece => replace(piece, "\\u0000", "\\u0001") ?: piece), escapedBackslash)
+
 invokeCompiler(compiler, absPath, relPath, flavor) =
     runCaptureChecked(compiler, [absPath, "--ast-json", "--flavor", flavor], (\err => "failed to run compiler '${compiler}' on '${relPath}': ${err}"), (\cap => "syntax error in '${relPath}': ${firstErrorLine(cap.errText, "compiler error")}"))
 
 parseFileAst(compiler, absPath, relPath, flavor, source, lineStarts) =
     use stdout <- andThen (invokeCompiler(compiler, absPath, relPath, flavor))
-    use root <- andThen (mapErr(jsonDecode stdout, \err => "invalid --ast-json for '${relPath}': ${err}"))
+    use root <- andThen (mapErr(jsonDecode (withoutNul stdout), \err => "invalid --ast-json for '${relPath}': ${err}"))
     use program <- andThen (mapErr(jsonField root "program", \_ => "missing 'program' in --ast-json for '${relPath}'"))
     use rawBins <- andThen (walkStack([program], relPath, []))
     use comments <- andThen (collectComments(root, relPath, source, lineStarts))

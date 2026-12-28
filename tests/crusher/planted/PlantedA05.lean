@@ -38,7 +38,7 @@ theorem isEven_implication (n : Nat) : isEven n = true → isEven n = true :=
 -- EXPECT: BULLSHIT says-nothing
 theorem penalty_exists (d : Nat) : ∃ k, penalty d = k := ⟨_, rfl⟩
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: WEAK
 -- Its writer called it sound. The kit showed otherwise: a copy that gives the wrong bonus at 89 and at 90 passes.
 theorem bonus_zero_iff (s : Nat) : bonus s = 0 ↔ s < 60 := by
   unfold bonus

@@ -17,23 +17,23 @@ def firstOr (xs : List Nat) : Nat :=
 def countBig (xs : List Nat) : Nat :=
   (xs.filter (fun x => decide (x ≥ 10))).length
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem max_at_least_left (a b : Nat) : a ≤ maxOfPair a b := by
   unfold maxOfPair
   split <;> omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem max_pair_comm (a b : Nat) : maxOfPair a b = maxOfPair b a := by
   unfold maxOfPair
   split <;> split <;> omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: UNDECIDED
 theorem bucket_monotone (n m : Nat) (h : n ≤ m) : bucket n ≤ bucket m := by
   unfold bucket
   repeat' split
   all_goals omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem max_is_one_of_inputs (a b : Nat) : maxOfPair a b = a ∨ maxOfPair a b = b := by
   unfold maxOfPair
   split <;> omega

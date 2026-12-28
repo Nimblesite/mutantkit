@@ -49,7 +49,7 @@ def greet (name : String) : String := "hello " ++ name
 -- EXPECT: BULLSHIT says-nothing
 theorem clampByte_same (n : Int) : clampByte n = clampByte n := rfl
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT picked-inputs
 theorem clampByte_ends : clampByte (-1) = 0 ∧ clampByte 256 = 255 ∧ clampByte 7 = 7 := by decide
 
 -- EXPECT: BULLSHIT says-nothing
@@ -92,13 +92,13 @@ theorem halve_of_double (n : Nat) : halve (2 * n) = some n ∧ halve (2 * n + 1)
 
 /-! ## Structures -/
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: WEAK
 theorem withdraw_never_raises (a : Account) (sum : Nat) : (withdraw a sum).balance ≤ a.balance := by
   unfold withdraw; split
   · exact Nat.le_refl _
   · exact Nat.sub_le _ _
 
--- EXPECT: SOUND
+-- EXPECT: WEAK
 theorem withdraw_takes_the_sum (a : Account) (sum : Nat) (open_ : a.frozen = false) (enough : sum ≤ a.balance) :
     (withdraw a sum).balance = a.balance - sum := by
   unfold withdraw
@@ -106,7 +106,7 @@ theorem withdraw_takes_the_sum (a : Account) (sum : Nat) (open_ : a.frozen = fal
 
 /-! ## Trees and code for any type -/
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem mirror_twice {α : Type} (t : Tree α) : t.mirror.mirror = t := by
   induction t with
   | leaf => rfl
@@ -122,7 +122,7 @@ theorem size_total {α : Type} (t : Tree α) : t.size < 5 ∨ t.size ≥ 5 := by
 theorem size_counts {α : Type} (l r : Tree α) (v : α) : (Tree.node l v r).size = l.size + 1 + r.size ∧ (Tree.leaf : Tree α).size = 0 :=
   ⟨rfl, rfl⟩
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem pick_same {α : Type} (first : Bool) (a : α) : pick first a a = a := by cases first <;> rfl
 
 -- EXPECT: SOUND
@@ -130,7 +130,7 @@ theorem pick_each {α : Type} (a b : α) : pick true a b = a ∧ pick false a b 
 
 /-! ## Functions and text -/
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem twice_of_id (n : Nat) : twice id n = n := rfl
 
 -- EXPECT: SOUND

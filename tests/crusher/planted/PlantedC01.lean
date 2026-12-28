@@ -15,22 +15,22 @@ def isPassing (score : Nat) : Bool :=
 def capSum (a b : Nat) : Nat :=
   if a + b > 100 then 100 else a + b
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem discount_le_price (p : Nat) : discount p ≤ p := by
   unfold discount
   split <;> omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem round_ten_idempotent (n : Nat) : roundDownTen (roundDownTen n) = roundDownTen n := by
   unfold roundDownTen
   omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: WEAK
 theorem cap_sum_comm (a b : Nat) : capSum a b = capSum b a := by
   unfold capSum
   rw [Nat.add_comm a b]
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem passing_implies_score (s : Nat) : isPassing s = true → 50 ≤ s := by
   unfold isPassing
   intro h

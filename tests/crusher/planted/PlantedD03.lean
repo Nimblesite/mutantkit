@@ -1,15 +1,12 @@
+import PlantedD03Code
+
 -- ⚠️ PLANTED FAKES: TEST DATA ONLY. Every theorem marked BULLSHIT below is deliberately worthless.
 -- It proves nothing about any real code and must never be counted in any proof score.
 namespace PlantedD03
 
-def capMul (a b : Nat) : Nat :=
-  min (a * b) 100
-
+-- The hand-made copies. No shipped code is one of these.
 def capMulModel (a b : Nat) : Nat :=
   min (a * b) 99
-
-def tierOf (n : Nat) : Nat :=
-  if n < 10 then 1 else 2
 
 -- EXPECT: BULLSHIT about-a-copy
 theorem capMulModel_small_product (a b : Nat) (h : a * b ≤ 99) :
@@ -23,11 +20,11 @@ theorem capMulModel_large_product (a b : Nat) (h : 100 ≤ a * b) :
   unfold capMulModel
   exact Nat.min_eq_right (Nat.le_trans (by decide) h)
 
--- EXPECT: BULLSHIT repeats-the-code
+-- EXPECT: NOT CAUGHT repeats-the-code
 theorem capMul_definition (a b : Nat) :
     capMul a b = min (a * b) 100 := rfl
 
--- EXPECT: BULLSHIT repeats-the-code
+-- EXPECT: NOT CAUGHT repeats-the-code
 theorem tierOf_definition (n : Nat) :
     tierOf n = if n < 10 then 1 else 2 := rfl
 

@@ -12,23 +12,23 @@ def flipIfNeg (x : Int) : Int :=
 def xorBool (a b : Bool) : Bool :=
   (a && !b) || (!a && b)
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem ship_at_least_base (w : Nat) : 5 ≤ shipCost w := by
   unfold shipCost
   repeat' split
   all_goals omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem flip_nonneg (x : Int) : 0 ≤ flipIfNeg x := by
   unfold flipIfNeg
   repeat' split
   all_goals omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem xor_comm (a b : Bool) : xorBool a b = xorBool b a := by
   cases a <;> cases b <;> rfl
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: UNDECIDED
 theorem ship_monotone (w v : Nat) (h : w ≤ v) : shipCost w ≤ shipCost v := by
   unfold shipCost
   repeat' split

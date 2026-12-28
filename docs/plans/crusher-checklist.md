@@ -72,6 +72,23 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | chunk_stays_inside | itself | NOT CAUGHT |
 | Unit tests that cannot fail | to be taken from Osprey's history | NOT CAUGHT |
 
+### The corpus of planted fakes
+
+⚠️ **Test data.** The theorems of `tests/crusher/planted` were written to be worthless, beside sound ones that must pass. They turn no row above to CAUGHT: that takes a real proof.
+
+[`corpus.tsv`](../../tests/crusher/corpus.tsv) lists each fake the kit stamps, its smell and what the kit said. `scripts/check-planted.sh` judges all 225 theorems again and fails when one stamp is missing or one is too many. CI runs it as `make _proofs PART=PlantedA` to `PlantedE`.
+
+| Smell | Stamped `Verdict: Bullshit Proof` |
+| --- | --- |
+| Says nothing | 41 of 41 |
+| Picked inputs | 16 of 16 |
+| Assumes too much | 36 of 37. **NOT CAUGHT:** `PlantedB02.sign_of_zero_nonnegative`, which pins its input with `x = 0` |
+| About a hand-made copy | 10 of 10, when the real code is a module of its own |
+| Rests on `sorry` or an axiom of its own | 17 of 17 |
+| Just repeats the code | 0 of 10. **NOT CAUGHT** ([PROVER-MIRROR]) |
+| Misses a break, and is needed | 36, never stamped: 24 lean on a neighbour, 8 are weak and 4 undecided, and each of those fails the run |
+| Sound | 58, none stamped |
+
 ## 5. The first real piece: Osprey's `short_circuit.osp`
 
 First run, 28 December 2026, mutator before commit: 235 mutants, 106 killed, 55 survived, 4 undecided, 70 did not compile, 6.3 s each, exit 0.

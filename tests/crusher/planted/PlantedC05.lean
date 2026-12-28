@@ -14,23 +14,23 @@ def minOf (a b : Nat) : Nat :=
 def evenOrOdd (n : Nat) : Bool :=
   decide (n % 2 = 0)
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem tip_le_bill (bill : Nat) : tipAmount bill ≤ bill := by
   unfold tipAmount
   omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: HELPER
 theorem min_idempotent (a b : Nat) : minOf (minOf a b) b = minOf a b := by
   by_cases h : a ≤ b <;> simp [minOf, h]
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: UNDECIDED
 theorem bounded_add_monotone (a a' b : Nat) (h : a ≤ a') :
     boundedAdd a b ≤ boundedAdd a' b := by
   unfold boundedAdd
   repeat' split
   all_goals omega
 
--- EXPECT: BULLSHIT weak-property
+-- EXPECT: WEAK
 theorem even_flag_implies_mod2 (n : Nat) : evenOrOdd n = true → n % 2 = 0 := by
   unfold evenOrOdd
   intro h
