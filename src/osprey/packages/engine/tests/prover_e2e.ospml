@@ -58,6 +58,14 @@ undecidedFailsTheRun(out, name) =
     failsWith(again, undecidedFailure ())
     expect (count(again.text, "  UNDECIDED ")) 3
 
+// The seven mutants against the proofs then the tests: the run fails on its undecided ones and counts are the same
+// whatever the number of jobs [EXEC-LOAD].
+judgedProofRun(project, name, jobs) =
+    out = runJobs(project, name, proofMutants (), [], proofOptions jobs, proofsThenTests ())
+    undecidedFailsTheRun(out, name)
+    expect (summaryOf out) (proofCounts ())
+    out
+
 proofCounts () = "MutantKit: 7 mutants in 2 files: 3 killed, 0 timeout, 1 survived, 0 no coverage, 3 undecided, 0 compile error, 0 runtime error, 0 ignored"
 
 plus () = "total = a + b\n"
@@ -67,10 +75,8 @@ plus () = "total = a + b\n"
 // mutants with the proof check as a plain test command score five detected: every broken proof would have counted.
 testProofsFirstAndOnlyACounterexampleKills () =
     project = proofProject ()
-    out = runJobs(project, "proof", proofMutants (), [], proofOptions "1", proofsThenTests ())
+    out = judgedProofRun(project, "proof", "1")
     expect (count(out.text, "SURVIVED")) 1
-    undecidedFailsTheRun(out, "proof")
-    expect (summaryOf out) (proofCounts ())
     expect (has(out.text, "Mutation score 75.0% (covered 75.0%)")) true
     expect (textOf (refuteLog ())) "total = a - b\ntotal = a * b\ntotal = a % b\ntotal = a / b\n"
     expect (textOf (unitLog ())) "${plus ()}total = a * b\ntotal = a % b\n${plus ()}${plus ()}${plus ()}total = a / b\n"
@@ -97,14 +103,11 @@ redProof(project, name, prove) =
 // project stops the run before any mutant [PROVER-FIRST] [SCORE-HONEST].
 testProofVerdictsHoldUnderLoadAndFailure () =
     project = proofProject ()
-    beside = runJobs(project, "beside", proofMutants (), [], proofOptions "2", proofsThenTests ())
-    undecidedFailsTheRun(beside, "beside")
-    expect (summaryOf beside) (proofCounts ())
+    _ = judgedProofRun(project, "beside", "2")
     lost = runJobs(project, "lost", [killer ()], [], ["--jobs", "1"], listConcat ["--build", "true", proveFlag (), "sh", "check.sh", refuteFlag (), "/no/such/refute"] (units ()))
     failsWith(lost, "RUN FAILED: 1 of 1 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
     bare = runJobs(project, "bare", [killer ()], [], ["--jobs", "1"], listConcat ["--build", "true", proveFlag (), "sh", "check.sh"] (units ()))
-    failsWith(bare, "RUN FAILED: 1 mutant undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]")
-    hasAll(bare.text, ["  UNDECIDED calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`: the proof check exited 1 and no --refute command was given, so nothing showed a statement false", "1 mutants in 2 files: 0 killed, 0 timeout, 0 survived, 0 no coverage, 1 undecided, 0 compile error, 0 runtime error, 0 ignored"])
+    failsWithAll(bare, ["RUN FAILED: 1 mutant undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]", "  UNDECIDED calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`: the proof check exited 1 and no --refute command was given, so nothing showed a statement false", "1 mutants in 2 files: 0 killed, 0 timeout, 0 survived, 0 no coverage, 1 undecided, 0 compile error, 0 runtime error, 0 ignored"])
     hasAll(textOf "${wsBase ()}/bare/${eventsFileName ()}", ["the proof check exited 1 and no --refute command was given, so nothing showed a statement false"])
     expect (redProof(project, "red1", [proveFlag (), "false", refuteFlag (), "false"])) "mutantkit run: the proofs do not check on the unmutated project (the proof check exited 1 and nothing showed a statement false (the refute command exited 1)), so no mutant can be judged [EXEC-PIPELINE]"
     expect (redProof(project, "red2", [proveFlag (), "false", refuteFlag (), "true"])) "mutantkit run: a proof fails on the unmutated project: a statement was shown false, so no mutant can be judged [PROVER-FIRST]"

@@ -100,10 +100,9 @@ commaBetween(toks, a, b) = b.first == wrapAdd a.last 2 && isPunct(tokAt(toks, wr
 swapEdit(source, al, spec, a, b) =
     match hasSpan a && hasSpan b && commaBetween(al.toks, a, b) && spanText(source, al, a) != spanText(source, al, b)
         true =>
-            lo = spanLo(al, a)
-            hi = spanHi(al, b)
+            both = TokSpan(first = a.first, last = b.last)
             between = sliceSpan(source, spanHi(al, a), spanLo(al, b))
-            [mkEdit(lo, hi, sliceSpan(source, lo, hi), "${spanText(source, al, b)}${between}${spanText(source, al, a)}", spec)]
+            [mkEdit(spanLo(al, both), spanHi(al, both), spanText(source, al, both), "${spanText(source, al, b)}${between}${spanText(source, al, a)}", spec)]
         false => []
 
 swapEdits(source, al, spec, args, idx, acc) =

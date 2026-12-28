@@ -109,9 +109,22 @@ finishStream stream = listAppend stream (runFinishedFor stream)
 finishedText stream = eventsText (finishStream stream) ?: ""
 
 // The command could not run, or ran and must not pass, and says `needle`.
-failsWith(out, needle) =
+// The run failed with exit 2 and said every one of these.
+failsWithAll(out, needles) =
     expect out.code 2
-    expect (has(out.text, needle)) true
+    hasAll(out.text, needles)
+
+failsWith(out, needle) = failsWithAll(out, [needle])
+
+// The exit code, and the text the output opens with.
+startsAt(out, code, prefix) =
+    expect out.code code
+    expect (startsWith(out.text, prefix)) true
+
+// A run that met its threshold, as `reportBodyFor` gives it.
+okBodyFor(out, folder) =
+    expect out.code 0
+    reportBodyFor(out, folder)
 
 // A run's start and its listing, the head of every events file the tests write.
 startAndListing(project, total, toRun, files) = [runStartWith(project, [reportOp ()]), MutantsListed(_0 = Listing(total = total, toRun = toRun, files = files))]

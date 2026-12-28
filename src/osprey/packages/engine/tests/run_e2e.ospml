@@ -109,8 +109,7 @@ testRunRefusesBadEdits () =
     json = textOf "${wsBase ()}/bad/${elementsFileName ()}"
     hasAll(json, ["mutant x: bytes 0..1 of calc.src are not its original", "mutant o: span 30..99 is outside calc.src (32 bytes)", "mutant r: span 5..2 is outside calc.src (32 bytes)"])
     locked = runWith(project, "locked", [calcEdit("l", 14, 19, "limit", "LOCK"), killer ()], [], fastTest ())
-    expect locked.code 2
-    expect (startsWith(locked.text, "mutantkit run: could not restore ${wsBase ()}/locked/workspace/worker-0/calc.src, so the workspace no longer matches the project")) true
+    startsAt(locked, 2, "mutantkit run: could not restore ${wsBase ()}/locked/workspace/worker-0/calc.src, so the workspace no longer matches the project")
     expectIncomplete("${wsBase ()}/locked", "0 of 2")
     finishCalcTest project
 
@@ -223,9 +222,8 @@ testRunArguments () =
     expectEachCli(fixed, noBuild, "2|${buildRequired ()}")
     expectEachCli(["report", wsBase (), "--threshold"], [["101"], ["-1"], ["most"], ["nan"]], "2|${usageText ()}")
     noDir "${wsBase ()}/args"
-    out = cliMain (listConcat (listConcat fixed ["--threshold", "100", "--threshold", "0"]) (listConcat gen ["--build", "sh", "build.sh", "--test", "sh", "test.sh", logPath ()]))
-    expect out.code 0
-    expect (startsWith(out.text, "No survivors.\nMutantKit: 1 mutants in 2 files: 1 killed")) true
+    out = cliMain (listConcat (listConcat fixed ["--threshold", "100", "--threshold", "0"]) (listConcat gen (testOnly ())))
+    startsAt(out, 0, "No survivors.\nMutantKit: 1 mutants in 2 files: 1 killed")
     expect (textOf (logPath ())) (joinWith([seen(calcText (), dataText ()), seen("total = a - b\nlimit = 10\n# keep\n", dataText ())], ""))
     flat = runWith(project, "flat", [calcEdit("w", 0, 5, "total", "SLOW")], [], ["--deadline-factor", "0", "--deadline-slack", "0", "--build", "sh", "build.sh", "--test", "true"])
     expect [flat.code == 2, has(flat.text, "1 compile error"), has(flat.text, "RUN FAILED: 1 of 1 attempted mutants are CompileError (over 25%), so the score would be biased [SCORE-HONEST]"), has(textOf "${wsBase ()}/flat/${elementsFileName ()}", "past its deadline of 1 ms")] [true, true, true, true]
@@ -283,8 +281,7 @@ runPlanted(project, name, mutants, buildArgs, testArgs) =
 
 checkPlantedDrift(project, base, name, mutants, buildArgs, testArgs) =
     out = runPlanted(project, name, mutants, buildArgs, testArgs)
-    failsWith(out, "workspace copy drifted:")
-    expect (has(out.text, "is a link or missing")) true
+    failsWithAll(out, ["workspace copy drifted:", "is a link or missing"])
     expectIncomplete("${base}/${name}", "0 of 1")
 
 // A build or test command planting a link in the worker copy can never make the engine write into the user's tree

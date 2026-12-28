@@ -12,8 +12,7 @@ testRunFolderReport () =
     expect (listLength (split(text, "\n") ?: [])) 4
     folder = writeRunFolder("run1", "${text}\n\n")
     out = cliMain ["report", folder]
-    expect out.code 2
-    expect (startsWith(out.text, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")) true
+    startsAt(out, 2, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")
     expect (endsWith(out.text, "\n${incomplete "2 of 2"}\n${reportPathsLine folder}")) true
     complete = writeRunFolder("run0", finishedText stream)
     done = cliMain ["report", complete]

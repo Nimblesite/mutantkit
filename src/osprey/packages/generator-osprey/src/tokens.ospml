@@ -10,8 +10,6 @@ mkTok(source, kind, lo, hi) = Tok(kind = kind, lo = lo, hi = hi, text = substrin
 
 isDigitByte b = b >= 48 && b <= 57
 
-isSpaceByte b = b == 32 || b == 9 || b == 10 || b == 13
-
 isWordStartByte b = isWordByte b && !isDigitByte b
 
 scanWhile(source, pos, n, pred) =
@@ -39,9 +37,10 @@ isFractionAt(source, pos, n) =
 // which no tree leaf matches, so nothing is offered on it.
 numberTok(source, pos, n) =
     digitsEnd = scanWhile(source, pos, n, isDigitByte)
-    fracEnd = match isFractionAt(source, digitsEnd, n)
-        true => scanWhile(source, wrapAdd digitsEnd 1, n, isDigitByte)
-        false => digitsEnd
+    dot = match isFractionAt(source, digitsEnd, n)
+        true => 1
+        false => 0
+    fracEnd = scanWhile(source, wrapAdd digitsEnd dot, n, isDigitByte)
     wordEnd = scanWhile(source, fracEnd, n, isWordByte)
     match wordEnd > fracEnd
         true => mkTok(source, "o", pos, wordEnd)
@@ -75,7 +74,7 @@ lexFrom(source, pos, n, comments, acc) =
         true => acc
         false =>
             b = byteAt source pos ?: 0
-            match isSpaceByte b
+            match isAsciiSpace b
                 true => lexFrom(source, wrapAdd pos 1, n, comments, acc)
                 false =>
                     match mapContains(comments, "${pos}")
@@ -91,11 +90,13 @@ tokenize(source, commentRanges) = lexFrom(source, 0, byteLength source, commentS
 keywordWords () =
     ["fn", "let", "mut", "match", "if", "else", "then", "type", "effect", "handle", "handler", "with", "in", "perform", "return", "import", "module", "extern", "spawn", "await", "yield", "select", "loop", "while", "for", "do", "where", "use", "test"]
 
-isOpenTok t = t.kind == "p" && (t.text == "(" || t.text == "[" || t.text == "{")
+isPunctIn(t, texts) = t.kind == "p" && listContains texts t.text
 
-isCloseTok t = t.kind == "p" && (t.text == ")" || t.text == "]" || t.text == "}")
+isOpenTok t = isPunctIn(t, ["(", "[", "{"])
 
-isPunct(t, text) = t.kind == "p" && t.text == text
+isCloseTok t = isPunctIn(t, [")", "]", "}"])
+
+isPunct(t, text) = isPunctIn(t, [text])
 
 wordLeafKey text =
     match text == "true" || text == "false"

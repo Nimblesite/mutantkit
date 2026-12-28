@@ -106,8 +106,7 @@ testWorkspaceDriftDetection () =
     // L1: workers verify drift from in-memory discovered files, never by re-reading a half-written events.jsonl [EXEC-WORKSPACE].
     evPath = "${base}/drift-trunc-events/${eventsFileName ()}"
     truncOut = runSingleJob(project, "drift-trunc-events", driftMutants (), ["sh", "-c", "if grep -q drft calc.src; then : > \"$1\"; echo '# gen' >> 'data é.src'; fi", "_", evPath], ["sh", "-c", "grep -q 'a + b' calc.src"])
-    failsWith(truncOut, "workspace copy drifted:")
-    expect (has(truncOut.text, "data é.src")) true
+    failsWithAll(truncOut, ["workspace copy drifted:", "data é.src"])
     noWorkspace "${base}/drift-trunc-events"
     checkPoolAndAloneDrift(project, base)
     expect (textOf "${project}/data é.src") (dataText ())
@@ -164,8 +163,7 @@ checkCleanupAfterRunAndReport(project, base) =
     succeeds (toolOutput("chmod", ["a-w", stuck]))
     stuckRep = cliMain ["report", stuck]
     succeeds (toolOutput("chmod", ["u+w", stuck]))
-    failsWith(stuckRep, "could not remove scratch workspace")
-    expect (has(stuckRep.text, "[SAFETY-CLEANUP]")) true
+    failsWithAll(stuckRep, ["could not remove scratch workspace", "[SAFETY-CLEANUP]"])
 
 uniEdit(id, file) = edit(id, file, 6, 7, "+", "-")
 

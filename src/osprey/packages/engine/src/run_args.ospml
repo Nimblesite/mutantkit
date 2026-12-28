@@ -11,21 +11,16 @@ type ListArgs =
     generator : List<string>
     generatorMillis : int
 
-// What a run needs.
+// What a run needs: what a listing needs, and how to judge each mutant.
 type RunArgs =
-    root : string
+    list : ListArgs
     out : string
-    language : string
-    suffixes : List<string>
-    scope : FileScope
-    generator : List<string>
     commands : Commands
     jobs : int
     threshold : Option<float>
     maxCompileError : int
     rule : DeadlineRule
     baselineMillis : int
-    generatorMillis : int
 
 // The baseline gets ten minutes a command unless `--baseline-deadline` says otherwise [RUNNER-TIMEOUT].
 defaultBaselineMillis () = 600000
@@ -234,7 +229,7 @@ runArgsOf(fixed, o, suffixes, c, scope) =
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", def.factorPercent), slackMillis = intOption(o, "--deadline-slack", def.slackMillis))
     k = c.commands
     commands = Commands(build = k.build, prove = k.prove, refute = k.refute, refuteMillis = intOption(o, "--refute-deadline", k.refuteMillis), test = k.test, emptyCheck = k.emptyCheck)
-    RunArgs(root = argAt(fixed, 0), out = argAt(fixed, 1), language = argAt(fixed, 2), suffixes = suffixes, scope = scope, generator = c.generator, commands = commands, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), generatorMillis = generatorMillisOf o)
+    RunArgs(list = ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 2), suffixes = suffixes, scope = scope, generator = c.generator, generatorMillis = generatorMillisOf o), out = argAt(fixed, 1), commands = commands, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
 
 // `run`'s four fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =

@@ -80,21 +80,19 @@ depthOver(toks, i, last, net, low) =
             next = depthStep(tokAt(toks, i), net)
             depthOver(toks, wrapAdd i 1, last, next, min low next)
 
-widenLeft(toks, first, need) =
+// `need` more brackets one way from `at`, each of which must fit; -1 when one does not.
+widen(toks, at, need, step, fits) =
+    next = wrapAdd at step
     match need <= 0
-        true => first
+        true => at
         false =>
-            match first > 0 && isOpenTok (tokAt(toks, wrapSub first 1))
-                true => widenLeft(toks, wrapSub first 1, wrapSub need 1)
+            match next >= 0 && fits (tokAt(toks, next))
+                true => widen(toks, next, wrapSub need 1, step, fits)
                 false => -1
 
-widenRight(toks, last, need) =
-    match need <= 0
-        true => last
-        false =>
-            match isCloseTok (tokAt(toks, wrapAdd last 1))
-                true => widenRight(toks, wrapAdd last 1, wrapSub need 1)
-                false => -1
+widenLeft(toks, first, need) = widen(toks, first, need, -1, isOpenTok)
+
+widenRight(toks, last, need) = widen(toks, last, need, 1, isCloseTok)
 
 // From the first leaf to the last, plus the brackets that close what the leaves open and open what they close.
 balancedSpan(toks, first, last) =

@@ -14,7 +14,7 @@ type RunContext =
     out : string
     realOut : string
 
-insideProject a = "run folder `${a.out}` is inside the project `${a.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
+insideProject a = "run folder `${a.out}` is inside the project `${a.list.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
 
 // The folder a path is in: `.` for a bare name.
 parentOf path =
@@ -40,12 +40,12 @@ newRunFolder a =
     match segmentRefusal (lastSegment out)
         Some why => Error(message = "run folder `${a.out}` ${why}; name a new folder")
         _ =>
-            use root <- andThen (canonical a.root)
+            use root <- andThen (canonical a.list.root)
             use parent <- andThen (canonical (parentOf out))
             claimRunFolder(a, root, joinParent(parent, lastSegment out))
 
 programGenerator a =
-    GeneratorInfo(name = lastSegment (listGet a.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
+    GeneratorInfo(name = lastSegment (listGet a.list.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.list.language], suffixes = a.list.suffixes, operators = [], schemata = false)
 
 runStartOf(a, realRoot) =
     RunStarted(_0 = RunStart(root = realRoot, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
@@ -147,10 +147,10 @@ refusedWithLog(ctx, stage, why) =
 
 runProject(a, realOut) =
     started = monotonicMillis ()
-    use realRoot <- andThen (canonical a.root)
-    use files <- andThen (discoverFiles(realRoot, a.suffixes, a.language, [], a.scope))
+    use realRoot <- andThen (canonical a.list.root)
+    use files <- andThen (discoverFiles(realRoot, a.list.suffixes, a.list.language, [], a.list.scope))
     use realScratch <- andThen (exclusiveWorkspaceDir("${a.out}/workspace", "${realOut}/workspace"))
-    use g <- andThen (generateInScratch(realScratch, realRoot, files, a.generator, a.generatorMillis))
+    use g <- andThen (generateInScratch(realScratch, realRoot, files, a.list.generator, a.list.generatorMillis))
     use ws <- andThen (makeWorkspaceInRealScratch(realRoot, realScratch, 0, []))
     fresh = RunContext(scratch = realScratch, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out, realOut = realOut)
     use ctx <- andThen (recordAll(fresh, [runStartOf(a, realRoot), MutantsListed(_0 = listingOf(files, g))]))

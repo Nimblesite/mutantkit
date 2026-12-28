@@ -4,17 +4,6 @@
 
 elementsSchemaVersion () = "2"
 
-statusName status =
-    match status
-        Killed _ => "Killed"
-        Survived _ => "Survived"
-        NoCoverage => "NoCoverage"
-        Timeout _ => "Timeout"
-        Undecided _ => "Undecided"
-        CompileError _ => "CompileError"
-        RuntimeError _ => "RuntimeError"
-        Ignored _ => "Ignored"
-
 // The schema has no status for a proof check that decided nothing, so the elements report files it under
 // `Ignored`, which that schema also leaves out of the score, and the reason says `undecided` [PROVER-UNDECIDED].
 elementsStatusName status =

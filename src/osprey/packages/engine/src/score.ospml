@@ -10,16 +10,21 @@ outcomeStatus outcome =
         BuildFailed why => CompileError(_0 = why)
         Crashed why => RuntimeError(_0 = why)
 
-statusKey status =
+statusName status =
     match status
-        Killed _ => "killed"
-        Survived _ => "survived"
-        NoCoverage => "noCoverage"
-        Timeout _ => "timeout"
-        Undecided _ => "undecided"
-        CompileError _ => "compileError"
-        RuntimeError _ => "runtimeError"
-        Ignored _ => "ignored"
+        Killed _ => "Killed"
+        Survived _ => "Survived"
+        NoCoverage => "NoCoverage"
+        Timeout _ => "Timeout"
+        Undecided _ => "Undecided"
+        CompileError _ => "CompileError"
+        RuntimeError _ => "RuntimeError"
+        Ignored _ => "Ignored"
+
+// A status in the counts: its name with a small first letter.
+statusKey status =
+    name = statusName status
+    "${toLowerCase (substring(name, 0, 1) ?: "")}${substring(name, 1, byteLength name) ?: ""}"
 
 countOne(key, n, r) =
     match statusKey r.status == key

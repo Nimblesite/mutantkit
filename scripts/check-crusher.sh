@@ -23,6 +23,8 @@ while read -r want path; do
 done < "$here/tests/crusher/osprey-files.sha256"
 
 build() { for module in "$@"; do (cd "$work" && LEAN_PATH=$work "$lean" -o "$module.olean" "$module.lean" > /dev/null); done; }
+# The check asks `lean` where its library is, so the pinned one leads the PATH.
+case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
 crush() { (cd "$work" && LEAN_PATH=$work "$lean" --run "$here/src/lean/Crush.lean" "$@"); }
 
 build sorted_map arc_count deadline_rules gpu_fault_rules type_rules positivity Int64Facts TypeFacts PositivityFacts \
