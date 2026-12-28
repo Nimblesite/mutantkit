@@ -58,15 +58,28 @@ The report keeps them apart and never adds them. An accepted tampered proof is n
 
 **Not built.**
 
+## What a gate reads [KERNEL-GATE]
+
+Osprey's gates want every single-edit mutant rejected, with no exception. MutantKit reports facts and the gate applies its own rule, so each mutant gets its facts separately:
+
+| Fact reported | Osprey's gate | MutantKit's run |
+| --- | --- | --- |
+| Shown false, by an input | Rejected | Killed |
+| Stops checking, and no input was found | Rejected | Undecided: the run fails, unless a test kills the mutant ([PROVER-FIRST]) |
+| Still checks | Not rejected | Goes on to the tests |
+| Proven equal to the original ([PROVER-EQUIVALENT]) | **Not rejected** | Its own result, never counted as rejected or killed |
+
+A gate that meets a mutant proven equal therefore fails. The way out is a different edit, not an exception.
+
+**Not built.** The Lean check does not yet print these as separate facts for a gate to read.
+
 ## Where the two disagree [KERNEL-CLASHES]
 
-Open, for the owners of both. Nothing here is settled by this page.
+Open, for the owners of both. Nothing here is settled by this page. What a gate counts as rejected is settled, in [KERNEL-GATE].
 
 | Osprey's specs | MutantKit today | Proposed |
 | --- | --- | --- |
 | Lean, then the replay in Osprey's kernel | Lean's kernel alone | Mark verdicts "Lean only" until the replay exists ([KERNEL-REPLAY]) |
 | Compare the exact axioms of each theorem | The Lean check does not look at axioms | List them, and refuse those outside the policy |
 | Budgets count steps, never time, so the same source gives the same answer | Deadlines are in time ([PROVER-DEADLINE], [RUNNER-TIMEOUT]) | Steps decide a proof's verdict. Time only stops a hung process, and that is undecided |
-| Every single-edit mutant must be rejected | A mutant proven equal to the original is allowed ([PROVER-EQUIVALENT]) | An edit that changes nothing cannot be rejected by a sound checker. The gate needs the same exception, with the proof |
-| A mutant is rejected when its obligation cannot be proved | That is undecided, and only an input kills ([PROVER-OUTCOME]) | Report both: "rejected" for Osprey's gate, "shown false" for MutantKit's score |
 | Lean is pinned to 4.25.0 | Proofs for other Lean versions can be judged | Those verdicts stay "Lean only": the replay is for the pinned version |
