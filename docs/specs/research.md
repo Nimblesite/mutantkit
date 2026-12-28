@@ -103,6 +103,34 @@ Where a mutant is made (text, syntax tree, typed tree, compiler output) and whic
 
 [Petrovic2018] and [Petrovic2022] are the same finding in production: one service, a mutator per language, each on that language's own syntax tree.
 
+## Proofs as checks [RESEARCH-PROOFS]
+
+Mutation testing where a proof, not a test, has to notice the change. Read in December 2026. Drives the [proofs spec](proofs.md).
+
+| Key | Source | Finding | Drives |
+| --- | --- | --- | --- |
+| Celik2019 | Celik, Palmskog, Parovic, Gallego Arias, Gligoric. *Mutation Analysis for Coq.* ASE 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057) | The method carries over to a proof assistant: on 12 Coq projects the score ran from 76.88% to 99.18%, and live mutants exposed incomplete specifications. A mutant is killed when a proof fails, yet proof scripts are brittle and fail on changes that keep every property, so a failing proof "does not unambiguously indicate an error" | [PROVER-OUTCOME]: a proof that stops checking is not a kill |
+| Amaral2026 | Amaral, Mendes, Campos. *MutDafny: A Mutation-Based Approach to Assess Dafny Specifications.* ICSE 2026. [doi:10.1145/3744916.3787816](https://doi.org/10.1145/3744916.3787816) | 40 operators and 118,458 mutants on 794 Dafny programs; specifications killed 82% on average; a hand check of survivors found five weak specifications. Mutants that time out are left out of the score as inconclusive, and a survivor may be equivalent | [PROVER-DEADLINE], [PROVER-UNDECIDED], [PROVER-EQUIVALENT] |
+| Groce2018b | Groce, Ahmed, Jensen, McKenney, Holmes. *How Verified (or Tested) is My Code? Falsification-Driven Verification and Testing.* Automated Software Engineering 25, 2018. [doi:10.1007/s10515-018-0240-y](https://doi.org/10.1007/s10515-018-0240-y) | One method for verification and for testing: an unkilled mutant is a weakness in what was checked, so each survivor is examined and the check strengthened, or the mutant shown equivalent. The harness is then mutated too | [PROVER-CHECKS]: one list of mutants for tests and proofs; [PROVER-STATEMENT] |
+| Chockler2003 | Chockler, Kupferman, Vardi. *Coverage Metrics for Formal Verification.* CHARME 2003. [doi:10.1007/978-3-540-39724-3_11](https://doi.org/10.1007/978-3-540-39724-3_11) | Coverage for verification: change or disable a part of the design and ask whether the specification still holds. A specification can also hold vacuously, in a way that depends on nothing it was meant to constrain | [PROVER-EMPTY], [PROVER-SILENT] |
+| Ball2008 | Ball, Kupferman. *Vacuity in Testing.* TAP 2008. [doi:10.1007/978-3-540-79124-9_2](https://doi.org/10.1007/978-3-540-79124-9_2) | The same idea for tests: a suite passes vacuously when it still passes a specification that is harder to satisfy | [PROVER-CHECKS]: vacuity is a property of any check |
+| Che2026 | Che et al. *ProofPatch: Reviewing Lean Statements and Keeping the Reviews Valid as Formalizations Evolve.* 2026. [doi:10.48550/arXiv.2611.01357](https://doi.org/10.48550/arXiv.2611.01357) | Lean statements probed by the kernel: a vacuity probe replaces the conclusion by `False`, others drop a hypothesis or search for a counterexample. Counterexamples and contradictory hypotheses were right 96% of the time and found only 5 to 8% of unfaithful statements | [PROVER-EMPTY] is a refusal, never a pass mark; [PROVER-MIRROR] |
+| Ammanamanchi2026 | Ammanamanchi, Bhat, Biderman. *Faults in Our Formal Benchmarking: Dataset Defects and Evaluation Failures in Lean Theorem Proving.* 2026. [doi:10.48550/arXiv.2606.29493](https://doi.org/10.48550/arXiv.2606.29493) | Five widely used Lean benchmarks held 398 mechanically certified defects, vacuous theorems among them: the kernel checks that a proof establishes its statement, not that the statement says anything | [PROVER-EMPTY] runs before any mutant |
+| Misu2026 | Misu, Lopes, Ma, Li, Lahiri. *Spec-Harness: Assessing and Guiding LLM-Synthesized Formal Specifications Beyond Verifiability.* 2026. [doi:10.48550/arXiv.2604.00280](https://doi.org/10.48550/arXiv.2604.00280) | 22.7% of specifications a verifier accepted had no postcondition. An empty specification still scored 0.09 on a mutation measure, because the verifier could not prove a range check in one mutant | [PROVER-OUTCOME]: a failed check with no counterexample inflates the score |
+| LeCong2025 | Le-Cong, Le, Murray. *Can LLMs Reason About Program Semantics? A Comprehensive Evaluation of LLMs on Formal Specification Inference.* 2025. [doi:10.48550/arXiv.2503.04779](https://doi.org/10.48550/arXiv.2503.04779) | The share of mutants a specification rejects agreed with human judgement of its completeness on a small sample (Cohen's kappa 0.72) | [PROVER-REPORT]: the proof score is worth reporting |
+| Philipp2026 | Philipp. *Zero-Trust Formal Methods: AI Agents Build Verified Checkers for Untrusted Solvers.* 2026. [doi:10.48550/arXiv.2611.28704](https://doi.org/10.48550/arXiv.2611.28704) | Verification killed 396 of 492 compiling mutants of verified Rust; survivors sat in untrusted readers and at the trusted output boundary. In a parser with no second implementation 15 of 18 mutants survived the tests | [PROVER-CHECKS]: tests and proofs cover different code, so each mutant is put to both |
+
+### Proof tools surveyed [RESEARCH-PROOF-TOOLS]
+
+| Tool | Prover | What MutantKit takes from it |
+| --- | --- | --- |
+| [mCoq](https://github.com/EngineeringSoftware/mcoq) ([Celik2019]) | Coq | Mutate definitions through the prover's own front end; check only the proofs that depend on the changed file |
+| MutDafny ([Amaral2026]) | Dafny | Statuses for a verifier: killed, alive, invalid and timed out, the last two outside the score |
+| [IronSpec](https://www.usenix.org/conference/osdi24/presentation/goldweber) (Goldweber, Yu, Vakil Ghahani, Kapritsos, OSDI 2024) | Dafny | Mutate the specification and keep the code: a stronger specification the same proof still passes points at behaviour nobody constrained. Found ten specification bugs in six verified systems ([PROVER-STATEMENT]) |
+| [Mutate.lean](https://github.com/jubnzv/Mutate.lean) | Lean | A long operator list for Lean definitions. Not its verdict: it counts a proof that stops checking as a kill, and on Osprey's proofs (28 December 2026) it flagged two sound proofs for a change that never alters an answer and passed eight of fifteen proofs that had been withdrawn as saying nothing |
+| [lean-audit](https://github.com/Futlas/lean-audit) | Lean | Statement mutants only. On the same fifteen withdrawn proofs it flagged none, so statement mutation alone is not enough |
+| Osprey's score tool (`Audit.lean`, `Breaks.lean`, `Useless.lean` in [Nimblesite/osprey](https://github.com/Nimblesite/osprey)) | Lean | The three checks MutantKit generalizes: a statement that still holds with the code taken away is refused ([PROVER-EMPTY]); a mutant is caught only by an input that makes the statement false ([PROVER-OUTCOME]); several functions are made useless together ([PROVER-JOINT]) |
+
 ## Tools surveyed [RESEARCH-TOOLS]
 
 | Tool | Languages | What MutantKit takes from it |
@@ -117,6 +145,7 @@ Where a mutant is made (text, syntax tree, typed tree, compiler output) and whic
 
 ## What the research does not settle [RESEARCH-OPEN]
 
+- **A proof that repeats the code** is killed by every mutant and scores full marks. Nothing in [RESEARCH-PROOFS] detects it ([PROVER-MIRROR]).
 - **A score is comparable only within one configuration.** Change the operators, the filters or the sampling and the number moves. A report therefore records all three ([REPORT-ELEMENTS]).
 - **Learned mutants** (from a language model or mined fixes) find faults fixed rules cannot express ([Tip2025], [Harman2025]) and are not repeatable. They enter as one more generator, marked `Learned`, off by default, recorded in full and counted apart ([GENERATOR-LEARNED]).
 - **Model-judged equivalence** looked solved in 2024 and did not hold up on new data in 2026 ([Tian2024], [Tandon2026]). It is advice for ordering survivors, never a verdict ([EQUIV-ADVICE]).

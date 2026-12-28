@@ -7,6 +7,7 @@ The reasons for each decision are in [the research](research.md), cited by key.
 ## Goals [GOALS-SCOPE]
 
 - **One engine, every language.** Adding a language is adding one small program, a generator, over that language's own parser ([GENERATOR-PARSER]). Adding a test tool is adding a runner. Neither touches the engine.
+- **No fake proofs.** A proof that does not fail when the code is broken is refused, mechanically and by name ([PROVER-PURPOSE]).
 - **A verdict you can trust.** A survivor is a real hole in the tests, a kill is a real kill, and a failure of the tooling is never either ([SCORE-HONEST]).
 - **Fast enough to run on every pull request** ([SCOPE-DIFF], [SCHED-SELECT], [INCR-CACHE]).
 - **Never damages a project** ([SAFETY-SOURCE-UNTOUCHED]).
