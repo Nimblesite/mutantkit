@@ -17,6 +17,10 @@
   <a href="docs/design/README.md">Design system</a>
 </p>
 
+<h2>Why it exists</h2>
+
+<p><b>MutantKit exists to stop fake proofs and tests that cannot fail.</b> A proof of <code>x = x</code> checks. A test of <code>expect(true)</code> is green. Both pass while they enforce nothing, and neither the prover nor the test runner will tell you. One question does: break the code, and does the check fail? MutantKit asks it of every proof and every test, on every run, and fails the run by name on the answer. The <a href="docs/specs/proofs.md">spec</a> says how, with the research behind each rule; the proof half is <a href="docs/plans/proofs.md">planned</a>, not built.</p>
+
 <h2>What this is</h2>
 
 <p>Mutation testing changes your code in small ways, one at a time, and runs your tests against each change. A change your tests do not notice is a hole in your tests. Coverage tells you a line ran; a mutation score tells you a wrong version of that line would have been caught.</p>

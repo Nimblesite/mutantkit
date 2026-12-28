@@ -1,14 +1,15 @@
 # Proofs plan
 
-What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proofs ([PROVER-PURPOSE]). User priority, 28 December 2026. It takes over the job of the score tool in [Nimblesite/osprey](https://github.com/Nimblesite/osprey) (`scripts/proof/proof-guard/`), which keeps running there until every item below that replaces a part of it is ticked.
+What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proofs and tests that cannot fail ([PROVER-PURPOSE]). User priority, 28 December 2026. It takes over the job of the score tool in [Nimblesite/osprey](https://github.com/Nimblesite/osprey) (`scripts/proof/proof-guard/`), which keeps running there until every item below that replaces a part of it is ticked.
 
 ## The engine
 
 - [ ] `Undecided` in the model, the score and every reporter ([PROVER-UNDECIDED], [MODEL-STATUS])
-- [ ] `--refute` on the command runner: a failed proof check is a kill only with a counterexample, and a deadline is `Undecided` ([PROVER-COMMAND], [PROVER-OUTCOME], [PROVER-DEADLINE])
+- [ ] `--prove` and `--refute` on the command runner: each mutant meets the proofs before the tests, a failed proof check is a kill only with a counterexample, and a deadline is `Undecided` ([PROVER-COMMAND], [PROVER-FIRST], [PROVER-OUTCOME], [PROVER-DEADLINE])
 - [ ] `--empty-check` on the command runner: a statement that says nothing stops the run before the first mutant ([PROVER-COMMAND], [PROVER-EMPTY])
 - [ ] The run fails when the share of `Undecided` is too large to trust the score ([PROVER-REPORT])
-- [ ] Which proof killed a mutant, and the run fails on a silent proof ([PROVER-SILENT])
+- [ ] Which proof or test killed a mutant, and the run fails on a silent one ([PROVER-SILENT])
+- [ ] An empty check for tests in the `osprey-test` runner: every test run again with the code under test taken away ([PROVER-EMPTY])
 - [ ] Two scores, tests and proofs, in every reporter; the note that a proof repeating the code is not detected ([PROVER-REPORT], [PROVER-MIRROR])
 
 ## Lean, the first prover

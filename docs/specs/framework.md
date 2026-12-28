@@ -7,7 +7,7 @@ The reasons for each decision are in [the research](research.md), cited by key.
 ## Goals [GOALS-SCOPE]
 
 - **One engine, every language.** Adding a language is adding one small program, a generator, over that language's own parser ([GENERATOR-PARSER]). Adding a test tool is adding a runner. Neither touches the engine.
-- **No fake proofs.** A proof that does not fail when the code is broken is refused, mechanically and by name ([PROVER-PURPOSE]).
+- **No fake proofs, no tests that cannot fail.** This is why MutantKit exists: a proof or a test that does not fail when the code is broken is refused, mechanically and by name ([PROVER-PURPOSE]).
 - **A verdict you can trust.** A survivor is a real hole in the tests, a kill is a real kill, and a failure of the tooling is never either ([SCORE-HONEST]).
 - **Fast enough to run on every pull request** ([SCOPE-DIFF], [SCHED-SELECT], [INCR-CACHE]).
 - **Never damages a project** ([SAFETY-SOURCE-UNTOUCHED]).
@@ -116,7 +116,7 @@ The unmutated project, built and tested once in a workspace copy.
 
 ### Status [MODEL-STATUS]
 
-The seven verdicts. Names match [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) so existing dashboards read MutantKit's output.
+The eight verdicts. Seven are named as in [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) so existing dashboards read MutantKit's output. The eighth, `Undecided`, is a proof check that decided nothing ([PROVER-UNDECIDED]); that schema has no name for it, so the elements report files it under `Ignored` with a reason that starts `undecided:`. (`Undecided` and `Inconclusive` are the proofs design, [PROVER-UNDECIDED]: not in the model until the [plan](../plans/proofs.md) item is ticked.)
 
 ### Result [MODEL-RESULT]
 
@@ -242,7 +242,7 @@ The runner can run a named subset of tests. Without it every mutant runs the who
 
 ### Outcome [RUNNER-OUTCOME]
 
-`Passed`, `Failed`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `CompileError` and `RuntimeError`. A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed. After a green build, a test process killed by a synchronous program-fault signal that the mutant itself can trigger (`SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGSEGV`) is `Failed` → `Killed` (an uncaught runtime abort or fault detects the mutant, consistent with [SCORE-HONEST] and avoiding a verdict difference between a direct test binary and a shell wrapper); external kills (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`), spawn or execution failures, and any crash during the build phase remain `Crashed` → `RuntimeError` ([SCORE-HONEST]).
+`Passed`, `Failed`, `Inconclusive`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `Undecided`, `CompileError` and `RuntimeError`. `Inconclusive` is a verifier's answer when a proof no longer checks and nothing showed its statement false ([PROVER-OUTCOME]). A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed. After a green build, a test process killed by a synchronous program-fault signal that the mutant itself can trigger (`SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGSEGV`) is `Failed` → `Killed` (an uncaught runtime abort or fault detects the mutant, consistent with [SCORE-HONEST] and avoiding a verdict difference between a direct test binary and a shell wrapper); external kills (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`), spawn or execution failures, and any crash during the build phase remain `Crashed` → `RuntimeError` ([SCORE-HONEST]). (`Undecided` and `Inconclusive` are the proofs design, [PROVER-UNDECIDED]: not in the model until the [plan](../plans/proofs.md) item is ticked.)
 
 ### Deadline [RUNNER-TIMEOUT]
 
@@ -372,7 +372,7 @@ Both are percentages, absent when the denominator is zero. Only the engine compu
 
 ### What is not in the score [SCORE-INVALID]
 
-`CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed.
+`Undecided`, `CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed. (`Undecided` and `Inconclusive` are the proofs design, [PROVER-UNDECIDED]: not in the model until the [plan](../plans/proofs.md) item is ticked.)
 
 ### Tooling failures are never kills [SCORE-HONEST]
 
