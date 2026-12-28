@@ -44,7 +44,7 @@ def reportClaims (clock : Clock) (seconds : Nat) (code : Array Name) (theorems :
       IO.println s!"EMPTY {privateToUserName thm}: no input ever meets its assumptions (proved by {how})"
       found := 1
     let type := (← getConstInfo thm).type
-    if picksInputs (namedCode (← getEnv) code type) type then
+    if ← picksInputs (namedCode (← getEnv) code type) type then
       IO.println s!"PICKED {privateToUserName thm}: it asks the code about inputs its author chose and no other"
       found := 1
   return found

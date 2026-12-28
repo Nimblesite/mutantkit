@@ -39,7 +39,7 @@ theorem discount_within_ninety (price : Nat) (h : discount price ≤ 90) :
 theorem percent_zero_numerator (p : Nat) (h : p * 0 = 1) : percentOf p 0 = 0 := by
   exact absurd h (by omega)
 
--- EXPECT: NOT CAUGHT assumes-too-much
+-- EXPECT: BULLSHIT assumes-too-much
 theorem sign_of_zero_nonnegative (x : Int) (h : x = 0) : sign x ≥ 0 := by
   subst h
   simp [sign]

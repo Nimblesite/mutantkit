@@ -174,7 +174,7 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 - **Contradictory hypotheses:** the statement holds with its conclusion replaced by `False` ([Che2026]). Refused, as an empty check.
 - **An unused hypothesis:** the proof goes through without it ([Tomb2025], [Silva2026]). Named, because the statement is weaker than what was proved.
 - **An unused definition:** the proof names a function and never rests on its body. Named: the claim about that function is not established by this proof.
-- **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found.
+- **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. An assumption that pins an input to one value, `x = 0`, chooses that input too.
 - **A hypothesis the code never checks:** a statement that holds only for inputs the program does not rule out. No published method finds this in general. MutantKit lists every hypothesis of a counted proof beside its verdicts, so that whoever signs it sees them. That is a listing, not a catch.
 
 ## Mutants made together [PROVER-JOINT]

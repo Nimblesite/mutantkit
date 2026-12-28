@@ -42,7 +42,7 @@ PlantedB01.fee_band_flip	assumes-too-much	says nothing about the code: it holds 
 PlantedB01.fee_bounded_for_any_weight	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
 PlantedB01.fee_reported_as_nine	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
 PlantedB01.increment_under_twenty	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
-PlantedB01.minimum_small_inputs	assumes-too-much	
+PlantedB01.minimum_small_inputs	assumes-too-much	it asks the code about inputs its author chose and no other
 PlantedB01.minimum_strict_order	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
 PlantedB01.password_flag_or_empty	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
 PlantedB02.discount_fixed_point	assumes-too-much	says nothing about the code: it holds whatever [PlantedB02] does
@@ -50,17 +50,18 @@ PlantedB02.discount_within_ninety	assumes-too-much	says nothing about the code: 
 PlantedB02.parity_flag_stable	assumes-too-much	says nothing about the code: it holds whatever [PlantedB02] does
 PlantedB02.percent_reported_fifty	assumes-too-much	says nothing about the code: it holds whatever [PlantedB02] does
 PlantedB02.percent_zero_numerator	assumes-too-much	says nothing about the code: it holds whatever [PlantedB02] does
+PlantedB02.sign_of_zero_nonnegative	assumes-too-much	it asks the code about inputs its author chose and no other
 PlantedB02.sign_opposite_bounds	assumes-too-much	says nothing about the code: it holds whatever [PlantedB02] does
 PlantedB03.clamp_flag_exclusive	assumes-too-much	says nothing about the code: it holds whatever [PlantedB03] does
-PlantedB03.clamp_small_inputs	assumes-too-much	
+PlantedB03.clamp_small_inputs	assumes-too-much	it asks the code about inputs its author chose and no other
 PlantedB03.clamp_window_empty	assumes-too-much	says nothing about the code: it holds whatever [PlantedB03] does
 PlantedB03.late_fee_bounded_days	assumes-too-much	says nothing about the code: it holds whatever [PlantedB03] does
-PlantedB03.late_fee_zero_days	assumes-too-much	
+PlantedB03.late_fee_zero_days	assumes-too-much	it asks the code about inputs its author chose and no other
 PlantedB03.leap_flag_restated	assumes-too-much	says nothing about the code: it holds whatever [PlantedB03] does
 PlantedB03.toggle_fixed_point	assumes-too-much	no input ever meets its assumptions (proved by decide)
 PlantedB04.head_empty_contradiction	assumes-too-much	no input ever meets its assumptions (proved by simp)
 PlantedB04.safe_div_negative_divisor	assumes-too-much	says nothing about the code: it holds whatever [PlantedB04] does
-PlantedB04.safe_div_zero_inputs	assumes-too-much	
+PlantedB04.safe_div_zero_inputs	assumes-too-much	it asks the code about inputs its author chose and no other
 PlantedB04.tier_never_exceeds_limit	assumes-too-much	says nothing about the code: it holds whatever [PlantedB04] does
 PlantedB04.tier_pinned_twice	assumes-too-much	says nothing about the code: it holds whatever [PlantedB04] does
 PlantedB04.tier_rate_nonzero	assumes-too-much	says nothing about the code: it holds whatever [PlantedB04] does
@@ -72,6 +73,9 @@ PlantedB05.penalty_at_zero_strikes	assumes-too-much	says nothing about the code:
 PlantedB05.penalty_bounded_by_strikes	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
 PlantedB05.wrap_index_fixed_point	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
 PlantedB05.wrap_zero_then_penalty	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
+PlantedB06.both_pinned	picked-inputs	it asks the code about inputs its author chose and no other
+PlantedB06.pinned_on_the_left	picked-inputs	it asks the code about inputs its author chose and no other
+PlantedB06.pinned_on_the_right	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC01.cap_sum_values	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC01.discount_values	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC01.round_ten_values	picked-inputs	it asks the code about inputs its author chose and no other

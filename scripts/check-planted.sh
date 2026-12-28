@@ -36,7 +36,7 @@ reason() {
     sorry) echo "^AUDIT $2: rests on .*sorryAx" ;;
     picked-inputs) echo "^PICKED $2: " ;;
     own-axiom) echo "^AUDIT $2: rests on " ;;
-    assumes-too-much) echo "^EMPTY $2: \|^AUDIT $2: \|^VERDICT $2: STAYS TRUE FOR USELESS CODE$" ;;
+    assumes-too-much) echo "^EMPTY $2: \|^PICKED $2: \|^AUDIT $2: \|^VERDICT $2: STAYS TRUE FOR USELESS CODE$" ;;
     *) echo "^KIND $2: SAYS NOTHING$\|^AUDIT $2: " ;;
   esac
 }

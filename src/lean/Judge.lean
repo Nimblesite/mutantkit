@@ -152,11 +152,23 @@ def judge (code : Array Name) (thm : Name) : MetaM Verdict := do
   IO.println s!"  CAUGHT {caught} of {rows.size} useless versions of {", ".intercalate (names.toList.map toString)}, each by an input that makes the statement false"
   return verdict
 
-/-- Whether every call of the code in a statement is on inputs that its author chose. -/
-def picksInputs (code : Array Name) (statement : Expr) : Bool :=
-  let calls := (statement.find? fun e => e.isApp && e.getAppFn.constName?.any code.contains)
-  let open_ := (statement.find? fun e => e.isApp && e.getAppFn.constName?.any code.contains && e.getAppArgs.any (·.hasLooseBVars))
-  calls.isSome && open_.isNone
+/-- The input that the assumption `x = v` or `v = x` leaves for `x`, when `v` is one value. -/
+def pinnedBy (assumption : Expr) : Option (Expr × Expr) := do
+  let (_, a, b) ← assumption.eq?
+  if a.isFVar && !b.hasFVar then return (a, b)
+  if b.isFVar && !a.hasFVar then return (b, a)
+  none
+
+/-- Whether every call of the code in a statement is on inputs that its author chose. `x = 0 → f x ≥ 0` is `f 0 ≥ 0` in other
+words, so an input that an assumption pins to one value is chosen too. -/
+def picksInputs (code : Array Name) (statement : Expr) : MetaM Bool :=
+  forallTelescope statement fun xs shown => do
+    let assumed ← xs.mapM (inferType ·)
+    let pins := assumed.filterMap pinnedBy
+    let parts := (assumed.push shown).map (·.replaceFVars (pins.map (·.1)) (pins.map (·.2)))
+    let calls (e : Expr) := e.isApp && e.getAppFn.constName?.any code.contains
+    let free (e : Expr) := calls e && e.getAppArgs.any fun arg => arg.hasLooseBVars || arg.hasFVar
+    return parts.any (·.find? calls |>.isSome) && parts.all (·.find? free |>.isNone)
 
 /-- The last parts of the names Lean gives the facts it writes by itself about a definition or a constructor. -/
 def writtenByLean : List String := ["injEq", "inj", "sizeOf_spec", "eq_def", "eq_unfold", "induct", "induct_unfolding", "fun_cases", "fun_cases_unfolding", "noConfusion", "ext", "ext_iff", "congr_simp"]
