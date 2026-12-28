@@ -2,6 +2,7 @@
 # [PROVER-EMPTY] [PROVER-JOINT] MutantKit's Lean check (scripts/crush.sh) on real proofs: the theorems
 # Nimblesite/osprey withdrew for staying true for useless code must be refused by name, the sound ones beside them
 # must pass, and a statement that says nothing, planted here and nowhere else, must be refused.
+# With names of proof modules it checks those alone, so that CI runs them side by side; `planted` is the last part.
 # The osprey files are read at one pinned commit, each checked against its SHA-256; nothing of them is kept here.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,7 +33,14 @@ failed=0
 caught=0
 missed=0
 table=$(grep -v '^#' "$here/tests/crusher/verdicts.tsv")
-for proofs in $(printf '%s\n' "$table" | cut -f1 | sort -u); do
+all=$(printf '%s\n' "$table" | cut -f1 | sort -u)
+if [ $# = 0 ]; then
+  while read -r proofs; do set -- "$@" "$proofs"; done <<< "$all"
+  set -- "$@" planted
+fi
+for proofs in "$@"; do
+  [ "$proofs" != planted ] || continue
+  grep -qx "$proofs" <<< "$all" || { echo "verdicts.tsv has no $proofs" >&2; exit 2; }
   code=$(printf '%s\n' "$table" | awk -F'\t' -v m="$proofs" '$1 == m { print $2; exit }')
   if crush "$proofs" "$code" --seconds 20 > "$work/$proofs.out" 2>&1; then status=0; else status=$?; fi
   while IFS=$'\t' read -r _ _ theorem source want; do
@@ -50,6 +58,8 @@ for proofs in $(printf '%s\n' "$table" | cut -f1 | sort -u); do
   { [ "$refused" -gt 0 ] && [ "$status" = 1 ]; } || { [ "$refused" = 0 ] && [ "$status" = 0 ]; } ||
     { echo "WRONG: $proofs refused $refused theorems and exited $status"; failed=1; }
 done
+echo "withdrawn proofs refused by name: $caught of $((caught + missed)); NOT CAUGHT: $missed"
+case " $* " in *" planted "*) ;; *) exit "$failed" ;; esac
 
 echo "⚠️  PLANTED FAKE, MADE HERE AND DELETED: says_nothing below is x = x. It is not a proof of anything."
 cat > "$work/planted.lean" << 'LEAN'
@@ -67,5 +77,4 @@ build planted
 if crush planted planted > "$work/sound.out" 2>&1; then status=0; else status=$?; fi
 [ "$status" = 0 ] || { echo "WRONG: the same command on the sound theorem alone exited $status"; cat "$work/sound.out"; failed=1; }
 
-echo "withdrawn proofs refused by name: $caught of $((caught + missed)); NOT CAUGHT: $missed"
 exit "$failed"

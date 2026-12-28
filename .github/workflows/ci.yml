@@ -36,9 +36,13 @@ jobs:
       - run: make _lint
 
   proofs:
-    name: "Phase 1: Proofs"
+    name: "Phase 1: Proofs (${{ matrix.part }})"
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [theorems, planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs]
     env:
       MUTANTKIT_LEAN_CACHE: .cache/lean
     steps:
@@ -47,7 +51,7 @@ jobs:
         with:
           path: .cache/lean
           key: lean-${{ runner.os }}-${{ hashFiles('scripts/pins') }}
-      - run: make _proofs
+      - run: make _proofs PART=${{ matrix.part }}
 
   build:
     name: "Phase 1: Build"

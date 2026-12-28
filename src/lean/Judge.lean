@@ -1,0 +1,204 @@
+import Inputs
+/-! # Useless versions of a definition, and whether a statement still holds for them [PROVER-EMPTY] [PROVER-JOINT] -/
+open Lean Meta Elab
+
+namespace MutantKit.Useless
+
+/-- Useless code for one definition, written over the definition's own universe names. -/
+structure Useless where
+  label : String
+  levels : List Name
+  value : Expr
+  /-- Whether the code answers a value of any type its caller names, and this is an answer for `Nat` alone. -/
+  forNat : Bool := false
+
+def codeModuleOf (env : Environment) (name : Name) : Option Name := do
+  let idx ← env.getModuleIdxFor? name
+  env.header.moduleNames[idx.toNat]?
+
+/-- Whether a definition only names a type, which answers nothing: there is no useless version of it. -/
+def namesType (info : ConstantInfo) : Bool :=
+  match info.type.getForallBody with
+  | .sort level => !level.isZero
+  | _ => false
+
+/-- The definitions of the code modules a statement names, in the order of their names. -/
+def namedCode (env : Environment) (code : Array Name) (type : Expr) : Array Name :=
+  let isCode (c : Name) : Bool :=
+    !c.isInternal && !env.isProjectionFn c && !isInstanceCore env c &&
+      (match env.find? c with | some info@(.defnInfo _) => !namesType info | _ => false) &&
+      (match codeModuleOf env c with | some m => code.contains m | none => false)
+  (type.getUsedConstants.filter isCode).qsort Name.lt
+
+def sameAnswers (type : Expr) : MetaM (Array (String × Expr)) := do
+  let type ← whnfR type
+  if type.isProp then return #[("False", mkConst ``False), ("True", mkConst ``True)]
+  let mut out : Array (String × Expr) := #[]
+  for n in [0, 1] do
+    if let some v ← ofNat? type n then out := out.push (s!"{n}", v)
+  if out.isEmpty then
+    if let .const typeName levels := type.getAppFn then
+      if let some (.inductInfo info) := (← getEnv).find? typeName then
+        for ctor in info.ctors do
+          let ctorExpr := mkAppN (mkConst ctor levels) (type.getAppArgs[:info.numParams])
+          if !(← inferType ctorExpr).isForall then out := out.push (s!"{← ppExpr ctorExpr}", ctorExpr)
+  if out.isEmpty then
+    for v in (← likelyValues #[] type).extract 0 2 do
+      out := out.push (s!"{← ppExpr v}", v)
+  if out.isEmpty then
+    try
+      let v ← mkAppOptM ``Inhabited.default #[type, none]
+      out := out.push ("its type's default", v)
+    catch _ => pure ()
+  return out
+
+/-- Useless code of the definition's own type that an input shows to differ from the definition. -/
+def uselessOf (limits : Array Nat) (name : Name) : MetaM (Array Useless) := do
+  let info ← getConstInfo name
+  let levels := info.levelParams
+  let real := mkConst name (levels.map mkLevelParam)
+  let candidates ← forallTelescope info.type fun xs result => do
+    let mut out : Array Useless := #[]
+    for value in ← sameAnswers result do
+      out := out.push { label := s!"always answers {value.1}", levels, value := ← mkLambdaFVars xs value.2 }
+    let anyType ← xs.filterM fun x => return (← inferType x).isSort && !(← inferType x).isProp
+    if out.isEmpty && anyType.any (fun x => result.containsFVar x.fvarId!) then
+      for value in ← sameAnswers (result.replaceFVars anyType (anyType.map fun _ => mkConst ``Nat)) do
+        out := out.push { label := s!"always answers {value.1}", levels, forNat := true, value := ← mkLambdaFVars xs value.2 }
+    for x in xs, i in [0:xs.size] do
+      if ← isDefEq (← inferType x) result then
+        out := out.push { label := s!"hands back argument {i + 1}", levels, value := ← mkLambdaFVars xs x }
+    return out
+  let mut differing : Array Useless := #[]
+  for candidate in candidates do
+    let same ← forallTelescope info.type fun xs _ => do
+      mkForallFVars xs (← mkEq (mkAppN real xs) (candidate.value.beta xs))
+    if (← falseAt? limits (← IO.mkRef 0) (atNat (lowest same)) #[]).isSome then differing := differing.push candidate
+  return differing
+
+def replaceCode (statement : Expr) (code : Array (Name × Useless)) : CoreM Expr := do
+  let replaced := statement.replace fun e =>
+    match e with
+    | .const c given => (code.find? (·.1 == c)).map fun (_, u) => u.value.instantiateLevelParams u.levels given
+    | _ => none
+  Core.betaReduce replaced
+
+def joint (choices : Array (Name × Array Useless)) : Array (Array (Name × Useless)) :=
+  choices.foldl (init := #[#[]]) fun rows (name, options) =>
+    rows.flatMap fun row => options.map fun option => row.push (name, option)
+
+def describe (row : Array (Name × Useless)) : String :=
+  ", ".intercalate (row.toList.map fun (name, u) => s!"{name} {u.label}")
+
+/-- [PROVER-ASSUMPTIONS] How Lean's kernel shows that no input ever meets what the theorem assumes about this code, if it does. -/
+def neverHolds? (code : Array Name) (thm : Name) : MetaM (Option String) := do
+  let env ← getEnv
+  let type := (← getConstInfo thm).type
+  let some empty ← assumptionsFail type | return none
+  if let some (how, _) ← holdsBy? empty then return some how
+  -- The code's own definitions written out, one layer after another, as far as they are not recursive.
+  let spelled ← deltaExpand empty fun name => (namedCode env code (mkConst name)).contains name
+  if spelled == empty then return none
+  return (← holdsBy? (← Core.betaReduce spelled)).map (·.1)
+
+inductive Verdict where
+  | noticed | staysTrue | undecided | namesNoCode
+  deriving BEq
+
+def Verdict.text : Verdict → String
+  | .noticed => "NOTICES USELESS CODE"
+  | .staysTrue => "STAYS TRUE FOR USELESS CODE"
+  | .undecided => "UNDECIDED"
+  | .namesNoCode => "NAMES NO CODE"
+
+/-- One theorem: every named definition useless together, then each alone; only the first decides the verdict. -/
+def judge (code : Array Name) (thm : Name) : MetaM Verdict := do
+  let env ← getEnv
+  let info ← getConstInfo thm
+  let names := namedCode env code info.type
+  IO.println s!"THEOREM {privateToUserName thm}"
+  if names.isEmpty then
+    IO.println "  its statement names no definition of the code"
+    return .namesNoCode
+  let limits := limitsOf env info.type names
+  let mut choices : Array (Name × Array Useless) := #[]
+  for name in names do
+    let options ← uselessOf limits name
+    if options.isEmpty then
+      IO.println s!"  UNDECIDED no useless code that an input tells from {name} was found"
+      return .undecided
+    choices := choices.push (name, options)
+  let rows := joint choices
+  if rows.size > maxJoint then
+    IO.println s!"  UNDECIDED {rows.size} joint replacements are more than {maxJoint}"
+    return .undecided
+  let mut verdict := Verdict.noticed
+  let mut caught := 0
+  for row in rows do
+    let statement ← replaceCode info.type row
+    let statement ← if row.any (·.2.forNat) then Core.betaReduce (atNat (lowest statement)) else pure statement
+    if !(← isTypeCorrect statement) then
+      IO.println s!"  UNDECIDED {describe row}: the statement asks the code about another type than Nat"
+      if verdict == .noticed then verdict := .undecided
+      continue
+    match ← decide limits statement with
+    | .falseAt _ => caught := caught + 1
+    | .holds how =>
+      IO.println s!"  LET THROUGH {describe row}: the statement still holds (proved by {how})"
+      verdict := .staysTrue
+    | .undecided why =>
+      IO.println s!"  UNDECIDED {describe row}: {why}"
+      if verdict == .noticed then verdict := .undecided
+  IO.println s!"  CAUGHT {caught} of {rows.size} useless versions of {", ".intercalate (names.toList.map toString)}, each by an input that makes the statement false"
+  return verdict
+
+/-- Whether every call of the code in a statement is on inputs that its author chose. -/
+def picksInputs (code : Array Name) (statement : Expr) : Bool :=
+  let calls := (statement.find? fun e => e.isApp && e.getAppFn.constName?.any code.contains)
+  let open_ := (statement.find? fun e => e.isApp && e.getAppFn.constName?.any code.contains && e.getAppArgs.any (·.hasLooseBVars))
+  calls.isSome && open_.isNone
+
+/-- The last parts of the names Lean gives the facts it writes by itself about a definition or a constructor. -/
+def writtenByLean : List String := ["injEq", "inj", "sizeOf_spec", "eq_def", "eq_unfold", "induct", "induct_unfolding", "fun_cases", "fun_cases_unfolding", "noConfusion", "ext", "ext_iff", "congr_simp"]
+
+/-- A fact Lean wrote by itself, not a theorem anybody stated: one of its names, under something that exists. -/
+def generated (env : Environment) (name : Name) : Bool :=
+  match name with
+  | .str (.str _ "brecOn") _ => true
+  | .str parent last =>
+    (env.find? parent).isSome && (writtenByLean.contains last || (last.startsWith "eq_" && (last.drop 3).all Char.isDigit))
+  | _ => false
+
+/-- A name Lean made up for a piece of something else: a part starting with `_`, or `match_1`, `proof_2`. -/
+def isDetail (name : Name) : Bool :=
+  name.isInternal || name.components.any fun part =>
+    let text := part.toString
+    ["match_", "proof_"].any fun lead => text.startsWith lead && (text.drop lead.length).all Char.isDigit
+
+/-- Every theorem of the proof module, private ones too: a private theorem is judged like any other. -/
+def theoremsOf (env : Environment) (proofs : Name) : Array Name :=
+  let found := env.constants.fold (init := #[]) fun acc name info =>
+    match info with
+    | .thmInfo _ =>
+      if codeModuleOf env name == some proofs && !isDetail (privateToUserName name) && !generated env name
+      then acc.push name else acc
+    | _ => acc
+  found.qsort Name.lt
+
+def wanted (path : Option String) (all : Array Name) : IO (Array Name) := do
+  let some path := path | return all
+  let lines := (← IO.FS.lines path).map trimmed |>.filter (· ≠ "")
+  let mut out := #[]
+  for line in lines do
+    match all.find? fun name => (privateToUserName name).toString == line with
+    | some name => out := out.push name
+    | none => throw (IO.userError s!"{path} names {line}, which is not a theorem of the proof module")
+  return out
+
+/-- One theorem within its time. Running out of time, of steps or of depth is UNDECIDED, and the run goes on. -/
+def judgeInTime (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Name) : MetaM Verdict :=
+  inTime clock seconds .undecided (judge code thm) fun problem => do
+    if problem.isInterrupt then IO.println s!"  UNDECIDED it took more than {seconds} seconds"
+    else IO.println s!"  UNDECIDED the check stopped: {← problem.toMessageData.toString}"
+
+end MutantKit.Useless

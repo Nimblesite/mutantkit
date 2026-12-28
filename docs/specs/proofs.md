@@ -166,6 +166,28 @@ Some statements survive only when several functions change together. `decode (en
 
 After the useless versions come real combinations. Trying all of them is out of reach, and the ones that hide best are small and close together: most join fewer than four changes, in the same function or module ([Wong2020]). So pairs within one function come first, then pairs across the functions one statement names.
 
+## What one theorem leaves to the others [PROVER-FAMILY]
+
+A sound theorem can miss a break. `size` answers the length says nothing about the order of a list, and a lemma beside it may be the one that does. Calling the first one a fake is a false accusation. So after the verdicts, each theorem that stays true for useless code is asked which small breaks of the code it notices, and which theorem of the same file catches the rest:
+
+| Kind | When | What follows |
+| --- | --- | --- |
+| `SAYS NOTHING` | It notices no break at all | Stamped |
+| `HELPER` | It notices some, and its neighbours catch every break it misses | Not stamped |
+| `WEAK` | It notices some, and nobody catches one that it misses, which is printed | Not stamped, refused |
+| `UNDECIDED` | No answer in time | Not stamped, refused ([PROVER-UNDECIDED]) |
+
+A stamped theorem is no neighbour: nothing is left to a fake. `HELPER` changes no verdict and no exit code: a theorem that stays true for useless code is refused all the same ([PROVER-EMPTY]). The breaks change one definition at a time, so a break of two definitions together is not taken to the neighbours yet ([PROVER-JOINT]).
+
+## The stamp [PROVER-STAMP]
+
+`Verdict: Bullshit Proof (<theorem>)` is printed for a theorem that proves nothing about the code, and for no other. One of these is enough:
+
+- it rests on `sorry` or on an axiom of its own;
+- no input ever meets what it assumes, or it lists chosen inputs ([PROVER-ASSUMPTIONS]);
+- osprey's audit says that it would hold for any code ([PROVER-REAL]);
+- it notices no break ([PROVER-FAMILY]).
+
 ## Equivalent mutants [PROVER-EQUIVALENT]
 
 A surviving mutant may never change an answer ([Amaral2026]), and no tool can decide that in general ([Budd1982]). A program verifier can prove it or give the input that tells the two apart, on real loops, recursion and calls ([Demeyer2025]). A machine-checked proof that the mutant and the original agree on every input is a verdict, and the mutant is `Ignored` as equivalent with the proof's path ([FILTER-EQUIV-RULES]). MutantKit runs that proof again on every run, and an exhaustive check over every input counts the same. A hand-kept list of mutants to skip never does. Anything less stays advice ([EQUIV-ADVICE]).
