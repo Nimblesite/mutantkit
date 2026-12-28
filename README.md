@@ -30,7 +30,7 @@
   <tr><td>Holds only for picked or small inputs</td><td>NOT CAUGHT</td></tr>
   <tr><td>Assumes what the code never checks</td><td>NOT CAUGHT</td></tr>
   <tr><td>Just repeats the code</td><td>NOT CAUGHT</td></tr>
-  <tr><td>The fifteen proofs Osprey withdrew</td><td>8 of 15 CAUGHT, 7 NOT CAUGHT</td></tr>
+  <tr><td>The fifteen proofs Osprey withdrew</td><td>9 of 15 CAUGHT, 6 NOT CAUGHT</td></tr>
   <tr><td>Unit tests that cannot fail</td><td>NOT CAUGHT</td></tr>
 </table>
 

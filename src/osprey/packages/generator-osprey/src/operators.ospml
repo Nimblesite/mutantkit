@@ -32,17 +32,15 @@ relRemoveSpec () =
 logicalRemoveSpec () =
     mkSpec("core/logical.remove", Logical, "LogicalOperator", "Remove a logical connective and keep one operand", false, [])
 
+type RemoveClass =
+    classOps : List<string>
+    classSpec : OpSpec
+
+removeClasses () =
+    [RemoveClass(classOps = ["+", "-", "*", "/", "%"], classSpec = arithRemoveSpec ()), RemoveClass(classOps = ["==", "!=", "<", ">", "<=", ">="], classSpec = relRemoveSpec ()), RemoveClass(classOps = ["&&", "||"], classSpec = logicalRemoveSpec ())]
+
 // The operator that removes this binary operator, by its class; none for an operator outside the three classes.
-operandRemoveSpecs op =
-    match listContains ["+", "-", "*", "/", "%"] op
-        true => [arithRemoveSpec ()]
-        false =>
-            match listContains ["==", "!=", "<", ">", "<=", ">="] op
-                true => [relRemoveSpec ()]
-                false =>
-                    match op == "&&" || op == "||"
-                        true => [logicalRemoveSpec ()]
-                        false => []
+operandRemoveSpecs op = mapList (filterList (removeClasses ()) (\c => listContains c.classOps op)) (\c => c.classSpec)
 
 binaryTokenSpecs () =
     listConcat (coreBinarySpecs("&&", "||")) [mkSpec("core/arithmetic.extended", Arithmetic, "ArithmeticOperator", "Additional arithmetic operator replacements", false, [rep("+", ["*"]), rep("-", ["*"]), rep("*", ["+"]), rep("%", ["/"])]), mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational direction", false, [rep("<", [">"]), rep(">", ["<"]), rep("<=", [">="]), rep(">=", ["<="])])]

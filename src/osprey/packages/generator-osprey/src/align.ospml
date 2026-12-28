@@ -111,6 +111,13 @@ withEmptyCall(toks, span, range) =
         true => TokSpan(first = span.first, last = wrapAdd span.last 2)
         false => span
 
+// A lambda's first leaf is its first parameter; the backslash before it is part of the lambda.
+withLambdaStart(toks, span, range) =
+    lead = match range.nodeKind == "Lambda" && isPunct(tokAt(toks, wrapSub span.first 1), "\\")
+        true => 1
+        false => 0
+    TokSpan(first = wrapSub span.first lead, last = span.last)
+
 // A span that a call, an index or a field access continues is not the whole node.
 standsAlone(toks, span) =
     after = tokAt(toks, wrapAdd span.last 1)
@@ -127,7 +134,7 @@ nodeSpan(al, range) =
             span = balancedSpan(al.toks, first, last)
             match hasSpan span
                 false => span
-                true => aloneOrNone(al.toks, withEmptyCall(al.toks, span, range))
+                true => aloneOrNone(al.toks, withLambdaStart(al.toks, withEmptyCall(al.toks, span, range), range))
 
 aloneOrNone(toks, span) =
     match standsAlone(toks, span)

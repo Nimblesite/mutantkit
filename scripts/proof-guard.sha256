@@ -1,0 +1,5 @@
+# Nimblesite/osprey's proof-guard, the judge scripts/crush.sh runs. Read at this commit only; no copy is kept here.
+# commit 3b75ead2e0b97100a0f466f09a33068457b39648
+ded478936f3cb1f4951671f04dd516e5c2f4994d1c01c29374716da90f61c086  scripts/proof/proof-guard/Sampling.lean
+02b0df29bed28a9cb6775143d768b032055166e503068aedf93c9123ee8e44a4  scripts/proof/proof-guard/Useless.lean
+7d1eed926ec6fd437c8c5071b6db148c9b0d43372ca070879f51246f148a96f5  scripts/proof/proof-guard/Breaks.lean

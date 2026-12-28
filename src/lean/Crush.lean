@@ -30,9 +30,44 @@ def maxJoint : Nat := 256
 /-- Steps one decision may take. -/
 def decisionHeartbeats : Nat := 20000000
 
+/-- Seconds one theorem may take unless `--seconds` says otherwise; past it the theorem is undecided. -/
+def defaultSeconds : Nat := 60
+
+/-- Useless code for one definition, written over the definition's own universe names. -/
 structure Useless where
   label : String
+  levels : List Name
   value : Expr
+
+/-- Whether Lean's kernel accepts the declaration. `addDeclCore` gained an argument between Lean releases. -/
+def kernelAccepts (env : Environment) (decl : Declaration) (stop : Option IO.CancelToken) : Bool := by
+  first
+    | exact (env.addDeclCore 0 decl stop).toBool
+    | exact (env.addDeclCore 0 0 decl stop).toBool
+
+/-- The text without the blanks around it. `String.trim` was renamed between Lean releases. -/
+def trimmed (text : String) : String := by
+  first
+    | exact text.trimAscii.toString
+    | exact text.trim
+
+/-- An attempt that may fail, run out of steps or recurse too deep: each of those is no answer, never a crash. -/
+def quietly {α : Type} (attempt : MetaM (Option α)) : MetaM (Option α) :=
+  tryCatchRuntimeEx attempt fun _ => pure none
+
+/-- Whether the time for this theorem is over. -/
+def outOfTime : CoreM Bool := do
+  match (← read).cancelTk? with
+  | some token => token.isSet
+  | none => pure false
+
+/-- The universe names a statement still has. -/
+def levelNames (p : Expr) : List Name := (collectLevelParams {} p).params.toList
+
+/-- The statement in the lowest universes: an input that makes this false makes the statement false. -/
+def lowest (p : Expr) : Expr :=
+  let names := levelNames p
+  p.instantiateLevelParams names (names.map fun _ => levelZero)
 
 inductive Decision where
   | falseAt (input : String)
@@ -67,10 +102,8 @@ def kernelProof? (p : Expr) : MetaM (Option Expr) := do
     let proof := mkApp3 (mkConst ``of_decide_eq_true) shape inst refl
     let name ← mkFreshUserName `mutantkit_check
     let decl := Declaration.thmDecl { name, levelParams := [], type := p, value := proof }
-    match (← getEnv).addDeclCore 0 decl none with
-    | .ok _ => return some proof
-    | .error _ => return none
-  try attempt catch _ => return none
+    return if kernelAccepts (← getEnv) decl (← readThe Core.Context).cancelTk? then some proof else none
+  quietly attempt
 
 def literalsOf (e : Expr) : Array Nat :=
   let found := e.foldConsts #[] fun _ acc => acc
@@ -108,49 +141,6 @@ def named? (type : Expr) (field : String) : MetaM (Option Expr) := do
     if info.levelParams.isEmpty && (← isDefEq info.type type) then return some (mkConst name) else return none
   | none => return none
 
-/-- Values of a type an edge case is likely to sit on: 0, 1, -1, the largest, the smallest, either side of each
-limit written in the code, both truth values, the empty list and short lists. -/
-partial def likelyValues (limits : Array Nat) (type : Expr) (depth : Nat := 2) : MetaM (Array Expr) := do
-  let type ← whnfR type
-  let mut out : Array Expr := #[]
-  if let .forallE name domain range _ := type then
-    if range.hasLooseBVars then return out
-    let answers := (← likelyValues limits range depth).extract 0 3
-    return answers.map fun answer => mkLambda name .default domain answer
-  if (← ofNat? type 0).isSome then
-    for field in ["maxValue", "minValue"] do
-      if let some v ← named? type field then out := out.push v
-    for n in likelyNats limits do
-      if let some v ← ofNat? type n then out := out.push v
-    try
-      let one ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 1, none]
-      out := out.push (← mkAppM ``Neg.neg #[one])
-    catch _ => pure ()
-    try
-      let zero ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 0, none]
-      let one ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 1, none]
-      out := out.push (← mkAppM ``HSub.hSub #[zero, one])
-    catch _ => pure ()
-    return out
-  let .const typeName levels := type.getAppFn | return out
-  let some (.inductInfo info) := (← getEnv).find? typeName | return out
-  let params := type.getAppArgs
-  for ctor in info.ctors do
-    let ctorExpr := mkAppN (mkConst ctor levels) params[:info.numParams]
-    let ctorType ← inferType ctorExpr
-    let values ← forallTelescopeReducing ctorType fun fields _ => do
-      if fields.isEmpty then return #[ctorExpr]
-      if depth == 0 then return #[]
-      let mut rows : Array (Array Expr) := #[#[]]
-      for field in fields do
-        let choices := (← likelyValues limits (← inferType field) (depth - 1)).extract 0 3
-        if choices.isEmpty then return #[]
-        rows := rows.flatMap fun row => choices.map fun c => row.push c
-        if rows.size > maxValues then rows := rows.extract 0 maxValues
-      return rows.map fun row => mkAppN ctorExpr row
-    out := out ++ values
-  return out.extract 0 (max maxValues info.ctors.length)
-
 def tactics : CoreM (Array (String × Syntax)) := do
   return #[
     ("rfl", ← `(tactic| (intros; rfl))),
@@ -174,12 +164,11 @@ def holdsBy? (p : Expr) : MetaM (Option (String × Expr)) := do
       let proof ← instantiateMVars goal
       if proof.hasMVar || proof.hasSyntheticSorry || proof.hasSorry then return none
       let name ← mkFreshUserName `mutantkit_holds
-      let decl := Declaration.thmDecl { name, levelParams := [], type := p, value := proof }
-      match (← getEnv).addDeclCore 0 decl none with
-      | .ok _ => return some proof
-      | .error _ => return none
+      let decl := Declaration.thmDecl { name, levelParams := levelNames p, type := p, value := proof }
+      return if kernelAccepts (← getEnv) decl (← readThe Core.Context).cancelTk? then some proof else none
+    if ← outOfTime then return none
     let saved ← saveState
-    let found ← try attempt catch _ => pure none
+    let found ← quietly attempt
     saved.restore
     if let some proof := found then return some (label, proof)
   return none
@@ -188,7 +177,77 @@ def holdsBy? (p : Expr) : MetaM (Option (String × Expr)) := do
 def closedProof? (p : Expr) : MetaM (Option Expr) := do
   if p.hasFVar || p.hasMVar then return none
   if let some proof ← kernelProof? p then return some proof
-  return (← holdsBy? p).map (·.2)
+  if let some (_, proof) ← holdsBy? p then return some proof
+  -- Both sides worked out in full: a proof of that is a proof of the statement, which Lean sees as the same.
+  let some worked ← quietly (withCurrHeartbeats <| withTheReader Core.Context
+      (fun c => { c with maxHeartbeats := decisionHeartbeats }) do return some (← reduce p)) | return none
+  if worked == p then return none
+  return (← holdsBy? worked).map (·.2)
+
+/-- How many constructors deep a likely value may be. -/
+def valueDepth : Nat := 2
+
+/-- The first of each, then the second of each, and so on, so no constructor crowds out the others. -/
+def inTurn (groups : Array (Array Expr)) : Array Expr := Id.run do
+  let longest := groups.foldl (fun n g => max n g.size) 0
+  let mut out := #[]
+  for i in [0:longest] do
+    for group in groups do
+      if let some value := group[i]? then out := out.push value
+  return out
+
+/-- Rows of arguments for a constructor, one field at a time, so a field may depend on the ones before it. -/
+partial def rowsFor (ctor : Expr) (values : Expr → MetaM (Array Expr)) (row : Array Expr := #[]) :
+    MetaM (Array (Array Expr)) := do
+  let .forallE _ domain _ _ ← whnf (← inferType (mkAppN ctor row)) | return #[row]
+  let mut out := #[]
+  for choice in (← values domain).extract 0 3 do
+    if out.size ≥ maxValues then break
+    out := out ++ (← rowsFor ctor values (row.push choice))
+  return out
+
+/-- Values of a type an edge case is likely to sit on: 0, 1, -1, the largest, the smallest, either side of each
+limit written in the code, both truth values, the empty list and short lists, structures built from such values
+(a field that is a condition gets its proof, or the row is dropped), and `Nat` and `Bool` for a type. -/
+partial def likelyValues (limits : Array Nat) (type : Expr) (depth : Nat := valueDepth) : MetaM (Array Expr) := do
+  let type ← whnfR type
+  let mut out : Array Expr := #[]
+  if let .sort level := type then
+    if level.normalize == levelZero then return #[mkConst ``True, mkConst ``False]
+    if level.normalize == levelOne then return #[mkConst ``Nat, mkConst ``Bool]
+    return out
+  if ← isProp type then return (← closedProof? type).toArray
+  if type.isConstOf ``String then return #["a", "b", ""].map mkStrLit
+  if let .forallE name domain range _ := type then
+    if range.hasLooseBVars then return out
+    let answers := (← likelyValues limits range depth).extract 0 3
+    return answers.map fun answer => mkLambda name .default domain answer
+  if (← ofNat? type 0).isSome then
+    for field in ["maxValue", "minValue"] do
+      if let some v ← named? type field then out := out.push v
+    for n in likelyNats limits do
+      if let some v ← ofNat? type n then out := out.push v
+    try
+      let one ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 1, none]
+      out := out.push (← mkAppM ``Neg.neg #[one])
+    catch _ => pure ()
+    try
+      let zero ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 0, none]
+      let one ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 1, none]
+      out := out.push (← mkAppM ``HSub.hSub #[zero, one])
+    catch _ => pure ()
+    return out
+  let .const typeName levels := type.getAppFn | return out
+  let some (.inductInfo info) := (← getEnv).find? typeName | return out
+  let params := type.getAppArgs
+  let mut groups : Array (Array Expr) := #[]
+  for ctor in info.ctors do
+    let ctorExpr := mkAppN (mkConst ctor levels) params[:info.numParams]
+    if depth == 0 && (← inferType ctorExpr).isForall then continue
+    let rows ← rowsFor ctorExpr fun field => likelyValues limits field (depth - 1)
+    let values := rows.map fun row => mkAppN ctorExpr row
+    groups := groups.push values
+  return (inTurn groups).extract 0 (max maxValues info.ctors.length)
 
 /-- Looks for one input that makes the statement false. `tried` counts the inputs. -/
 partial def falseAt? (limits : Array Nat) (tried : IO.Ref Nat) (p : Expr) (input : Array String) :
@@ -198,14 +257,17 @@ partial def falseAt? (limits : Array Nat) (tried : IO.Ref Nat) (p : Expr) (input
     let q ← whnfR p
     pure (if q.isForall then q else p)
   match p with
-  | .forallE name type body _ =>
-    if ← isProp type then
+  | .forallE name type body binder =>
+    if binder.isInstImplicit then
+      let some inst ← quietly (do return some (← synthInstance type)) | return none
+      falseAt? limits tried (body.instantiate1 inst) input
+    else if ← isProp type then
       match ← closedProof? type with
       | some h => falseAt? limits tried (body.instantiate1 h) input
       | none => return none
     else
       for value in ← likelyValues limits type do
-        if (← tried.get) ≥ maxInputs then return none
+        if (← tried.get) ≥ maxInputs || (← outOfTime) then return none
         let shown := s!"{name} := {← ppExpr value}"
         if let some found ← falseAt? limits tried (body.instantiate1 value) (input.push shown) then
           return some found
@@ -219,7 +281,7 @@ partial def falseAt? (limits : Array Nat) (tried : IO.Ref Nat) (p : Expr) (input
 /-- Likely values first, then the proof search; neither is an answer by default [PROVER-OUTCOME]. -/
 def decide (limits : Array Nat) (p : Expr) : MetaM Decision := do
   let tried ← IO.mkRef 0
-  if let some input ← falseAt? limits tried p #[] then
+  if let some input ← falseAt? limits tried (lowest p) #[] then
     return .falseAt (if input.isEmpty then "no input needed" else ", ".intercalate input.toList)
   if let some (how, _) ← holdsBy? p then return .holds how
   return .undecided s!"no input among {← tried.get} made it false and no tactic proved it"
@@ -249,6 +311,9 @@ def sameAnswers (type : Expr) : MetaM (Array (String × Expr)) := do
           let ctorExpr := mkAppN (mkConst ctor levels) (type.getAppArgs[:info.numParams])
           if !(← inferType ctorExpr).isForall then out := out.push (s!"{← ppExpr ctorExpr}", ctorExpr)
   if out.isEmpty then
+    for v in (← likelyValues #[] type 1).extract 0 2 do
+      out := out.push (s!"{← ppExpr v}", v)
+  if out.isEmpty then
     try
       let v ← mkAppOptM ``Inhabited.default #[type, none]
       out := out.push ("its type's default", v)
@@ -258,27 +323,27 @@ def sameAnswers (type : Expr) : MetaM (Array (String × Expr)) := do
 /-- Useless code of the definition's own type that an input shows to differ from the definition. -/
 def uselessOf (limits : Array Nat) (name : Name) : MetaM (Array Useless) := do
   let info ← getConstInfo name
-  unless info.levelParams.isEmpty do return #[]
-  let real := mkConst name
+  let levels := info.levelParams
+  let real := mkConst name (levels.map mkLevelParam)
   let candidates ← forallTelescope info.type fun xs result => do
     let mut out : Array Useless := #[]
     for value in ← sameAnswers result do
-      out := out.push { label := s!"always answers {value.1}", value := ← mkLambdaFVars xs value.2 }
+      out := out.push { label := s!"always answers {value.1}", levels, value := ← mkLambdaFVars xs value.2 }
     for x in xs, i in [0:xs.size] do
       if ← isDefEq (← inferType x) result then
-        out := out.push { label := s!"hands back argument {i + 1}", value := ← mkLambdaFVars xs x }
+        out := out.push { label := s!"hands back argument {i + 1}", levels, value := ← mkLambdaFVars xs x }
     return out
   let mut differing : Array Useless := #[]
   for candidate in candidates do
     let same ← forallTelescope info.type fun xs _ => do
       mkForallFVars xs (← mkEq (mkAppN real xs) (candidate.value.beta xs))
-    if (← falseAt? limits (← IO.mkRef 0) same #[]).isSome then differing := differing.push candidate
+    if (← falseAt? limits (← IO.mkRef 0) (lowest same) #[]).isSome then differing := differing.push candidate
   return differing
 
-def replaceCode (statement : Expr) (code : Array (Name × Expr)) : CoreM Expr := do
+def replaceCode (statement : Expr) (code : Array (Name × Useless)) : CoreM Expr := do
   let replaced := statement.replace fun e =>
     match e with
-    | .const c _ => (code.find? (·.1 == c)).map (·.2)
+    | .const c given => (code.find? (·.1 == c)).map fun (_, u) => u.value.instantiateLevelParams u.levels given
     | _ => none
   Core.betaReduce replaced
 
@@ -329,7 +394,7 @@ def judge (code : Array Name) (thm : Name) : MetaM Verdict := do
   let mut verdict := Verdict.noticed
   let mut caught := 0
   for row in rows do
-    let statement ← replaceCode info.type (row.map fun (name, u) => (name, u.value))
+    let statement ← replaceCode info.type row
     match ← decide limits statement with
     | .falseAt _ => caught := caught + 1
     | .holds how =>
@@ -400,6 +465,26 @@ partial def editsOf (e : Expr) : MetaM (Array Edit) := do
   | .mdata data b => return here ++ (← editsOf b).map fun edit => { edit with value := .mdata data edit.value }
   | _ => return here
 
+/-- The expression with every `let` written out, so an edit reaches what the `let` named. -/
+partial def withoutLets (e : Expr) : Expr :=
+  e.replace fun
+    | .letE _ _ value body _ => some (withoutLets (body.instantiate1 value))
+    | _ => none
+
+/-- After an edit, an argument Lean had found by itself (how to decide a condition, how to add) may no longer fit
+the edited code. Each such argument is found again; an edit is dropped only when Lean cannot find one. -/
+def refit (e : Expr) : MetaM Expr :=
+  Meta.transform e (post := fun e => do
+    unless e.isApp do return .done e
+    let mut args := e.getAppArgs
+    let mut type ← inferType e.getAppFn
+    for i in [0:args.size] do
+      let .forallE _ domain range binder ← whnf type | break
+      if binder.isInstImplicit && !(← isDefEq (← inferType args[i]!) domain) then
+        args := args.set! i (← synthInstance domain)
+      type := range.instantiate1 args[i]!
+    return .done (mkAppN e.getAppFn args))
+
 def isRecursive (env : Environment) (name : Name) (value : Expr) : Bool :=
   value.getUsedConstants.any fun c =>
     c == name || isRecCore env c || c == ``WellFounded.fix || c.getString! == "brecOn" || c.getString! == "below"
@@ -409,19 +494,42 @@ def mutantsOf (name : Name) : MetaM (Option (Array Edit)) := do
   let info ← getConstInfo name
   let some value := info.value? | return none
   if !info.levelParams.isEmpty || isRecursive (← getEnv) name value then return none
-  lambdaTelescope (← zetaReduce value) fun xs body => do
+  lambdaTelescope (withoutLets value) fun xs body => do
     let mut out : Array Edit := #[]
     for edit in ← editsOf body do
-      let whole ← mkLambdaFVars xs edit.value
+      let some fitted ← quietly (do return some (← refit edit.value)) | continue
+      let whole ← mkLambdaFVars xs fitted
       if (← isTypeCorrect whole) && (← isDefEq (← inferType whole) info.type) then
         out := out.push { edit with value := whole }
     return some out
+
+/-- The definitions of the code modules that `name` uses, at any depth, itself included. -/
+partial def usedCode (env : Environment) (code : Array Name) (name : Name) (seen : Array Name := #[]) : Array Name :=
+  if seen.contains name then seen else
+    match env.find? name with
+    | some info =>
+      let direct := (info.value?.map fun value => namedCode env code value).getD #[]
+      direct.foldl (fun acc used => usedCode env code used acc) (seen.push name)
+    | none => seen
+
+/-- The statement with `name` replaced by `mutant`, also where the statement reaches it through other code:
+each definition of the code that uses `name` is written out in full first. -/
+partial def replaceDeep (env : Environment) (code : Array Name) (name : Name) (mutant : Expr) (e : Expr) : Expr :=
+  e.replace fun
+    | .const c given =>
+      if c == name then some mutant
+      else if c != name && (usedCode env code c).contains name then
+        (env.find? c).bind fun info => info.value?.map fun value =>
+          replaceDeep env code name mutant (value.instantiateLevelParams info.levelParams given)
+      else none
+    | _ => none
 
 inductive Fate where
   | killed (by_ : Name) | survived | equal | undecided (why : String)
 
 /-- One mutant against every theorem that names its definition: killed by the first one an input makes false. -/
-def fate (limits : Array Nat) (name : Name) (mutant : Expr) (theorems : Array Name) : MetaM Fate := do
+def fate (code : Array Name) (limits : Array Nat) (name : Name) (mutant : Expr) (theorems : Array Name) :
+    MetaM Fate := do
   let info ← getConstInfo name
   let same ← forallTelescope info.type fun xs _ => do
     mkForallFVars xs (← mkEq (mkAppN (mkConst name) xs) (mutant.beta xs))
@@ -430,7 +538,7 @@ def fate (limits : Array Nat) (name : Name) (mutant : Expr) (theorems : Array Na
     return .undecided "no input tells it from the definition and no tactic proves them equal"
   let mut open_ : Option String := none
   for thm in theorems do
-    let statement ← replaceCode (← getConstInfo thm).type #[(name, mutant)]
+    let statement ← Core.betaReduce (replaceDeep (← getEnv) code name mutant (← getConstInfo thm).type)
     match ← decide limits statement with
     | .falseAt _ => return .killed thm
     | .holds _ => pure ()
@@ -450,7 +558,8 @@ def smallEdits (code : Array Name) (theorems : Array Name) : MetaM Nat := do
   let env ← getEnv
   let mut named : Array (Name × Array Name) := #[]
   for thm in theorems do
-    for name in namedCode env code (← getConstInfo thm).type do
+    let direct := namedCode env code (← getConstInfo thm).type
+    for name in direct.foldl (fun acc used => usedCode env code used acc) #[] do
       named := match named.findIdx? (·.1 == name) with
         | some i => named.modify i fun (n, ts) => (n, ts.push thm)
         | none => named.push (name, #[thm])
@@ -465,7 +574,7 @@ def smallEdits (code : Array Name) (theorems : Array Name) : MetaM Nat := do
       | none => acc
     let mut tally : Tally := {}
     for mutant in mutants do
-      match ← fate limits name mutant.value about with
+      match ← fate code limits name mutant.value about with
       | .killed thm =>
         tally := { tally with killed := tally.killed + 1 }
         kills := kills.map fun (t, n) => if t == thm then (t, n + 1) else (t, n)
@@ -483,23 +592,35 @@ def smallEdits (code : Array Name) (theorems : Array Name) : MetaM Nat := do
     IO.println s!"KILLS {privateToUserName thm}: first to kill {n} small edits"
   return bad
 
-/-- An equation Lean wrote for a definition, not a theorem anybody stated. -/
+/-- The last parts of the names Lean gives the facts it writes by itself about a definition or a constructor. -/
+def writtenByLean : List String := ["injEq", "inj", "sizeOf_spec", "eq_def", "eq_unfold", "induct", "induct_unfolding", "fun_cases", "fun_cases_unfolding", "noConfusion", "ext", "ext_iff"]
+
+/-- A fact Lean wrote by itself, not a theorem anybody stated: one of its names, under something that exists. -/
 def generated (env : Environment) (name : Name) : Bool :=
-  match env.find? name.getPrefix with
-  | some (.defnInfo _) => true
+  match name with
+  | .str parent last =>
+    (env.find? parent).isSome && (writtenByLean.contains last || (last.startsWith "eq_" && (last.drop 3).all Char.isDigit))
   | _ => false
 
+/-- A name Lean made up for a piece of something else: a part starting with `_`, or `match_1`, `proof_2`. -/
+def isDetail (name : Name) : Bool :=
+  name.isInternal || name.components.any fun part =>
+    let text := part.toString
+    ["match_", "proof_"].any fun lead => text.startsWith lead && (text.drop lead.length).all Char.isDigit
+
+/-- Every theorem of the proof module, private ones too: a private theorem is judged like any other. -/
 def theoremsOf (env : Environment) (proofs : Name) : Array Name :=
   let found := env.constants.fold (init := #[]) fun acc name info =>
     match info with
     | .thmInfo _ =>
-      if codeModuleOf env name == some proofs && !name.isInternal && !generated env name then acc.push name else acc
+      if codeModuleOf env name == some proofs && !isDetail (privateToUserName name) && !generated env name
+      then acc.push name else acc
     | _ => acc
   found.qsort Name.lt
 
 def wanted (path : Option String) (all : Array Name) : IO (Array Name) := do
   let some path := path | return all
-  let lines := (← IO.FS.lines path).map (·.trim) |>.filter (· ≠ "")
+  let lines := (← IO.FS.lines path).map trimmed |>.filter (· ≠ "")
   let mut out := #[]
   for line in lines do
     match all.find? fun name => (privateToUserName name).toString == line with
@@ -507,11 +628,39 @@ def wanted (path : Option String) (all : Array Name) : IO (Array Name) := do
     | none => throw (IO.userError s!"{path} names {line}, which is not a theorem of the proof module")
   return out
 
-def report (code : Array Name) (theorems : Array Name) (listed edits : Bool) : MetaM UInt32 := do
+/-- The clock for the theorem being judged: when its time ends, and the token that stops the work. -/
+abbrev Clock := IO.Ref (Option (Nat × IO.CancelToken))
+
+/-- Stops whichever theorem has run past its time, until the run is over. -/
+partial def watch (clock : Clock) (over : IO.Ref Bool) : IO Unit := do
+  if ← over.get then return
+  if let some (ends, token) ← clock.get then
+    if (← IO.monoMsNow) ≥ ends then token.set
+  IO.sleep 100
+  watch clock over
+
+/-- Catches everything, being stopped for time included, which Lean's own `try` lets through. -/
+def catchAll {α : Type} (work : MetaM α) (handle : Exception → MetaM α) : MetaM α :=
+  fun a b c d => tryCatch (work a b c d) fun problem => handle problem a b c d
+
+/-- One theorem within its time. Running out of time, of steps or of depth is UNDECIDED, and the run goes on. -/
+def judgeInTime (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Name) : MetaM Verdict := do
+  let token ← IO.CancelToken.new
+  clock.set (some ((← IO.monoMsNow) + seconds * 1000, token))
+  let verdict ← withTheReader Core.Context (fun c => { c with cancelTk? := some token }) <|
+    catchAll (judge code thm) fun problem => do
+      if problem.isInterrupt then IO.println s!"  UNDECIDED it took more than {seconds} seconds"
+      else IO.println s!"  UNDECIDED the check stopped: {← problem.toMessageData.toString}"
+      return .undecided
+  clock.set none
+  return verdict
+
+def report (clock : Clock) (seconds : Nat) (code : Array Name) (theorems : Array Name) (listed edits : Bool) :
+    MetaM UInt32 := do
   let mut failed := 0
   let mut counts : Array (Verdict × Nat) := #[(.noticed, 0), (.staysTrue, 0), (.undecided, 0), (.namesNoCode, 0)]
   for thm in theorems do
-    let verdict ← judge code thm
+    let verdict ← judgeInTime clock seconds code thm
     IO.println s!"VERDICT {privateToUserName thm}: {verdict.text}"
     counts := counts.map fun (v, n) => if v == verdict then (v, n + 1) else (v, n)
     if verdict == .staysTrue || verdict == .undecided || (listed && verdict == .namesNoCode) then failed := failed + 1
@@ -525,16 +674,20 @@ def report (code : Array Name) (theorems : Array Name) (listed edits : Bool) : M
   return if failed == 0 && open_ == 0 then 0 else 1
 
 def usage : String :=
-  "usage: lean --run Crush.lean <proof module> <code module>[,<code module>...] [--theorems <file>] [--useless-only]"
+  "usage: lean --run Crush.lean <proof module> <code module>[,<code module>...] [--theorems <file>] [--useless-only] [--seconds <n>] [--list]"
 
 structure Options where
   list : Option String := none
   edits : Bool := true
+  seconds : Nat := defaultSeconds
+  names : Bool := false
 
 def options : List String → Options → Option Options
   | [], o => some o
   | "--theorems" :: file :: rest, o => options rest { o with list := some file }
   | "--useless-only" :: rest, o => options rest { o with edits := false }
+  | "--list" :: rest, o => options rest { o with names := true }
+  | "--seconds" :: n :: rest, o => n.toNat?.bind fun seconds => options rest { o with seconds }
   | _, _ => none
 
 unsafe def run (proofs : Name) (code : Array Name) (o : Options) : IO UInt32 := do
@@ -542,9 +695,17 @@ unsafe def run (proofs : Name) (code : Array Name) (o : Options) : IO UInt32 := 
   enableInitializersExecution
   let env ← importModules #[{ module := `Init }, { module := proofs }] {} (loadExts := true)
   let theorems ← wanted o.list (theoremsOf env proofs)
+  if o.names then
+    theorems.forM fun name => IO.println ((privateToUserName name).toString (escape := false))
+    return 0
   let context : Core.Context := { fileName := "<mutantkit>", fileMap := default, maxHeartbeats := 0 }
-  let (code, _) ← ((report code theorems o.list.isSome o.edits).run' {}).toIO context { env }
-  return code
+  let clock : Clock ← IO.mkRef none
+  let over ← IO.mkRef false
+  let _ ← IO.asTask (prio := .dedicated) (watch clock over)
+  try
+    let (code, _) ← ((report clock o.seconds code theorems o.list.isSome o.edits).run' {}).toIO context { env }
+    return code
+  finally over.set true
 
 end MutantKit.Useless
 

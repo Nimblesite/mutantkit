@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# [PROVER-EMPTY] [PROVER-JOINT] MutantKit's Lean check (src/lean/Crush.lean) on real proofs: the theorems
+# [PROVER-EMPTY] [PROVER-JOINT] MutantKit's Lean check (scripts/crush.sh) on real proofs: the theorems
 # Nimblesite/osprey withdrew for staying true for useless code must be refused by name, the sound ones beside them
 # must pass, and a statement that says nothing, planted here and nowhere else, must be refused.
 # The osprey files are read at one pinned commit, each checked against its SHA-256; nothing of them is kept here.
@@ -23,9 +23,7 @@ while read -r want path; do
 done < "$here/tests/crusher/osprey-files.sha256"
 
 build() { for module in "$@"; do (cd "$work" && LEAN_PATH=$work "$lean" -o "$module.olean" "$module.lean" > /dev/null); done; }
-# The check asks `lean` where its library is, so the pinned one leads the PATH.
-case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
-crush() { (cd "$work" && LEAN_PATH=$work "$lean" --run "$here/src/lean/Crush.lean" "$@"); }
+crush() { (cd "$work" && LEAN_PATH=$work "$here/scripts/crush.sh" "$@"); }
 
 build sorted_map arc_count deadline_rules gpu_fault_rules type_rules positivity Int64Facts TypeFacts PositivityFacts \
   ArcCountProofs DeadlineRulesProofs GpuFaultRulesProofs TypeRulesProofs PositivityProofs
@@ -36,7 +34,7 @@ missed=0
 table=$(grep -v '^#' "$here/tests/crusher/verdicts.tsv")
 for proofs in $(printf '%s\n' "$table" | cut -f1 | sort -u); do
   code=$(printf '%s\n' "$table" | awk -F'\t' -v m="$proofs" '$1 == m { print $2; exit }')
-  if crush "$proofs" "$code" --useless-only > "$work/$proofs.out" 2>&1; then status=0; else status=$?; fi
+  if crush "$proofs" "$code" --seconds 20 > "$work/$proofs.out" 2>&1; then status=0; else status=$?; fi
   while IFS=$'\t' read -r _ _ theorem source want; do
     said=$(grep "^VERDICT $theorem: " "$work/$proofs.out" | sed "s/^VERDICT $theorem: //" || true)
     case "$want" in "NOT CAUGHT: "*) missed=$((missed + 1)); expect=${want#NOT CAUGHT: } ;; *) expect=$want ;; esac

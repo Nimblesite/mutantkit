@@ -16,7 +16,7 @@ TypeRulesProofs	type_rules	types.TypeRulesProofs.no_such_variable_iff_unchanged	
 TypeRulesProofs	type_rules	types.TypeRulesProofs.replacements_compose	withdrawn	STAYS TRUE FOR USELESS CODE
 GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.kind_is_the_remainder	sound	NOTICES USELESS CODE
 GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.chunk_stays_inside	withdrawn	NOT CAUGHT: NOTICES USELESS CODE
-GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.first_failing_lane_wins	withdrawn	NOT CAUGHT: NOTICES USELESS CODE
+GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.first_failing_lane_wins	withdrawn	STAYS TRUE FOR USELESS CODE
 PositivityProofs	positivity,type_rules	types.PositivityProofs.call_knots_iff	withdrawn	NOT CAUGHT: UNDECIDED
 PositivityProofs	positivity,type_rules	types.PositivityProofs.knots_iff_hands_itself	withdrawn	NOT CAUGHT: UNDECIDED
 PositivityProofs	positivity,type_rules	types.PositivityProofs.places_are_the_handed_ones	withdrawn	NOT CAUGHT: UNDECIDED

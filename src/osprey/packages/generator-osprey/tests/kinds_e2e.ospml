@@ -1,0 +1,83 @@
+// Every kind of edit beyond a token swap, in both flavors: change, add and remove [OPERATOR-KINDS].
+// Each expected list is written out by hand from the operator's one-line rule and the fixture below, never from a run.
+
+kindsDefaultFixture () =
+    "fn pick(a: int, b: int) -> int = a - b\n\nfn both(a: int, b: int) -> int = pick(a, b) + 2\n\nfn neg(x: bool) -> bool = !x\n\nfn lim(n: int) -> bool = n > 10 && n < 20\n"
+
+kindsMlFixture () =
+    "pick(a, b) = a - b\n\nboth(a, b) = pick(a, b) + 2\n\nneg x = !x\n\nlim n = n > 10 && n < 20\n"
+
+// The operator, then every `original->replacement` it must offer on the fixture, sorted.
+kindsExpected () =
+    [["core/literal.integer", "10->0", "10->1", "10->11", "10->9", "2->0", "2->1", "2->3", "20->0", "20->1", "20->19", "20->21"], ["core/parameter.swap", "a->b", "b->a"], ["core/argument.swap", "a, b->b, a"], ["core/call.unwrap", "pick(a, b)->a", "pick(a, b)->b"], ["core/unary.remove", "!x->x"], ["core/unary.insert", "n < 20->!(n < 20)", "n > 10->!(n > 10)"], ["core/arithmetic.remove", "a - b->a", "a - b->b", "pick(a, b) + 2->2", "pick(a, b) + 2->pick(a, b)"], ["core/relational.remove", "n < 20->20", "n < 20->n", "n > 10->10", "n > 10->n"], ["core/logical.remove", "n > 10 && n < 20->(n < 20)", "n > 10 && n < 20->(n > 10)"]]
+
+kindsCounts () = [["core/literal.integer", "11"], ["core/parameter.swap", "4"], ["core/argument.swap", "1"], ["core/call.unwrap", "2"], ["core/unary.remove", "1"], ["core/unary.insert", "2"], ["core/arithmetic.remove", "4"], ["core/relational.remove", "4"], ["core/logical.remove", "2"]]
+
+countFor(muts, opId) = "${listLength (filterList muts (\m => m.operatorId == opId))}"
+
+// Writes the source, runs the operators the rows name, and holds each row to exactly its edits. Gives the mutants.
+rowsHold(compiler, dir, flavor, rel, lang, src, rows) =
+    writeEntry(dir, rel, src)
+    muts = generateFlavorMutants(compiler, dir, flavor, fileEntryText(rel, src, lang), mapList rows (\row => listGet row 0 ?: ""))
+    forEachList rows (\row => expect (listConcat [listGet row 0 ?: ""] (opPairsFor(muts, listGet row 0 ?: ""))) row)
+    muts
+
+checkKinds(compiler, dir, flavor, rel, lang, src) =
+    muts = rowsHold(compiler, dir, flavor, rel, lang, src, kindsExpected ())
+    // How many of each, so one offered twice or in a place too many shows: `a` and `b` are each used once in `pick`
+    // and once in `both`, and `2 - 1` and `0 + 1` are both 1, offered once.
+    expect (mapList (kindsCounts ()) (\row => [listGet row 0 ?: "", countFor(muts, listGet row 0 ?: "")])) (kindsCounts ())
+    expect (listLength muts) 31
+    // With no operator named, only the default set runs: none of the kinds that are off by default.
+    plain = generateFlavorMutants(compiler, dir, flavor, fileEntryText(rel, src, lang), [])
+    expect (mapList ["core/literal.integer", "core/parameter.swap", "core/argument.swap", "core/call.unwrap", "core/unary.insert", "core/arithmetic.remove", "core/relational.remove", "core/logical.remove"] (\id => countFor(plain, id))) ["0", "0", "0", "0", "0", "0", "0", "0"]
+    expect (countFor(plain, "core/unary.remove")) "1"
+
+// Places where an edit must not be offered, or needs care to place: a number too large to step, equal arguments,
+// a call with no argument, an escaped quote, a text with a hole, a field, a pattern.
+dollar () = "$"
+
+edgeMlFixture () =
+    "flag () = true\n\nbig () = 2000000000\n\nsame(a, b) = pick(a, a)\n\npick(a, b) = a - b\n\nquote s = \"a\\\"b\" == s\n\nshow x = \"v${dollar ()}{x}\"\n\nneg2 x = -x\n\nzero () = flag ()\n\nfar p = p.x + 1\n\nopt v =\n    match v\n        Some w => w + 1\n        None => 0\n"
+
+edgeExpected () =
+    [["core/literal.boolean", "true->false"], ["core/literal.integer", "0->1", "1->0", "1->2"], ["core/parameter.swap", "a->b", "b->a"], ["core/argument.swap"], ["core/call.unwrap", "pick(a, a)->a"], ["core/unary.remove", "-x->x"], ["core/unary.insert"], ["core/arithmetic.remove", "a - b->a", "a - b->b", "p.x + 1->1", "p.x + 1->p.x", "w + 1->1", "w + 1->w"], ["core/relational.remove", "\"a\\\"b\" == s->\"a\\\"b\"", "\"a\\\"b\" == s->s"], ["core/logical.remove"]]
+
+// A lambda handed to a call is kept whole when the call is removed: its backslash belongs to it.
+lambdaExpected () = [["core/call.unwrap", "map(xs, \\y => y)->(\\y => y)", "map(xs, \\y => y)->xs"]]
+
+checkEdges(compiler, dir) =
+    _ = rowsHold(compiler, dir, "ml", "edge.ospml", "osprey-ml", edgeMlFixture (), edgeExpected ())
+    _ = rowsHold(compiler, dir, "ml", "lam.ospml", "osprey-ml", "lam xs = map(xs, \\y => y)\n", lambdaExpected ())
+
+// What a command line makes the generator run by default, or the one-line reason it is refused.
+cliOperators parsed =
+    match parsed
+        Success cfg => cfg.operators
+        Error why => [why]
+
+// `--operators` names what a job that names no operator runs; a job that names its own is not changed by it.
+checkOperatorsFlag(compiler, dir) =
+    usage = "--operators expects `all` or a comma-separated list of operator ids"
+    errors = mapList [["--operators"], ["--operators", ","], ["--operators", "core/no.such"], ["--operators", "core/literal.integer,nope"]] (\tail => parseCliArgs (listConcat ["--compiler", "x"] tail))
+    expect (mapList errors cliOperators) [[usage], [usage], ["unknown operator 'core/no.such' in --operators"], ["unknown operator 'nope' in --operators"]]
+    expect (cliOperators (parseCliArgs ["--compiler", "x", "--operators", "core/literal.integer,,core/call.unwrap"])) ["core/literal.integer", "core/call.unwrap"]
+    all = parseCliArgs ["--compiler", "x", "--operators", "all"]
+    expect (cliOperators all) ["core/arithmetic.swap", "core/relational.boundary", "core/relational.negate", "core/logical.swap", "core/arithmetic.extended", "core/relational.flip", "core/literal.boolean", "core/unary.remove", "core/literal.integer", "core/parameter.swap", "core/argument.swap", "core/call.unwrap", "core/unary.insert", "core/arithmetic.remove", "core/relational.remove", "core/logical.remove"]
+    sf = fileEntryText("kinds.ospml", kindsMlFixture (), "osprey-ml")
+    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = "ml"), operators = ["core/literal.integer", "core/call.unwrap"])
+    job = \ids => Generate(_0 = GenerateJob(root = dir, files = [sf], operatorIds = ids))
+    replies = runBatch(cfg, [job [], job ["core/argument.swap"], StopGenerator])
+    byFlag = genMutantsAt(replies, 0)
+    expect [countFor(byFlag, "core/literal.integer"), countFor(byFlag, "core/call.unwrap"), "${listLength byFlag}"] ["11", "2", "13"]
+    named = genMutantsAt(replies, 1)
+    expect (mapList named (\m => "${m.operatorId} ${m.original}->${m.replacement}")) ["core/argument.swap a, b->b, a"]
+
+testEveryKindOfEdit () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "kinds"
+    checkKinds(compiler, dir, "default", "kinds.osp", "osprey", kindsDefaultFixture ())
+    checkKinds(compiler, dir, "ml", "kinds.ospml", "osprey-ml", kindsMlFixture ())
+    checkOperatorsFlag(compiler, dir)
+    checkEdges(compiler, dir)
+    dropResult (removeTree dir)
