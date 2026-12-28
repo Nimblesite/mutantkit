@@ -38,6 +38,9 @@ PlantedA05.isEven_implication	says-nothing	says nothing about the code: it holds
 PlantedA05.penalty_exists	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
 PlantedA05.penalty_or_ne	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
 PlantedA05.scores_length_nonneg	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
+PlantedA06.three_flips_are_one	says-nothing	
+PlantedA06.two_of_four_agree	picked-inputs	it asks the code about inputs its author chose and no other
+PlantedA06.two_of_three_agree	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedB01.fee_band_flip	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
 PlantedB01.fee_bounded_for_any_weight	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does
 PlantedB01.fee_reported_as_nine	assumes-too-much	says nothing about the code: it holds whatever [PlantedB01] does

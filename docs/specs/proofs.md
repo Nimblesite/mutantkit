@@ -205,6 +205,10 @@ A stamped theorem is no neighbour: nothing is left to a fake. `HELPER` changes n
 - osprey's audit says that it would hold for any code ([PROVER-REAL]);
 - it notices no break ([PROVER-FAMILY]).
 
+## Every check is needed [PROVER-CHECKS-OFF]
+
+A check that nothing tests can stop working without a word. So each check on Lean proofs is turned off in turn, in a copy of the kit, and planted theorems are judged with what is left. At least one must then be judged wrongly. If all are still judged right, the run fails and names the check.
+
 ## Equivalent mutants [PROVER-EQUIVALENT]
 
 A surviving mutant may never change an answer ([Amaral2026]), and no tool can decide that in general ([Budd1982]). A program verifier can prove it or give the input that tells the two apart, on real loops, recursion and calls ([Demeyer2025]). A machine-checked proof that the mutant and the original agree on every input is a verdict, and the mutant is `Ignored` as equivalent with the proof's path ([FILTER-EQUIV-RULES]). MutantKit runs that proof again on every run, and an exhaustive check over every input counts the same. A hand-kept list of mutants to skip never does. Anything less stays advice ([EQUIV-ADVICE]).

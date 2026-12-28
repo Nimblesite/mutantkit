@@ -76,18 +76,18 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 
 ⚠️ **Test data.** The theorems of `tests/crusher/planted` were written to be worthless, beside sound ones that must pass. They turn no row above to CAUGHT: that takes a real proof.
 
-[`corpus.tsv`](../../tests/crusher/corpus.tsv) lists each fake the kit stamps, its smell and what the kit said. `scripts/check-planted.sh` judges all 231 theorems again and fails when one stamp is missing or one is too many. CI runs it as `make _proofs PART=PlantedA` to `PlantedE`.
+[`corpus.tsv`](../../tests/crusher/corpus.tsv) lists each fake the kit stamps, its smell and what the kit said. `scripts/check-planted.sh` judges all 236 theorems again and fails when one stamp is missing or one is too many. CI runs it as `make _proofs PART=PlantedA` to `PlantedE`.
 
 | Smell | Stamped `Verdict: Bullshit Proof` |
 | --- | --- |
-| Says nothing | 41 of 41 |
-| Picked inputs | 19 of 19 |
+| Says nothing | 42 of 42 |
+| Picked inputs | 21 of 21 |
 | Assumes too much | 37 of 37 |
 | About a hand-made copy | 10 of 10, when the real code is a module of its own |
 | Rests on `sorry` or an axiom of its own | 17 of 17 |
 | Just repeats the code | 0 of 10. **NOT CAUGHT** ([PROVER-MIRROR]) |
 | Misses a break, and is needed | 37, never stamped: 24 lean on a neighbour, 9 are weak and 4 undecided, and each of those fails the run |
-| Sound | 60, none stamped |
+| Sound | 62, none stamped |
 
 ## 5. The first real piece: Osprey's `short_circuit.osp`
 
