@@ -37,7 +37,8 @@ theorem daysInFebruary_add_zero (y : Nat) : daysInFebruary y = daysInFebruary y 
 theorem weekdayShift_implication (d k : Nat) : weekdayShift d = k → weekdayShift d = k :=
   fun h => h
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT weak-property
+-- Its writer called it sound. The kit showed otherwise: code that always answers 0 days and never a leap year passes.
 theorem daysInFebruary_is_29_iff_leap (y : Nat) :
     daysInFebruary y = 29 ↔ isLeap y = true := by
   unfold daysInFebruary

@@ -1,0 +1,112 @@
+import Inputs
+import Useless
+/-!
+# Is a copy that skips one branch wrong code, or the same code? [PROVER-EMPTY]
+
+`lean --run Apart.lean <proof module> <code module>[;<code module>...] <seconds>` reads lines `theorem<TAB>mix` from osprey's
+proof-guard, where the mix let the theorem through, and prints each with one of these in front:
+
+* `WRONG`: an input shows that the useless code answers differently, so the theorem accepts wrong code;
+* `SAME`: Lean's kernel accepts a proof that every copy in the mix answers what the real code answers, so the mix is no evidence;
+* `UNDECIDED`: neither was found [PROVER-UNDECIDED].
+
+The copies are osprey's own (`Breaks.oneSided`), found again by the name that osprey gave them.
+-/
+open Lean Meta
+
+namespace MutantKit.Useless
+
+inductive Apart where
+  | wrong (input : String)
+  | same (how : String)
+  | undecided (why : String)
+
+/-- What osprey calls a copy that skips a branch. Every other kind of copy is useless whatever it answers. -/
+def branchName : String := "one side of its branches, "
+
+/-- The parts `code := copy` of a mix: a part without a name belongs to the one before it. -/
+def partsOf (mix : String) : List (String × String) :=
+  let pieces := (mix.splitOn ", ").foldl (init := []) fun (done : List String) piece =>
+    match done with
+    | last :: rest => if (piece.splitOn " := ").length > 1 then piece :: done else s!"{last}, {piece}" :: rest
+    | [] => [piece]
+  pieces.reverse.filterMap fun piece => match piece.splitOn " := " with
+    | code :: rest@(_ :: _) => some (code, " := ".intercalate rest)
+    | _ => none
+
+/-- One copy beside the definition of that name which the statement reaches. -/
+def apartOne (shipped : List Name) (names : Array Name) (code copy : String) : MetaM Apart := do
+  unless copy.startsWith branchName do return .wrong s!"{code} := {copy} always answers the same way"
+  let some name := names.find? (·.getString! == code) | return .undecided s!"the statement does not reach {code}"
+  let some (_, value) := (← Breaks.oneSided shipped (mkConst name)).find? (·.1 == copy)
+    | return .undecided s!"{code} has no copy that takes {copy}"
+  let info ← getConstInfo name
+  -- Written with what the definition says, so that a proof can look at its branches.
+  let equal ← forallTelescope info.type fun xs _ => do
+    mkForallFVars xs (← mkEq (info.value!.beta xs) (value.beta xs))
+  match ← decide (limitsOf (← getEnv) equal #[name]) equal with
+  | .falseAt input => return .wrong input
+  | .holds how => return .same how
+  | .undecided why =>
+    let shown ← Breaks.answersTheSame shipped (mkConst name) value
+    return if shown then .same "osprey's proof-guard" else .undecided why
+
+/-- Every definition of the shipped modules that a statement reaches. -/
+partial def reached (env : Environment) (shipped : List Name) (e : Expr) (seen : Array Name := #[]) : Array Name :=
+  e.getUsedConstants.foldl (init := seen) fun seen name =>
+    let ours := (env.getModuleIdxFor? name).any fun at_ => shipped.contains env.header.moduleNames[at_.toNat]!
+    if !ours || seen.contains name then seen else
+      match env.find? name with
+      | some (.defnInfo info) => reached env shipped info.value (seen.push name)
+      | _ => seen
+
+/-- One wrong copy is enough. A mix is the same code only when each of its copies is. -/
+def apart (shipped : List Name) (thm : Name) (mix : String) : MetaM Apart := do
+  let names := reached (← getEnv) shipped (← getConstInfo thm).type
+  let mut said := Apart.undecided s!"{mix} names no copy"
+  for (code, copy) in partsOf mix do
+    match ← apartOne shipped names code copy, said with
+    | .wrong input, _ => return .wrong input
+    | .undecided why, _ => said := .undecided why
+    | .same how, .undecided _ => if (partsOf mix).head? == some (code, copy) then said := .same how
+    | .same _, _ => pure ()
+  return said
+
+def Apart.line : Apart → String
+  | .wrong input => s!"WRONG\t{input}"
+  | .same how => s!"SAME\t{how}"
+  | .undecided why => s!"UNDECIDED\t{why}"
+
+/-- Each line within its own time. -/
+def apartAll (clock : Clock) (seconds : Nat) (shipped : List Name) (names : Array Name) (lines : List String) : MetaM Unit := do
+  for line in lines do
+    let [thm, mix] := line.splitOn "\t" | continue
+    let some name := names.find? (fun one => toString (privateToUserName one) == thm) | continue
+    let said ← inTime clock seconds (.undecided s!"it stopped, or took more than {seconds} seconds") (apart shipped name mix)
+    IO.println s!"{said.line.replace "\n" " "}\t{thm}\t{mix}"
+
+unsafe def runApart (proofs : Name) (shipped : List Name) (seconds : Nat) : IO Unit := do
+  initSearchPath (← findSysroot)
+  enableInitializersExecution
+  let env ← importModules #[{ module := `Useless }, { module := proofs }] {} (loadExts := true)
+  let lines := (← (← IO.getStdin).readToEnd).splitOn "\n"
+  let some at_ := env.getModuleIdx? proofs | throw (IO.userError s!"{proofs} was not read")
+  let names := env.header.moduleData[at_.toNat]!.constNames
+  let clock : Clock ← IO.mkRef none
+  let over ← IO.mkRef false
+  let _ ← IO.asTask (prio := .dedicated) (watch clock over)
+  let context : Core.Context := { fileName := "<mutantkit>", fileMap := default, maxHeartbeats := 0 }
+  try
+    let _ ← ((apartAll clock seconds shipped names lines).run' {}).toIO context { env }
+  finally over.set true
+
+end MutantKit.Useless
+
+unsafe def main (args : List String) : IO UInt32 := do
+  match args with
+  | [proofs, code, seconds] =>
+    MutantKit.Useless.runApart proofs.toName ((code.splitOn ";").map String.toName) (seconds.toNat?.getD MutantKit.Useless.defaultSeconds)
+    return 0
+  | _ => do
+    IO.eprintln "usage: lean --run Apart.lean <proof module> <code module>[;<code module>...] <seconds>"
+    return 2

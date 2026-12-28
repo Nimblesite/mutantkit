@@ -1,4 +1,4 @@
-import Lean
+import Inputs
 /-!
 # Does a theorem stay true for useless code? [PROVER-EMPTY] [PROVER-JOINT]
 
@@ -18,283 +18,29 @@ open Lean Meta Elab
 
 namespace MutantKit.Useless
 
-/-- At most this many inputs are tried for one statement before the search gives up. -/
-def maxInputs : Nat := 4096
-
-/-- At most this many values of one type are tried. -/
-def maxValues : Nat := 12
-
-/-- At most this many joint replacements of one statement. -/
-def maxJoint : Nat := 256
-
-/-- Steps one decision may take. -/
-def decisionHeartbeats : Nat := 20000000
-
-/-- Seconds one theorem may take unless `--seconds` says otherwise; past it the theorem is undecided. -/
-def defaultSeconds : Nat := 60
-
 /-- Useless code for one definition, written over the definition's own universe names. -/
 structure Useless where
   label : String
   levels : List Name
   value : Expr
-
-/-- Whether Lean's kernel accepts the declaration. `addDeclCore` gained an argument between Lean releases. -/
-def kernelAccepts (env : Environment) (decl : Declaration) (stop : Option IO.CancelToken) : Bool := by
-  first
-    | exact (env.addDeclCore 0 decl stop).toBool
-    | exact (env.addDeclCore 0 0 decl stop).toBool
-
-/-- The text without the blanks around it. `String.trim` was renamed between Lean releases. -/
-def trimmed (text : String) : String := by
-  first
-    | exact text.trimAscii.toString
-    | exact text.trim
-
-/-- An attempt that may fail, run out of steps or recurse too deep: each of those is no answer, never a crash. -/
-def quietly {α : Type} (attempt : MetaM (Option α)) : MetaM (Option α) :=
-  tryCatchRuntimeEx attempt fun _ => pure none
-
-/-- Whether the time for this theorem is over. -/
-def outOfTime : CoreM Bool := do
-  match (← read).cancelTk? with
-  | some token => token.isSet
-  | none => pure false
-
-/-- The universe names a statement still has. -/
-def levelNames (p : Expr) : List Name := (collectLevelParams {} p).params.toList
-
-/-- The statement in the lowest universes: an input that makes this false makes the statement false. -/
-def lowest (p : Expr) : Expr :=
-  let names := levelNames p
-  p.instantiateLevelParams names (names.map fun _ => levelZero)
-
-inductive Decision where
-  | falseAt (input : String)
-  | holds (how : String)
-  | undecided (why : String)
-
-instance : Inhabited Decision := ⟨.undecided "nothing was tried"⟩
-
-/-- How many times a statement is unfolded to find how to evaluate it. -/
-def unfoldings : Nat := 4
-
-/-- The statement, unfolded until Lean knows how to evaluate it, and how. Fails when it never does. -/
-def decidable (p : Expr) : Nat → MetaM (Expr × Expr)
-  | 0 => return (p, ← synthInstance (mkApp (mkConst ``Decidable) p))
-  | left + 1 => do
-    try
-      return (p, ← synthInstance (mkApp (mkConst ``Decidable) p))
-    catch problem =>
-      match ← unfoldDefinition? p with
-      | some unfolded => decidable unfolded.headBeta left
-      | none => throw problem
-
-/-- A kernel-checked proof of a closed statement by evaluation, when evaluation says it is true. -/
-def kernelProof? (p : Expr) : MetaM (Option Expr) := do
-  let attempt : MetaM (Option Expr) := withCurrHeartbeats <| withTheReader Core.Context
-      (fun c => { c with maxHeartbeats := decisionHeartbeats }) do
-    if p.hasFVar || p.hasMVar then return none
-    let (shape, inst) ← decidable p unfoldings
-    let answer ← withAtLeastTransparency .default <| whnf (mkApp2 (mkConst ``Decidable.decide) shape inst)
-    unless answer.isConstOf ``true do return none
-    let refl := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
-    let proof := mkApp3 (mkConst ``of_decide_eq_true) shape inst refl
-    let name ← mkFreshUserName `mutantkit_check
-    let decl := Declaration.thmDecl { name, levelParams := [], type := p, value := proof }
-    return if kernelAccepts (← getEnv) decl (← readThe Core.Context).cancelTk? then some proof else none
-  quietly attempt
-
-def literalsOf (e : Expr) : Array Nat :=
-  let found := e.foldConsts #[] fun _ acc => acc
-  let rec go (e : Expr) (acc : Array Nat) : Array Nat :=
-    match e with
-    | .lit (.natVal n) => if acc.contains n then acc else acc.push n
-    | .app f a => go a (go f acc)
-    | .lam _ t b _ => go b (go t acc)
-    | .forallE _ t b _ => go b (go t acc)
-    | .letE _ t v b _ => go b (go v (go t acc))
-    | .mdata _ b => go b acc
-    | .proj _ _ b => go b acc
-    | _ => acc
-  go e found
-
-/-- Every number worth trying: 0, 1, 2, and each number written in the code or the statement with its neighbours. -/
-def likelyNats (limits : Array Nat) : Array Nat := Id.run do
-  let mut out : Array Nat := #[0, 1, 2]
-  for n in limits do
-    for m in [n - 1, n, n + 1] do
-      unless out.contains m do out := out.push m
-  return out
-
-def ofNat? (type : Expr) (n : Nat) : MetaM (Option Expr) := do
-  try
-    let e ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit n, none]
-    return some e
-  catch _ => return none
-
-def named? (type : Expr) (field : String) : MetaM (Option Expr) := do
-  let .const typeName _ := type.getAppFn | return none
-  let name := typeName ++ Name.mkSimple field
-  match (← getEnv).find? name with
-  | some info =>
-    if info.levelParams.isEmpty && (← isDefEq info.type type) then return some (mkConst name) else return none
-  | none => return none
-
-def tactics : CoreM (Array (String × Syntax)) := do
-  return #[
-    ("rfl", ← `(tactic| (intros; rfl))),
-    ("decide", ← `(tactic| decide)),
-    ("simp", ← `(tactic| simp)),
-    ("simp_all", ← `(tactic| (intros; simp_all))),
-    ("omega", ← `(tactic| (intros; omega))),
-    ("cases and simp", ← `(tactic| (intros; constructor <;> simp_all))),
-    ("grind", ← `(tactic| grind))]
-
-/-- A kernel-checked proof that the statement holds, by one of a fixed list of tactics. -/
-def holdsBy? (p : Expr) : MetaM (Option (String × Expr)) := do
-  for (label, tactic) in ← tactics do
-    let attempt : MetaM (Option Expr) := withCurrHeartbeats <| withTheReader Core.Context
-        (fun c => { c with maxHeartbeats := decisionHeartbeats }) do
-      let goal ← mkFreshExprMVar p
-      let run : TermElabM Unit := do
-        let left ← Tactic.run goal.mvarId! (Tactic.evalTactic tactic)
-        unless left.isEmpty do throwError "goals left"
-      run.run' {} {}
-      let proof ← instantiateMVars goal
-      if proof.hasMVar || proof.hasSyntheticSorry || proof.hasSorry then return none
-      let name ← mkFreshUserName `mutantkit_holds
-      let decl := Declaration.thmDecl { name, levelParams := levelNames p, type := p, value := proof }
-      return if kernelAccepts (← getEnv) decl (← readThe Core.Context).cancelTk? then some proof else none
-    if ← outOfTime then return none
-    let saved ← saveState
-    let found ← quietly attempt
-    saved.restore
-    if let some proof := found then return some (label, proof)
-  return none
-
-/-- A kernel-checked proof of a closed statement: by evaluation, else by the tactics. -/
-def closedProof? (p : Expr) : MetaM (Option Expr) := do
-  if p.hasFVar || p.hasMVar then return none
-  if let some proof ← kernelProof? p then return some proof
-  if let some (_, proof) ← holdsBy? p then return some proof
-  -- Both sides worked out in full: a proof of that is a proof of the statement, which Lean sees as the same.
-  let some worked ← quietly (withCurrHeartbeats <| withTheReader Core.Context
-      (fun c => { c with maxHeartbeats := decisionHeartbeats }) do return some (← reduce p)) | return none
-  if worked == p then return none
-  return (← holdsBy? worked).map (·.2)
-
-/-- How many constructors deep a likely value may be. -/
-def valueDepth : Nat := 2
-
-/-- The first of each, then the second of each, and so on, so no constructor crowds out the others. -/
-def inTurn (groups : Array (Array Expr)) : Array Expr := Id.run do
-  let longest := groups.foldl (fun n g => max n g.size) 0
-  let mut out := #[]
-  for i in [0:longest] do
-    for group in groups do
-      if let some value := group[i]? then out := out.push value
-  return out
-
-/-- Rows of arguments for a constructor, one field at a time, so a field may depend on the ones before it. -/
-partial def rowsFor (ctor : Expr) (values : Expr → MetaM (Array Expr)) (row : Array Expr := #[]) :
-    MetaM (Array (Array Expr)) := do
-  let .forallE _ domain _ _ ← whnf (← inferType (mkAppN ctor row)) | return #[row]
-  let mut out := #[]
-  for choice in (← values domain).extract 0 3 do
-    if out.size ≥ maxValues then break
-    out := out ++ (← rowsFor ctor values (row.push choice))
-  return out
-
-/-- Values of a type an edge case is likely to sit on: 0, 1, -1, the largest, the smallest, either side of each
-limit written in the code, both truth values, the empty list and short lists, structures built from such values
-(a field that is a condition gets its proof, or the row is dropped), and `Nat` and `Bool` for a type. -/
-partial def likelyValues (limits : Array Nat) (type : Expr) (depth : Nat := valueDepth) : MetaM (Array Expr) := do
-  let type ← whnfR type
-  let mut out : Array Expr := #[]
-  if let .sort level := type then
-    if level.normalize == levelZero then return #[mkConst ``True, mkConst ``False]
-    if level.normalize == levelOne then return #[mkConst ``Nat, mkConst ``Bool]
-    return out
-  if ← isProp type then return (← closedProof? type).toArray
-  if type.isConstOf ``String then return #["a", "b", ""].map mkStrLit
-  if let .forallE name domain range _ := type then
-    if range.hasLooseBVars then return out
-    let answers := (← likelyValues limits range depth).extract 0 3
-    return answers.map fun answer => mkLambda name .default domain answer
-  if (← ofNat? type 0).isSome then
-    for field in ["maxValue", "minValue"] do
-      if let some v ← named? type field then out := out.push v
-    for n in likelyNats limits do
-      if let some v ← ofNat? type n then out := out.push v
-    try
-      let one ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 1, none]
-      out := out.push (← mkAppM ``Neg.neg #[one])
-    catch _ => pure ()
-    try
-      let zero ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 0, none]
-      let one ← mkAppOptM ``OfNat.ofNat #[type, mkRawNatLit 1, none]
-      out := out.push (← mkAppM ``HSub.hSub #[zero, one])
-    catch _ => pure ()
-    return out
-  let .const typeName levels := type.getAppFn | return out
-  let some (.inductInfo info) := (← getEnv).find? typeName | return out
-  let params := type.getAppArgs
-  let mut groups : Array (Array Expr) := #[]
-  for ctor in info.ctors do
-    let ctorExpr := mkAppN (mkConst ctor levels) params[:info.numParams]
-    if depth == 0 && (← inferType ctorExpr).isForall then continue
-    let rows ← rowsFor ctorExpr fun field => likelyValues limits field (depth - 1)
-    let values := rows.map fun row => mkAppN ctorExpr row
-    groups := groups.push values
-  return (inTurn groups).extract 0 (max maxValues info.ctors.length)
-
-/-- Looks for one input that makes the statement false. `tried` counts the inputs. -/
-partial def falseAt? (limits : Array Nat) (tried : IO.Ref Nat) (p : Expr) (input : Array String) :
-    MetaM (Option (Array String)) := do
-  let p ← instantiateMVars p
-  let p ← if p.isForall then pure p else do
-    let q ← whnfR p
-    pure (if q.isForall then q else p)
-  match p with
-  | .forallE name type body binder =>
-    if binder.isInstImplicit then
-      let some inst ← quietly (do return some (← synthInstance type)) | return none
-      falseAt? limits tried (body.instantiate1 inst) input
-    else if ← isProp type then
-      match ← closedProof? type with
-      | some h => falseAt? limits tried (body.instantiate1 h) input
-      | none => return none
-    else
-      for value in ← likelyValues limits type do
-        if (← tried.get) ≥ maxInputs || (← outOfTime) then return none
-        let shown := s!"{name} := {← ppExpr value}"
-        if let some found ← falseAt? limits tried (body.instantiate1 value) (input.push shown) then
-          return some found
-      return none
-  | _ =>
-    tried.modify (· + 1)
-    match ← closedProof? (mkNot p) with
-    | some _ => return some input
-    | none => return none
-
-/-- Likely values first, then the proof search; neither is an answer by default [PROVER-OUTCOME]. -/
-def decide (limits : Array Nat) (p : Expr) : MetaM Decision := do
-  let tried ← IO.mkRef 0
-  if let some input ← falseAt? limits tried (lowest p) #[] then
-    return .falseAt (if input.isEmpty then "no input needed" else ", ".intercalate input.toList)
-  if let some (how, _) ← holdsBy? p then return .holds how
-  return .undecided s!"no input among {← tried.get} made it false and no tactic proved it"
+  /-- Whether the code answers a value of any type its caller names, and this is an answer for `Nat` alone. -/
+  forNat : Bool := false
 
 def codeModuleOf (env : Environment) (name : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? name
   env.header.moduleNames[idx.toNat]?
 
+/-- Whether a definition only names a type, which answers nothing: there is no useless version of it. -/
+def namesType (info : ConstantInfo) : Bool :=
+  match info.type.getForallBody with
+  | .sort level => !level.isZero
+  | _ => false
+
 /-- The definitions of the code modules a statement names, in the order of their names. -/
 def namedCode (env : Environment) (code : Array Name) (type : Expr) : Array Name :=
   let isCode (c : Name) : Bool :=
     !c.isInternal && !env.isProjectionFn c && !isInstanceCore env c &&
-      (match env.find? c with | some (.defnInfo _) => true | _ => false) &&
+      (match env.find? c with | some info@(.defnInfo _) => !namesType info | _ => false) &&
       (match codeModuleOf env c with | some m => code.contains m | none => false)
   (type.getUsedConstants.filter isCode).qsort Name.lt
 
@@ -311,7 +57,7 @@ def sameAnswers (type : Expr) : MetaM (Array (String × Expr)) := do
           let ctorExpr := mkAppN (mkConst ctor levels) (type.getAppArgs[:info.numParams])
           if !(← inferType ctorExpr).isForall then out := out.push (s!"{← ppExpr ctorExpr}", ctorExpr)
   if out.isEmpty then
-    for v in (← likelyValues #[] type 1).extract 0 2 do
+    for v in (← likelyValues #[] type).extract 0 2 do
       out := out.push (s!"{← ppExpr v}", v)
   if out.isEmpty then
     try
@@ -329,6 +75,10 @@ def uselessOf (limits : Array Nat) (name : Name) : MetaM (Array Useless) := do
     let mut out : Array Useless := #[]
     for value in ← sameAnswers result do
       out := out.push { label := s!"always answers {value.1}", levels, value := ← mkLambdaFVars xs value.2 }
+    let anyType ← xs.filterM fun x => return (← inferType x).isSort && !(← inferType x).isProp
+    if out.isEmpty && anyType.any (fun x => result.containsFVar x.fvarId!) then
+      for value in ← sameAnswers (result.replaceFVars anyType (anyType.map fun _ => mkConst ``Nat)) do
+        out := out.push { label := s!"always answers {value.1}", levels, forNat := true, value := ← mkLambdaFVars xs value.2 }
     for x in xs, i in [0:xs.size] do
       if ← isDefEq (← inferType x) result then
         out := out.push { label := s!"hands back argument {i + 1}", levels, value := ← mkLambdaFVars xs x }
@@ -337,7 +87,7 @@ def uselessOf (limits : Array Nat) (name : Name) : MetaM (Array Useless) := do
   for candidate in candidates do
     let same ← forallTelescope info.type fun xs _ => do
       mkForallFVars xs (← mkEq (mkAppN real xs) (candidate.value.beta xs))
-    if (← falseAt? limits (← IO.mkRef 0) (lowest same) #[]).isSome then differing := differing.push candidate
+    if (← falseAt? limits (← IO.mkRef 0) (atNat (lowest same)) #[]).isSome then differing := differing.push candidate
   return differing
 
 def replaceCode (statement : Expr) (code : Array (Name × Useless)) : CoreM Expr := do
@@ -354,6 +104,17 @@ def joint (choices : Array (Name × Array Useless)) : Array (Array (Name × Usel
 def describe (row : Array (Name × Useless)) : String :=
   ", ".intercalate (row.toList.map fun (name, u) => s!"{name} {u.label}")
 
+/-- [PROVER-ASSUMPTIONS] How Lean's kernel shows that no input ever meets what the theorem assumes about this code, if it does. -/
+def neverHolds? (code : Array Name) (thm : Name) : MetaM (Option String) := do
+  let env ← getEnv
+  let type := (← getConstInfo thm).type
+  let some empty ← assumptionsFail type | return none
+  if let some (how, _) ← holdsBy? empty then return some how
+  -- The code's own definitions written out, one layer after another, as far as they are not recursive.
+  let spelled ← deltaExpand empty fun name => (namedCode env code (mkConst name)).contains name
+  if spelled == empty then return none
+  return (← holdsBy? (← Core.betaReduce spelled)).map (·.1)
+
 inductive Verdict where
   | noticed | staysTrue | undecided | namesNoCode
   deriving BEq
@@ -363,12 +124,6 @@ def Verdict.text : Verdict → String
   | .staysTrue => "STAYS TRUE FOR USELESS CODE"
   | .undecided => "UNDECIDED"
   | .namesNoCode => "NAMES NO CODE"
-
-def limitsOf (env : Environment) (statement : Expr) (names : Array Name) : Array Nat :=
-  names.foldl (init := literalsOf statement) fun acc name =>
-    match env.find? name with
-    | some info => (info.value?.map literalsOf |>.getD #[]).foldl (fun a n => if a.contains n then a else a.push n) acc
-    | none => acc
 
 /-- One theorem: every named definition useless together, then each alone; only the first decides the verdict. -/
 def judge (code : Array Name) (thm : Name) : MetaM Verdict := do
@@ -395,6 +150,11 @@ def judge (code : Array Name) (thm : Name) : MetaM Verdict := do
   let mut caught := 0
   for row in rows do
     let statement ← replaceCode info.type row
+    let statement ← if row.any (·.2.forNat) then Core.betaReduce (atNat (lowest statement)) else pure statement
+    if !(← isTypeCorrect statement) then
+      IO.println s!"  UNDECIDED {describe row}: the statement asks the code about another type than Nat"
+      if verdict == .noticed then verdict := .undecided
+      continue
     match ← decide limits statement with
     | .falseAt _ => caught := caught + 1
     | .holds how =>
@@ -593,11 +353,12 @@ def smallEdits (code : Array Name) (theorems : Array Name) : MetaM Nat := do
   return bad
 
 /-- The last parts of the names Lean gives the facts it writes by itself about a definition or a constructor. -/
-def writtenByLean : List String := ["injEq", "inj", "sizeOf_spec", "eq_def", "eq_unfold", "induct", "induct_unfolding", "fun_cases", "fun_cases_unfolding", "noConfusion", "ext", "ext_iff"]
+def writtenByLean : List String := ["injEq", "inj", "sizeOf_spec", "eq_def", "eq_unfold", "induct", "induct_unfolding", "fun_cases", "fun_cases_unfolding", "noConfusion", "ext", "ext_iff", "congr_simp"]
 
 /-- A fact Lean wrote by itself, not a theorem anybody stated: one of its names, under something that exists. -/
 def generated (env : Environment) (name : Name) : Bool :=
   match name with
+  | .str (.str _ "brecOn") _ => true
   | .str parent last =>
     (env.find? parent).isSome && (writtenByLean.contains last || (last.startsWith "eq_" && (last.drop 3).all Char.isDigit))
   | _ => false
@@ -628,32 +389,11 @@ def wanted (path : Option String) (all : Array Name) : IO (Array Name) := do
     | none => throw (IO.userError s!"{path} names {line}, which is not a theorem of the proof module")
   return out
 
-/-- The clock for the theorem being judged: when its time ends, and the token that stops the work. -/
-abbrev Clock := IO.Ref (Option (Nat × IO.CancelToken))
-
-/-- Stops whichever theorem has run past its time, until the run is over. -/
-partial def watch (clock : Clock) (over : IO.Ref Bool) : IO Unit := do
-  if ← over.get then return
-  if let some (ends, token) ← clock.get then
-    if (← IO.monoMsNow) ≥ ends then token.set
-  IO.sleep 100
-  watch clock over
-
-/-- Catches everything, being stopped for time included, which Lean's own `try` lets through. -/
-def catchAll {α : Type} (work : MetaM α) (handle : Exception → MetaM α) : MetaM α :=
-  fun a b c d => tryCatch (work a b c d) fun problem => handle problem a b c d
-
 /-- One theorem within its time. Running out of time, of steps or of depth is UNDECIDED, and the run goes on. -/
-def judgeInTime (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Name) : MetaM Verdict := do
-  let token ← IO.CancelToken.new
-  clock.set (some ((← IO.monoMsNow) + seconds * 1000, token))
-  let verdict ← withTheReader Core.Context (fun c => { c with cancelTk? := some token }) <|
-    catchAll (judge code thm) fun problem => do
-      if problem.isInterrupt then IO.println s!"  UNDECIDED it took more than {seconds} seconds"
-      else IO.println s!"  UNDECIDED the check stopped: {← problem.toMessageData.toString}"
-      return .undecided
-  clock.set none
-  return verdict
+def judgeInTime (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Name) : MetaM Verdict :=
+  inTime clock seconds .undecided (judge code thm) fun problem => do
+    if problem.isInterrupt then IO.println s!"  UNDECIDED it took more than {seconds} seconds"
+    else IO.println s!"  UNDECIDED the check stopped: {← problem.toMessageData.toString}"
 
 def report (clock : Clock) (seconds : Nat) (code : Array Name) (theorems : Array Name) (listed edits : Bool) :
     MetaM UInt32 := do
@@ -673,20 +413,31 @@ def report (clock : Clock) (seconds : Nat) (code : Array Name) (theorems : Array
   IO.println s!"{open_} small edits survived or were left undecided"
   return if failed == 0 && open_ == 0 then 0 else 1
 
+/-- Names each theorem whose assumptions no input meets. -/
+def reportEmpty (clock : Clock) (seconds : Nat) (code : Array Name) (theorems : Array Name) : MetaM UInt32 := do
+  let mut found : UInt32 := 0
+  for thm in theorems do
+    if let some how ← inTime clock seconds none (neverHolds? code thm) then
+      IO.println s!"EMPTY {privateToUserName thm}: no input ever meets its assumptions (proved by {how})"
+      found := 1
+  return found
+
 def usage : String :=
-  "usage: lean --run Crush.lean <proof module> <code module>[,<code module>...] [--theorems <file>] [--useless-only] [--seconds <n>] [--list]"
+  "usage: lean --run Crush.lean <proof module> <code module>[,<code module>...] [--theorems <file>] [--useless-only] [--seconds <n>] [--list] [--assumptions]"
 
 structure Options where
   list : Option String := none
   edits : Bool := true
   seconds : Nat := defaultSeconds
   names : Bool := false
+  assumptions : Bool := false
 
 def options : List String → Options → Option Options
   | [], o => some o
   | "--theorems" :: file :: rest, o => options rest { o with list := some file }
   | "--useless-only" :: rest, o => options rest { o with edits := false }
   | "--list" :: rest, o => options rest { o with names := true }
+  | "--assumptions" :: rest, o => options rest { o with assumptions := true }
   | "--seconds" :: n :: rest, o => n.toNat?.bind fun seconds => options rest { o with seconds }
   | _, _ => none
 
@@ -703,8 +454,10 @@ unsafe def run (proofs : Name) (code : Array Name) (o : Options) : IO UInt32 := 
   let over ← IO.mkRef false
   let _ ← IO.asTask (prio := .dedicated) (watch clock over)
   try
-    let (code, _) ← ((report clock o.seconds code theorems o.list.isSome o.edits).run' {}).toIO context { env }
-    return code
+    let work := if o.assumptions then reportEmpty clock o.seconds code theorems
+      else report clock o.seconds code theorems o.list.isSome o.edits
+    let (failed, _) ← (work.run' {}).toIO context { env }
+    return failed
   finally over.set true
 
 end MutantKit.Useless
