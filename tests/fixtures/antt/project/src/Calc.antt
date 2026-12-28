@@ -1,0 +1,32 @@
+-- A small calculator: é and → take more than one byte.
+from std.Nat use ℕ, suc, zero, ◌+◌
+use Demo.Kinds as K
+from Demo.Kinds use Bool, true, false, ◌&&◌, ◌||◌
+
+is_zero : ℕ → Bool
+is_zero zero = true
+is_zero (suc _) = false
+
+-- Which operator to run.
+pick : ℕ → K.Op
+pick n = elim (is_zero n) [ true ↦ K.add K.strict | false ↦ K.sub K.strict ]
+
+start : ℕ
+-- mutantkit: ignore core/literal.integer -- the start is not a choice
+start = 40 + 2
+
+shift : (low high : ℕ) → ℕ
+shift low high = low + 1
+
+both : ℕ → ℕ → Bool
+both a b = (is_zero (a + b)) && true
+
+record Pair : Type 0 where
+  left : Bool
+  right : ℕ
+
+swap : Bool → ℕ → Pair
+swap flag n = record { left = flag || false; right = suc n }
+
+twice : (ℕ → Bool) → ℕ → Bool
+twice test n = let first = test n in (test (suc n)) && first

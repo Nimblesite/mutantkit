@@ -1,0 +1,63 @@
+// The punctuation between AnTT's tokens, which says where a bracket closes and whether a constructor is matched on
+// or built [GENERATOR-ANTT].
+
+type Mark =
+    MatchArrow
+    Elsewhere
+    CloseAt
+        _0 : int
+        _1 : List<Tok>
+
+// The bytes of `;`, `[`, `]`, `{`, `|` and `}`.
+dividers () = [59, 91, 93, 123, 124, 125]
+
+sliceIs(source, pos, want) =
+    (substring(source, pos, wrapAdd pos (byteLength want)) ?: "") == want
+
+// The next mark from `pos` to `hi`: the bracket that closes level `inside`, or a mark outside every bracket (level 0).
+// Tokens are stepped over whole, so only punctuation is read.
+nextMark(source, toks, pos, level, inside, hi) =
+    match pos >= hi
+        true => Elsewhere
+        false =>
+            match toks
+                [] => markAt(source, toks, pos, level, inside, hi)
+                [t, ...tail] =>
+                    match pos == t.lo
+                        false => markAt(source, toks, pos, level, inside, hi)
+                        true =>
+                            match t.kind == "keyword" && level == 0
+                                true => Elsewhere
+                                false => nextMark(source, tail, t.hi, level, inside, hi)
+
+markAt(source, toks, pos, level, inside, hi) =
+    onward = \depth => nextMark(source, toks, wrapAdd pos 1, depth, inside, hi)
+    match byteAt source pos ?: 0
+        40 => onward (wrapAdd level 1)
+        41 =>
+            match level == inside
+                true => CloseAt(_0 = wrapAdd pos 1, _1 = toks)
+                false => onward (wrapSub level 1)
+        byte =>
+            match level == 0
+                false => onward level
+                true =>
+                    match byte == 61 || sliceIs(source, pos, "↦")
+                        true => MatchArrow
+                        false =>
+                            match listContains (dividers ()) byte || sliceIs(source, pos, "λ")
+                                true => Elsewhere
+                                false => onward level
+
+// A name is matched on (or being defined) when, past the brackets it stands in, `=` or `↦` comes before any other mark.
+isMatchedOn(source, toks, pos, hi) =
+    match nextMark(source, toks, pos, 0, 0, hi)
+        MatchArrow => true
+        CloseAt next rest => isMatchedOn(source, rest, next, hi)
+        Elsewhere => false
+
+// Where the bracket opened just before `pos` ends.
+closingBracket(source, toks, pos, hi) =
+    match nextMark(source, toks, pos, 1, 1, hi)
+        CloseAt next _ => Some(value = next)
+        _ => None

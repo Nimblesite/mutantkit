@@ -1,0 +1,55 @@
+// AnTT mutation generator engine [GENERATOR-ANTT] [GENERATOR-CONTRACT] [MODEL-MUTANT-ID].
+
+declaredIn file =
+    filterList file.toks (\t => isDeclaration t && listContains ["constructor", "definition"] t.kind)
+
+// A replacement comes from the file that declares the original, read once per job.
+homesNeeded toks =
+    distinct (mapList (filterList toks (\t => t.home != "" && listContains ["constructor", "operator-part"] t.kind)) (\t => t.home))
+
+addHomes(antt, wanted, homes) =
+    match wanted
+        [] => Success(value = homes)
+        [home, ...tail] =>
+            match mapContains(homes, home)
+                true => addHomes(antt, tail, homes)
+                false =>
+                    use file <- andThen (readTokens(antt, home, baseNameOf home))
+                    addHomes(antt, tail, mapSet(homes, home, declaredIn file))
+
+baseNameOf path = foldList (split(path, "/") ?: [path]) path (\(_, part) => part)
+
+parsedOf(jf, file, homes) =
+    decls = declsOf(jf, file.toks)
+    visible = mapList (filterList file.toks (\t => contains(t.text, hole ()))) (\t => t.text)
+    sites = joinLists (mapList decls (\d => joinLists (mapList d.clauses (\c => clauseSites(homes, visible, jf, c)))))
+    comments = mapList (filterList file.toks (\t => t.kind == "comment")) (\t => ByteRange(lo = t.lo, hi = t.hi))
+    ParsedSource(sites = sites, enclosing = mapList decls (\d => ByteRange(lo = d.lo, hi = d.hi)), comments = comments, arid = [], equiv = [])
+
+siteEdit(jf, spec, site) =
+    match site.kind == spec.id
+        true => [sepEdit(jf.source, site.lo, site.hi, sliceSpan(jf.source, site.lo, site.hi), site.token, spec)]
+        false => []
+
+type Read =
+    jobFile : JobFile
+    parsed : ParsedSource
+
+readFiles(antt, files, homes, acc) =
+    match files
+        [] => Success(value = acc)
+        [jf, ...tail] =>
+            use file <- andThen (readJobTokens(antt, jf))
+            use known <- andThen (addHomes(antt, homesNeeded file.toks, mapSet(homes, file.self, declaredIn file)))
+            readFiles(antt, tail, known, listAppend acc (Read(jobFile = jf, parsed = parsedOf(jf, file, known))))
+
+emitOne(read, enabled, acc) =
+    emitParsedSource(generatorName (), read.jobFile, "--", read.parsed, allOperatorSpecs (), enabled, (\(spec, site) => siteEdit(read.jobFile, spec, site)), acc)
+
+runAnttFiles(antt, files, enabled) =
+    use _ <- andThen (checkOnlyLanguage("antt", generatorName (), files))
+    use reads <- andThen (readFiles(antt, files, Map (), []))
+    emitItemsLoop(reads, emptyGenAcc (), (\(read, acc) => emitOne(read, enabled, acc)))
+
+generateJob(cfg, job) =
+    runGeneratorJob(job, (\(files, enabled) => runAnttFiles(cfg.antt, files, enabled)))

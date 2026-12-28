@@ -50,8 +50,7 @@ verifyConformanceErrorControls(compiler, dir) =
     okSrc = "fn ok(a: int) -> int = a + 1\n"
     okSources = [CorpusSource(relPath = "ok.osp", source = okSrc)]
     expectErrContaining(checkCorpusCompileShare(generatorName (), okSources, [], chk), "0 default mutants")
-    writeEntry(dir, "ok.osp", okSrc)
-    first = listGet (generateDefaultMutants(ospreyRunBatch compiler, dir, [fileEntryText("ok.osp", okSrc, "osprey")])) 0 ?: emptyMutant ()
+    first = listGet (generateDefaultMutants(ospreyRunBatch compiler, dir, [seedEntry(dir, "ok.osp", okSrc, "osprey")])) 0 ?: emptyMutant ()
     expectErrContaining(checkCorpusCompileShare(generatorName (), okSources, [mutantWith(first, "missing.osp", first.original, first.replacement)], (\(_, _) => Success(value = 0))), "unknown corpus file 'missing.osp'")
     expectErrContaining(checkCorpusCompileShare(generatorName (), okSources, [mutantWith(first, "ok.osp", "WRONG", first.replacement)], (\(_, _) => Success(value = 0))), "span mismatch")
     expectErrContaining(runCompilerCheck("/nonexistent-osprey-check-bin", [], "fallback"), "No such file")

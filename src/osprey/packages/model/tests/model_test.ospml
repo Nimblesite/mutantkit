@@ -22,7 +22,7 @@ readVectorCase j =
 readVectorTable text =
     use root <- andThen (jsonDecode text)
     use _ <- andThen (jsonExpectObject root)
-    corpusListField(root, "vectors", readVectorCase)
+    jsonReqList(root, "vectors", readVectorCase)
 
 checkVectorsAcc cases =
     match cases

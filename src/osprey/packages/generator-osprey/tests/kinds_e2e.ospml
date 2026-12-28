@@ -17,8 +17,7 @@ countFor(muts, opId) = "${listLength (filterList muts (\m => m.operatorId == opI
 
 // Writes the source, runs the operators the rows name, and holds each row to exactly its edits. Gives the mutants.
 rowsHold(compiler, dir, flavor, rel, lang, src, rows) =
-    writeEntry(dir, rel, src)
-    muts = generateFlavorMutants(compiler, dir, flavor, fileEntryText(rel, src, lang), mapList rows (\row => listGet row 0 ?: ""))
+    muts = generateFlavorMutants(compiler, dir, flavor, seedEntry(dir, rel, src, lang), mapList rows (\row => listGet row 0 ?: ""))
     expect (mapList rows (\row => listConcat [listGet row 0 ?: ""] (opPairsFor(muts, listGet row 0 ?: "")))) rows
     muts
 

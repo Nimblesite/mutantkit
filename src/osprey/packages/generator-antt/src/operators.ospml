@@ -1,0 +1,20 @@
+// Operator definitions for the AnTT generator [OPERATOR-CATALOGUE] [GENERATOR-ANTT].
+
+generatorName () = "mutantkit-antt"
+
+generatorVersion () = "0.4.0"
+
+constructorSwapSpec () =
+    mkSpec("core/constructor.swap", Literal, "Constructor", "Replace a constructor with another of the same type", true, [])
+
+operatorSwapSpec () =
+    mkSpec("core/operator.swap", Arithmetic, "Operator", "Replace an infix operator with another of the same type", true, [])
+
+variableSwapSpec () =
+    mkSpec("core/variable.swap", Assignment, "Variable", "Replace a variable with another of the same type on the same line", true, [])
+
+allOperatorSpecs () =
+    [constructorSwapSpec (), operatorSwapSpec (), variableSwapSpec (), intLiteralSpec true, condForceSpec ()]
+
+describeGeneratorInfo () =
+    buildGeneratorInfo(generatorName (), generatorVersion (), ["antt"], [".antt"], allOperatorSpecs ())

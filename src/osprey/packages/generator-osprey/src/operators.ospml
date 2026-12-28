@@ -8,9 +8,6 @@ callReportName () = "MethodExpression"
 
 ospreyBoolSpec () = boolLiteralSpec("true", "false")
 
-intLiteralSpec () =
-    mkSpec("core/literal.integer", Literal, "NumberLiteral", "Replace an integer literal with 0, 1, one more or one less", false, [])
-
 parameterSwapSpec () =
     mkSpec("core/parameter.swap", Assignment, callReportName (), "Replace a use of a parameter with another parameter of the same function", false, [])
 
@@ -46,7 +43,7 @@ binaryTokenSpecs () =
     listConcat (coreBinarySpecs("&&", "||")) [mkSpec("core/arithmetic.extended", Arithmetic, "ArithmeticOperator", "Additional arithmetic operator replacements", false, [rep("+", ["*"]), rep("-", ["*"]), rep("*", ["+"]), rep("%", ["/"])]), mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational direction", false, [rep("<", [">"]), rep(">", ["<"]), rep("<=", [">="]), rep(">=", ["<="])])]
 
 structuralSpecs () =
-    [ospreyBoolSpec (), unaryRemoveSpec (), intLiteralSpec (), parameterSwapSpec (), argumentSwapSpec (), callUnwrapSpec (), unaryInsertSpec (), arithRemoveSpec (), relRemoveSpec (), logicalRemoveSpec ()]
+    [ospreyBoolSpec (), unaryRemoveSpec (), intLiteralSpec false, parameterSwapSpec (), argumentSwapSpec (), callUnwrapSpec (), unaryInsertSpec (), arithRemoveSpec (), relRemoveSpec (), logicalRemoveSpec ()]
 
 allOperatorSpecs () = listConcat (binaryTokenSpecs ()) (structuralSpecs ())
 

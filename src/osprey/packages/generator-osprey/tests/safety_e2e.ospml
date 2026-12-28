@@ -120,18 +120,15 @@ testSafetyRefusals () =
     verifySpecialRootPaths(dir, "ok.osp", "osprey", okOsp, "fn g(x: int) -> int = x + 99\n", (\(r, sf) => generateOne(compiler, r, sf)))
     dropResult (removeTree dir)
 
-type HostileCase =
-    name : string
+type HostileAst =
     rel : string
     lang : string
-    payload : string
-    needle : string
-
-hcOsp(name, payload, needle) =
-    HostileCase(name = name, rel = "emoji.osp", lang = "osprey", payload = payload, needle = needle)
+    says : HostileCase
 
 hcCustom(name, rel, lang, payload, needle) =
-    HostileCase(name = name, rel = rel, lang = lang, payload = payload, needle = needle)
+    HostileAst(rel = rel, lang = lang, says = hostile(name, payload, needle))
+
+hcOsp(name, payload, needle) = hcCustom(name, "emoji.osp", "osprey", payload, needle)
 
 binJson(line, col) = "{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":${line},\"column\":${col}}}"
 
@@ -174,15 +171,13 @@ hcCustom("col_at_eof", "no_nl_add.osp", "osprey", nestedBinStmt("1", "11"), "mis
 ]
 
 runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc) =
-    mock = makeExecutable(dir, "${hc.name}.sh", "printf '%s' '${hc.payload}'")
     src = match hc.rel == "no_nl_add.osp"
         true => noNlAdd
         false =>
             match hc.lang == "osprey-ml"
                 true => mlSrc
                 false => ospSrc
-    rep = generateOne(mock, dir, fileEntryText(hc.rel, src, hc.lang))
-    expectRefusedContaining(rep, hc.needle)
+    checkHostile(dir, hc.says, \mock => generateOne(mock, dir, fileEntryText(hc.rel, src, hc.lang)))
 
 checkMockCount(dir, name, payload, rel, src, lang, wantMut, wantSkip) =
     mock = makeExecutable(dir, "${name}.sh", "printf '%s' '${payload}'")

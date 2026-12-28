@@ -80,8 +80,7 @@ checkIdStabilityAndFilters(dir, origIds) =
     gShifted = genPyText(dir, "rich.py", shifted)
     expect origIds (mapList gShifted.mutants (\m => m.id))
     condSrc = "if False:\n    x = 1 + 2\n"
-    writeEntry(dir, "cond.py", condSrc)
-    onlyCond = unwrapGen (generatePyOps("python3", dir, fileEntryText("cond.py", condSrc, "python"), ["core/conditional.force"]))
+    onlyCond = unwrapGen (generatePyOps("python3", dir, seedEntry(dir, "cond.py", condSrc, "python"), ["core/conditional.force"]))
     expectMutantEdit(onlyCond.mutants, "False", "True")
     expect (listLength (genPyText(dir, "empty.py", "")).mutants) 0
     checkLineEndingsBomAndCookies dir
@@ -89,8 +88,7 @@ checkIdStabilityAndFilters(dir, origIds) =
 testOperatorsFiltersAndStability () =
     dir = freshDir "py-ops"
     src = richPythonFixture ()
-    writeEntry(dir, "rich.py", src)
-    sf = fileEntryText("rich.py", src, "python")
+    sf = seedEntry(dir, "rich.py", src, "python")
     job = GenerateJob(root = dir, files = [sf], operatorIds = [])
     reqs = [DescribeGenerator, Generate(_0 = job), Generate(_0 = job), Generate(_0 = GenerateJob(root = dir, files = [], operatorIds = [])), Weave(_0 = WeaveJob(root = dir, file = sf, mutantIds = [])), StopGenerator]
     replies = runPyReqs("python3", reqs)

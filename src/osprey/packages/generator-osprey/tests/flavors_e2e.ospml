@@ -30,8 +30,7 @@ checkExtendedOperators(compiler, dir, mlSf) =
 checkIdStability(compiler, dir, origIds) =
     commented = replace(defaultOspFixture (), "\nfn cmp", "\n// unrelated comment before cmp   \n// second comment\nfn cmp") ?: ""
     shifted = "\n\nfn added(z: int) -> int = z\n\n${commented}\n// trailing eof comment\n"
-    writeEntry(dir, "default.osp", shifted)
-    muts = generateFlavorMutants(compiler, dir, "default", fileEntryText("default.osp", shifted, "osprey"), [])
+    muts = generateFlavorMutants(compiler, dir, "default", seedEntry(dir, "default.osp", shifted, "osprey"), [])
     expect origIds (mapList muts (\m => m.id))
 
 checkFlavorParseAndSup(compiler, skipped, rel, reason, flavor, src, muts, ext) =

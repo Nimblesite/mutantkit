@@ -1,0 +1,94 @@
+// What the generator refuses, how punctuation decides, and the compiled program [GENERATOR-ANTT] [SAFETY-INPUT] [PROTOCOL-FRAMING].
+
+shapeHead () = "C red blue\nt : C\n"
+
+// tokens/Shape.json is `C red blue`, then `t : C`, then a clause `t…` whose last token is the `red` of the body.
+shapeJson body =
+    redAt = wrapAdd (byteLength (shapeHead ())) (wrapAdd 1 (indexOf(body, "red") ?: 0))
+    replace(recordedText "tokens/Shape.json", "\"@RED@\"", "${redAt},${wrapAdd redAt 3}") ?: ""
+
+// Here `red` is a value, so it becomes `blue`.
+builtShapes () = [" = red", " = (red)", " = f (g (red)) x", " = elim x [ y ↦ red | z ↦ y ]", " = elim x [ y ↦ (s red) ]", " = elim (s red) [ z ↦ y ]", " = f red (λ x ↦ y)", " = f red λ x ↦ y", " = record { a = red; b = y }", " = record { a = red }", " = f red {a = y}"]
+
+// Here `red` is matched on, so it stays.
+matchedShapes () = [" red = x", " (s red) = x", " (s red (y)) z = x", " = elim x [ red ↦ y ]", " = elim x [ (s red) ↦ y ]", " = elim x [ y ↦ z | red ↦ y ]"]
+
+editsSaid(dir, name, tokens, src) =
+    gen = unwrapGen (generateAntt(printingScript(dir, name, tokens), dir, [seedEntry(dir, "T.antt", src, "antt")]))
+    mapList gen.mutants editLine
+
+checkShape(dir, body, want) =
+    src = "${shapeHead ()}t${body}\n"
+    edits = editsSaid(dir, "shape", shapeJson body, src)
+    expect (listConcat [body] edits) (listConcat [body] want)
+
+// A column counts characters, a span bytes.
+builtEdit body =
+    "3:${wrapAdd 2 (indexOf(replace(body, "↦", "=") ?: "", "red") ?: 0)} core/constructor.swap red -> blue"
+
+// Tokens with less than the usual: no type, a type under a context, a name declared in no file or not where it is said
+// to be, an infix name with a part in the middle, a call that is never closed. Only `b`, a Bool, can be broken.
+checkOddTokens dir =
+    src = "t ◌&&◌ ◌[◌]\nt = red && (f b c d\n"
+    edits = editsSaid(dir, "odd", recordedText "tokens/Odd.json", src)
+    expect edits ["2:15 core/conditional.force b -> false", "2:15 core/conditional.force b -> true"]
+
+testAnttShapes () =
+    dir = freshDir "antt-shapes"
+    forEachList (builtShapes ()) (\body => checkShape(dir, body, [builtEdit body]))
+    forEachList (matchedShapes ()) (\body => checkShape(dir, body, []))
+    checkOddTokens dir
+    dropResult (removeTree dir)
+
+withTop(refused, diagnostics, toks) =
+    "{\"file\":\"/x/T.antt\",\"refused\":${refused},\"diagnostics\":[${diagnostics}],\"tokens\":[${toks}]}"
+
+oneTok(span, places) =
+    withTop("null", "", "{\"line\":1,\"column\":1,\"token\":{\"kind\":\"numeral\",\"text\":\"green\",\"span\":[${span}]},\"definitions\":[${places}],\"hover\":null}")
+
+says(severity, message) = "{\"severity\":\"${severity}\",\"message\":\"${message}\"}"
+
+refusals () = [
+hostile("type-error", withTop("null", says("error", "expected type C"), ""), "antt does not accept 'T.antt': expected type C"),
+hostile("refused", withTop("\"too large\"", "", ""), "antt refused the file"),
+hostile("no-severity", withTop("null", "{}", ""), "missing required field: severity"),
+hostile("not-json", "tokens?", "antt does not accept 'T.antt'"),
+hostile("empty", "", "antt does not accept 'T.antt'"),
+hostile("no-file", "{}", "missing required field: file"),
+hostile("other-bytes", oneTok("0,5", ""), "antt token 'green' is not at 0..5"),
+hostile("past-the-end", oneTok("900,905", ""), "antt token 'green' is not at 900..905"),
+hostile("no-span", oneTok("", ""), "is not at -1..-1"),
+hostile("bad-place", oneTok("0,5", "{}"), "missing required field: file")
+]
+
+testAnttRefusals () =
+    dir = freshDir "antt-refusals"
+    src = "C red blue\n"
+    file = seedEntry(dir, "T.antt", src, "antt")
+    forEachList (refusals ()) (\c => checkHostile(dir, c, \antt => generateAntt(antt, dir, [file])))
+    expectRefusedContaining(generateAntt("${dir}/no-such-antt", dir, [file]), "failed to run antt")
+    failing = makeExecutable(dir, "failing.sh", "echo 'antt: out of steps' >&2\nexit 2")
+    expectRefusedContaining(generateAntt(failing, dir, [file]), "antt cannot read 'T.antt': antt: out of steps")
+    warned = printingScript(dir, "warned", withTop("null", says("warning", "unused"), ""))
+    expect (listLength (unwrapGen (generateAntt(warned, dir, [file]))).mutants) 0
+    forEachList [fileEntryText("T.antt", src, "lean"), fileEntryText("../T.antt", src, "antt")] (\sf => expect (listLength (unwrapRefused (generateAntt(warned, dir, [sf])))) 1)
+    dropResult (removeTree dir)
+
+unwrapRefused reply =
+    match reply
+        GeneratorRefused why => [why]
+        _ => []
+
+anttOf argv =
+    match parseAnttCliArgs argv
+        Success cfg => cfg.antt
+        Error why => why
+
+testAnttCli () =
+    dir = freshDir "antt-cli"
+    antt = printingScript(dir, "cli", shapeJson " = red")
+    badCases = [["--antt"], ["--protocol", "tdbin"], ["--unknown"], ["extra"]]
+    expect (mapList [[], ["--antt", "a", "--antt", "b"]] anttOf) ["antt", "b"]
+    described = \reply => verifyDescribedInfo(reply, "mutantkit-antt", 5, ["antt"], [".antt"])
+    verifyCliBinarySuite(pinnedCompiler (), dir, "generator-antt", "mutantkit-antt", badCases, [["--antt", "a", "--protocol", "json"]], parseAnttCliArgs, ["--antt", antt], "T.antt", "${shapeHead ()}t = red\n", "antt", described, describeGeneratorInfo, (\job => generateJob(AnttGeneratorConfig(antt = antt), job)))
+    dropResult (removeTree dir)

@@ -17,16 +17,9 @@ operandText(source, al, span, kind) =
         true => spanText(source, al, span)
         false => "(${spanText(source, al, span)})"
 
-maxMutableInt () = 1000000000
-
-intTargets n =
-    match n >= 0 && n < maxMutableInt ()
-        true => filterList [0, 1, wrapAdd n 1, wrapSub n 1] (\t => t != n && t >= 0)
-        false => []
-
 intEdits(spec, p) =
     match p.atom.role == "lit" && p.tok.kind == "i"
-        true => mapList (intTargets (parseInt p.tok.text ?: -1)) (\t => mkEdit(p.tok.lo, p.tok.hi, p.tok.text, "${t}", spec))
+        true => mapList (intTargets p.tok.text) (\t => mkEdit(p.tok.lo, p.tok.hi, p.tok.text, t, spec))
         false => []
 
 boolEdits(spec, p) =
@@ -126,7 +119,7 @@ callEdits(source, al, enabled, c) =
         false => []
 
 leafEdits(enabled, p) =
-    listConcat (whenOn(intLiteralSpec (), enabled, \s => intEdits(s, p))) (whenOn(ospreyBoolSpec (), enabled, \s => boolEdits(s, p)))
+    listConcat (whenOn(intLiteralSpec false, enabled, \s => intEdits(s, p))) (whenOn(ospreyBoolSpec (), enabled, \s => boolEdits(s, p)))
 
 concatMap(items, f) = foldList items [] (\(acc, item) => listConcat acc (f item))
 

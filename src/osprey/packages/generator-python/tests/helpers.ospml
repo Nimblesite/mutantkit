@@ -10,8 +10,7 @@ generatePyOps(pythonBin, root, sf, ops) =
 generatePyOne(pythonBin, root, sf) = generatePyOps(pythonBin, root, sf, [])
 
 genPyText(dir, rel, src) =
-    writeEntry(dir, rel, src)
-    unwrapGen (generatePyOne("python3", dir, fileEntryText(rel, src, "python")))
+    unwrapGen (generatePyOne("python3", dir, seedEntry(dir, rel, src, "python")))
 
 writeProbesAcc(dir, src, mutants, idx, acc) =
     match mutants

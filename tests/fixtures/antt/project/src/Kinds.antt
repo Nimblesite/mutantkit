@@ -1,0 +1,20 @@
+-- The words of a small calculator.
+pub data Bool : Type 0 where
+  false true : Bool
+
+infixl 35 ◌&&◌
+infixl 30 ◌||◌
+abbrev pub ◌&&◌ : Bool → Bool → Bool
+true && b = b
+false && b = false
+
+abbrev pub ◌||◌ : Bool → Bool → Bool
+true || b = true
+false || b = b
+
+pub data Mode : Type 0 where
+  strict wrapping : Mode
+
+pub data Op : Type 0 where
+  add sub mul : Mode → Op
+  halt : Op

@@ -51,8 +51,7 @@ testCCliAndCompiledBinary () =
     expect (sdkFlagsFor ["", "/nonexistent-mk-dir", dir]) ["-isysroot", dir]
     // Exercise warning-only diagnostic path (`sev < 3`).
     warnSrc = "int warn_fn(int x) {\n    int unused = 9;\n    return x + 1;\n}\n"
-    writeEntry(dir, "warn.c", warnSrc)
-    warnReplies = runCReqs(["-Wunused-variable"], [defaultGenReq(dir, [fileEntryText("warn.c", warnSrc, "c")]), StopGenerator])
+    warnReplies = runCReqs(["-Wunused-variable"], [defaultGenReq(dir, [seedEntry(dir, "warn.c", warnSrc, "c")]), StopGenerator])
     expect (listLength (genMutantsAt(warnReplies, 0)) >= 2) true
     badCases = [["--unknown"], ["--flag"], ["--protocol"], ["--protocol", "tdbin"]]
     okCases = [[], ["--protocol", "json"], ["--flag", "-Wall", "--flag", "-std=c11"]]

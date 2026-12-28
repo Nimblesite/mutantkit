@@ -7,19 +7,16 @@ type ProtocolCorpus =
     runnerReplies : List<RunnerReply>
     events : List<Event>
 
-corpusListField(j, name, reader) =
-    jsonReqField(j, name, (\v => jsonReadList(v, reader)))
-
 corpusListMember(name, items, writer) =
     JsonMember name (jsonEncodeList(items, writer))
 
 corpusFromJson j =
     use _ <- andThen (jsonExpectObject j)
-    use gReq <- andThen (corpusListField(j, "generatorRequests", generatorRequestFromJson))
-    use gRep <- andThen (corpusListField(j, "generatorReplies", generatorReplyFromJson))
-    use rReq <- andThen (corpusListField(j, "runnerRequests", runnerRequestFromJson))
-    use rRep <- andThen (corpusListField(j, "runnerReplies", runnerReplyFromJson))
-    use evts <- andThen (corpusListField(j, "events", eventFromJson))
+    use gReq <- andThen (jsonReqList(j, "generatorRequests", generatorRequestFromJson))
+    use gRep <- andThen (jsonReqList(j, "generatorReplies", generatorReplyFromJson))
+    use rReq <- andThen (jsonReqList(j, "runnerRequests", runnerRequestFromJson))
+    use rRep <- andThen (jsonReqList(j, "runnerReplies", runnerReplyFromJson))
+    use evts <- andThen (jsonReqList(j, "events", eventFromJson))
     Success(value = ProtocolCorpus(
     generatorRequests = gReq,
     generatorReplies = gRep,

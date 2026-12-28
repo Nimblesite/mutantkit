@@ -173,6 +173,7 @@ MutantKit is the framework. It ships examples that prove the contract on unrelat
 | `osprey` ([GENERATOR-OSPREY]) | 2b: the compiler's printed tree | A compiler's own tree, with five surface syntaxes over it |
 | `python` | 2b: `ast`, run by the project's interpreter | A second, unrelated language through its own parser; a dynamically typed language |
 | `c` ([GENERATOR-C]) | 1: `libclang` in process | The in-process C-interface path with the language's own type checker |
+| `antt` ([GENERATOR-ANTT]) | 2b: AnTT's typed tokens | Code that proofs speak about, judged by the proof assistant itself |
 
 Dart's generator belongs to dart_mutant, written in Dart on the SDK's analyzer (rank 2a), so it has Dart's types ([MIGRATE-DART-MUTANT]). Nothing in this repository parses Dart.
 
@@ -565,4 +566,4 @@ Capabilities MutantKit requires from the Osprey compiler, runtime, standard libr
 
 The compiler is pinned in one place, [scripts/pins](../../scripts/pins), with every other pinned tool: one released version and the SHA-256 of each platform's archive on its GitHub release. Everything that installs Osprey reads it and refuses an archive whose digest differs; a bump changes that file and nothing else.
 
-MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]), `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command), `@mutantkit/generator-shared` (the shared generator library, [GENERATOR-SHARED]), and the repository's example generators (`generator-osprey`, `generator-python`, [GENERATOR-EXAMPLES]). A plugin written by someone else is its own package in its own organization.
+MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]), `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command), `@mutantkit/generator-shared` (the shared generator library, [GENERATOR-SHARED]), and the repository's example generators (`generator-osprey`, `generator-python`, `generator-c`, `generator-antt`, [GENERATOR-EXAMPLES]). A plugin written by someone else is its own package in its own organization.

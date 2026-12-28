@@ -8,29 +8,30 @@ The full set is on by default, because each kind catches what the others miss: t
 
 What each generator in this repository makes on 28 December 2026. **Yes**: made, and run by that generator's tests. For C those tests check that the mutants compile, and few of them by name. **New**: in the code, and no test checks one of its mutants yet, so it is not relied on. **No**: not built. The report counts the mutants made of each kind, so a kind that made none on this code is visible.
 
-| Kind | Change | Osprey | C | Python | Research |
-| --- | --- | --- | --- | --- | --- |
-| Change an arithmetic operator | `a + b` → `a - b` | Yes | Yes | Yes | [Offutt1996] |
-| Move a boundary | `a < b` → `a <= b` | Yes | Yes | Yes | [Offutt1996], [Shi2026] |
-| Negate a comparison | `a < b` → `a >= b` | Yes | Yes | Yes | [Offutt1996] |
-| Reverse a comparison | `a < b` → `a > b` | Yes | No | No | [Offutt1996] |
-| Change a logical operator | `a && b` → `a \|\| b` | Yes | Yes | Yes | [Offutt1996] |
-| Flip a truth value | `true` → `false` | Yes | Yes | Yes | [Amaral2026] |
-| Remove a unary operator | `!a` → `a` | Yes | Yes | Yes | [Amaral2026] |
-| Force a condition | `if c` → `if true`, → `if false` | No | Yes | Yes | [Coles2016] |
-| Remove an unused call | `log(x)` → nothing | No | Yes | Yes | [Coles2016] |
-| Return a constant | the result → the type's default, and other fixed values | No | Yes | No | [Coles2016], [VeraPerez2018] |
-| Remove an operand | `a + b` → `a`, → `b` | New | No | No | [Amaral2026] |
-| Add a unary operator | `a` → `!a`, → `-a` | New (`!` only) | No | No | [Offutt1996], [Petrovic2018] |
-| Change a constant | `n` → `0`, `1`, `n + 1`, `n - 1` | New | No | No | [Amaral2026] |
-| Swap inputs | a parameter → another of the same type | New | No | No | [Amaral2026] |
-| Swap arguments | `f(a, b)` → `f(b, a)` | New | No | No | [Amaral2026] |
-| Replace a call by an argument | `f(a)` → `a` | New | No | No | [Amaral2026] |
-| Add an arithmetic operator | `a` → `a + 1`, → `a - 1` | No | No | No | [Offutt1996] |
-| Remove a statement, a branch or a guard | the construct → nothing | No | No | No | [Amaral2026], [Petrovic2018] |
-| Reorder statements | `s; t` → `t; s` | No | No | No | None read yet |
-| Remove the whole body | the body → a constant, or an argument handed back | No | No | No | [VeraPerez2018] |
-| Change several functions together | each named function made useless, then pairs of small changes | No | No | No | [Jia2009], [Wong2020] |
+| Kind | Change | Osprey | C | Python | AnTT | Research |
+| --- | --- | --- | --- | --- | --- | --- |
+| Change an arithmetic operator | `a + b` → `a - b` | Yes | Yes | Yes | New | [Offutt1996] |
+| Move a boundary | `a < b` → `a <= b` | Yes | Yes | Yes | No | [Offutt1996], [Shi2026] |
+| Negate a comparison | `a < b` → `a >= b` | Yes | Yes | Yes | No | [Offutt1996] |
+| Reverse a comparison | `a < b` → `a > b` | Yes | No | No | No | [Offutt1996] |
+| Change a logical operator | `a && b` → `a \|\| b` | Yes | Yes | Yes | Yes | [Offutt1996] |
+| Flip a truth value | `true` → `false` | Yes | Yes | Yes | Yes | [Amaral2026] |
+| Swap a constructor | `add` → `sub`, another of the same type | No | No | No | Yes | [Celik2019] |
+| Remove a unary operator | `!a` → `a` | Yes | Yes | Yes | No | [Amaral2026] |
+| Force a condition | `if c` → `if true`, → `if false` | No | Yes | Yes | Yes | [Coles2016] |
+| Remove an unused call | `log(x)` → nothing | No | Yes | Yes | No | [Coles2016] |
+| Return a constant | the result → the type's default, and other fixed values | No | Yes | No | No | [Coles2016], [VeraPerez2018] |
+| Remove an operand | `a + b` → `a`, → `b` | New | No | No | No | [Amaral2026] |
+| Add a unary operator | `a` → `!a`, → `-a` | New (`!` only) | No | No | No | [Offutt1996], [Petrovic2018] |
+| Change a constant | `n` → `0`, `1`, `n + 1`, `n - 1` | New | No | No | Yes | [Amaral2026] |
+| Swap inputs | a parameter → another of the same type | New | No | No | Yes | [Amaral2026] |
+| Swap arguments | `f(a, b)` → `f(b, a)` | New | No | No | No | [Amaral2026] |
+| Replace a call by an argument | `f(a)` → `a` | New | No | No | No | [Amaral2026] |
+| Add an arithmetic operator | `a` → `a + 1`, → `a - 1` | No | No | No | No | [Offutt1996] |
+| Remove a statement, a branch or a guard | the construct → nothing | No | No | No | No | [Amaral2026], [Petrovic2018] |
+| Reorder statements | `s; t` → `t; s` | No | No | No | No | None read yet |
+| Remove the whole body | the body → a constant, or an argument handed back | No | No | No | No | [VeraPerez2018] |
+| Change several functions together | each named function made useless, then pairs of small changes | No | No | No | No | [Jia2009], [Wong2020] |
 
 **Not true yet:** the new kinds, and some older ones, are still off unless named. Turning them on, and refusing zero survivors when one is off, is in the [checklist](../plans/crusher-checklist.md).
 

@@ -50,6 +50,9 @@ jsonReqField(j, name, reader) =
         Success value => reader value
         Error _ => Error(message = "missing required field: ${name}")
 
+jsonReqList(j, name, reader) =
+    jsonReqField(j, name, (\v => jsonReadList(v, reader)))
+
 jsonOptField(j, name, reader) =
     match jsonField j name
         Success value => jsonReadOption(value, reader)

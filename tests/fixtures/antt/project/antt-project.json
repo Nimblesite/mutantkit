@@ -1,0 +1,1 @@
+{ "name": "Demo", "mounts": { "std": "/std" }, "native-extensions": [] }

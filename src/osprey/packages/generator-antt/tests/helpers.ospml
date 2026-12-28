@@ -1,0 +1,20 @@
+// Test helpers for `mutantkit-antt`: a stand-in for `antt` that prints what the real one said [GENERATOR-ANTT].
+
+generateAnttOps(antt, root, files, ops) =
+    run = \job => generateJob(AnttGeneratorConfig(antt = antt), job)
+    replyAt(runHandlerBatch(generatorName (), describeGeneratorInfo, run, [Generate(_0 = GenerateJob(root = root, files = files, operatorIds = ops))]), 0)
+
+generateAntt(antt, root, files) = generateAnttOps(antt, root, files, [])
+
+// Prints tokens/<name>.json for <name>.antt and logs its arguments.
+recordedAntt(dir, tokensDir) =
+    makeExecutable(dir, "antt.sh", "printf '%s\\n' \"$*\" >> '${dir}/calls.log'\nfor last; do :; done\nexec cat \"${tokensDir}/$(basename \"$last\" .antt).json\"")
+
+recordedText rel = readRepoFile "tests/fixtures/antt/${rel}"
+
+fixtureSource name = recordedText "project/src/${name}.antt"
+
+editLine m =
+    "${m.span.startLine}:${m.span.startColumn} ${m.operatorId} ${m.original} -> ${m.replacement}"
+
+editLinesOf(mutants, file) = mapList (mutantsForFile(mutants, file)) editLine
