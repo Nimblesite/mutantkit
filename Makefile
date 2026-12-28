@@ -13,9 +13,10 @@ _help:
 _lint:
 	scripts/lint.sh
 
-## _proofs: Phase 1. Every theorem in proofs/ checked by the pinned Lean; a false one must be refused [PROOF-ENGINE].
+## _proofs: Phase 1. Every theorem in proofs/ checked by the pinned Lean; a false one must be refused [PROOF-ENGINE]. Then the Lean check on real withdrawn proofs [PROVER-EMPTY].
 _proofs:
 	scripts/check-proofs.sh
+	scripts/check-crusher.sh
 
 ## _models: Regenerate the Osprey model code from docs/models/mutation.td [MODEL-SOURCE].
 _models:

@@ -17,7 +17,7 @@ A catch needs all of: the real withdrawn proof or bullshit test, the command, Mu
 - [ ] **Every mutant ends caught by a proof, caught by a test, or proven equal** to the original for every input by a proof or exhaustive check MutantKit reruns. Never a hand-kept skip list. Run: section 5 at zero survivors.
 - [ ] **"We can depend on it"** written in the spec as checks that pass or fail.
 - [ ] **Limits written down**: MutantKit cannot show a claim is the right one, nor fully settle whether it repeats the code. That stays with the signers.
-- [ ] **Lean mutation.** Mutate the Lean definitions the proofs are about, with the same full set of changes, and recheck the theorems. A theorem that still passes on broken definitions is named with the mutants it missed. Run: section 3.
+- [ ] **Lean mutation.** Built in `src/lean/Crush.lean`, on Lean's own elaborated terms: every definition a theorem names made useless together, then single small edits (change, add, remove, constants) of each definition against every theorem that names it; survivors and undecided fail the run. Useless code is in CI; small edits are not yet (100 s on the deadline file) and recursive definitions are not edited. Still open: mutate the Lean definitions the proofs are about, with the same full set of changes, and recheck the theorems. A theorem that still passes on broken definitions is named with the mutants it missed. Run: section 3.
 - [ ] **The slogan** in the README (done) and the proofs spec, in his words.
 - [ ] **One-way ratchet in CI.** Once a kind of fake is caught, CI fails if it stops being caught. Once a mutant is killed, CI fails if it survives again. Nothing is loosened to go green. Run: a CI step that replays every CAUGHT row of this file and compares each run's killed mutants with a committed list that only grows; a test that plants a regression in each and sees the step fail.
 
@@ -31,39 +31,44 @@ A catch needs all of: the real withdrawn proof or bullshit test, the command, Mu
 
 ## 3. The fifteen withdrawn proofs
 
-All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at `99742d3a`, the last commit where they counted; `43b00df5` withdrew them because each stays true when the code it names is replaced by useless code. They are Lean theorems about Lean definitions, so every one needs the Lean mutator of section 1. Mutate.lean passed eight of them and lean-audit flagged none. A row is CAUGHT when `mutantkit run` on that file at `99742d3a` exits non-zero naming the theorem and the mutants it let through, and the same command passes a signed proof of osprey's `signatures.txt`.
+All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at `99742d3a`, the last commit where they counted; `43b00df5` withdrew them because each stays true when the code it names is replaced by useless code. They are Lean theorems about Lean definitions, so every one needs the Lean mutator of section 1. Mutate.lean passed eight of them and lean-audit flagged none. **8 of 15 CAUGHT.** Command: `scripts/check-crusher.sh` (in `make _proofs`, so CI repeats it), which runs `lean --run src/lean/Crush.lean <proof module> <code module> --useless-only` on the files at that commit, each checked against a pinned SHA-256. It exits 1 on each file with a refused theorem and names it; the same command passes `enter_finally_shields` and `kind_is_the_remainder`, which Osprey's review calls sound, and refuses a planted `x = x` while passing the sound theorem beside it. Expected verdicts and where each comes from: [verdicts.tsv](../../tests/crusher/verdicts.tsv). Not yet through `mutantkit run`: the check is run directly.
 
 | # | Theorem | Proof file | Code file | Status |
 | --- | --- | --- | --- | --- |
-| 1 | `runtime.ArcCountProofs.fits_header` | ArcCountProofs.lean | arc_count.lean | NOT CAUGHT |
-| 2 | `runtime.ArcCountProofs.frees_iff_drop_empties` | ArcCountProofs.lean | arc_count.lean | NOT CAUGHT |
-| 3 | `runtime.DeadlineRulesProofs.asks_clock_iff_clock_matters` | DeadlineRulesProofs.lean | deadline_rules.lean | NOT CAUGHT |
-| 4 | `runtime.DeadlineRulesProofs.shields_roundtrip` | DeadlineRulesProofs.lean | deadline_rules.lean | NOT CAUGHT |
-| 5 | `runtime.DeadlineRulesProofs.skipping_the_clock_changes_nothing` | DeadlineRulesProofs.lean | deadline_rules.lean | NOT CAUGHT |
-| 6 | `runtime.GpuFaultRulesProofs.chunk_stays_inside` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | NOT CAUGHT |
-| 7 | `runtime.GpuFaultRulesProofs.first_failing_lane_wins` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | NOT CAUGHT |
-| 8 | `types.PositivityProofs.call_knots_iff` | PositivityProofs.lean | positivity.lean | NOT CAUGHT |
-| 9 | `types.PositivityProofs.knots_iff_hands_itself` | PositivityProofs.lean | positivity.lean | NOT CAUGHT |
-| 10 | `types.PositivityProofs.places_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | NOT CAUGHT |
-| 11 | `types.PositivityProofs.reach_is_what_names_lead_to` | PositivityProofs.lean | positivity.lean | NOT CAUGHT |
-| 12 | `types.PositivityProofs.taken_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | NOT CAUGHT |
-| 13 | `types.TypeRulesProofs.mapped_mentions_iff` | TypeRulesProofs.lean | type_rules.lean | NOT CAUGHT |
-| 14 | `types.TypeRulesProofs.no_such_variable_iff_unchanged` | TypeRulesProofs.lean | type_rules.lean | NOT CAUGHT |
-| 15 | `types.TypeRulesProofs.replacements_compose` | TypeRulesProofs.lean | type_rules.lean | NOT CAUGHT |
+| 1 | `runtime.ArcCountProofs.fits_header` | ArcCountProofs.lean | arc_count.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 2 | `runtime.ArcCountProofs.frees_iff_drop_empties` | ArcCountProofs.lean | arc_count.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 3 | `runtime.DeadlineRulesProofs.asks_clock_iff_clock_matters` | DeadlineRulesProofs.lean | deadline_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 4 | `runtime.DeadlineRulesProofs.shields_roundtrip` | DeadlineRulesProofs.lean | deadline_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 5 | `runtime.DeadlineRulesProofs.skipping_the_clock_changes_nothing` | DeadlineRulesProofs.lean | deadline_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 6 | `runtime.GpuFaultRulesProofs.chunk_stays_inside` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | NOT CAUGHT: it notices every useless version; it needs small edits or a number width |
+| 7 | `runtime.GpuFaultRulesProofs.first_failing_lane_wins` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | NOT CAUGHT: it notices every useless version; it needs small edits or a number width |
+| 8 | `types.PositivityProofs.call_knots_iff` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
+| 9 | `types.PositivityProofs.knots_iff_hands_itself` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
+| 10 | `types.PositivityProofs.places_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
+| 11 | `types.PositivityProofs.reach_is_what_names_lead_to` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
+| 12 | `types.PositivityProofs.taken_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
+| 13 | `types.TypeRulesProofs.mapped_mentions_iff` | TypeRulesProofs.lean | type_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 14 | `types.TypeRulesProofs.no_such_variable_iff_unchanged` | TypeRulesProofs.lean | type_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
+| 15 | `types.TypeRulesProofs.replacements_compose` | TypeRulesProofs.lean | type_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
 
 - [ ] **Then the 11 signed proofs that make up Osprey's score**, then every other proof in Osprey: each one that lets a break through is listed by name with the mutants. Read-only on Osprey: report, never change it. Run: one `mutantkit run` per proof file, outputs kept under `/mnt/project-files/mutantkit/runs/`.
+
+- [ ] **Verdict: Bullshit Proof** / **Verdict: Bullshit Test** in the HTML report, big, slow pulse, still glow under reduced motion, evidence under it. Only for a check a run shows worthless: always true, or about a handcrafted model. A weak one names what it missed; one never reached says it was not tested. Test both ways.
+- [ ] **About the real code** [PROVER-REAL]: the tool regenerates the shipped code from the definitions, or retranslates the emitted IR, and compares. No link shown, or a Lean formula the real code does not reference: Bullshit Proof. A helper a linked proof depends on, by Lean's own dependencies, is part of that proof. The report says which link each proof has; an IR proof is never called correct by construction. `proofs/MutantKit.lean` is the first real example and is not exempt.
+- [ ] **Explanatory mark**: only an explicit mark by the user on one proof turns the verdict into "Explanatory: counts for nothing". The tool never adds or guesses it, agents never add it, and the report lists every mark and the new ones.
+- [ ] **Zedlang**: the same command on a Lean project that is not Osprey; results kept out of this repository.
 
 ## 4. Kinds of bullshit
 
 | Kind | Real example | Status |
 | --- | --- | --- |
-| Says nothing (`x = x`) | planted at test time only, with the warning | NOT CAUGHT on a real Lean file. Caught only for a made-up empty check in the engine's own tests, which shows the wiring and nothing else |
-| Survives junk code, one function | PositivityProofs | NOT CAUGHT |
-| Survives junk code, two functions together | shields_roundtrip | NOT CAUGHT |
+| Says nothing (`x = x`) | planted at test time only, with the warning | **CAUGHT**: `scripts/check-crusher.sh` refuses `planted x = planted x` and passes `planted x = x + 1` |
+| Survives junk code, one function | replacements_compose | **CAUGHT** (the five PositivityProofs are NOT CAUGHT: undecided) |
+| Survives junk code, two functions together | shields_roundtrip | **CAUGHT** |
 | Holds only for picked or small inputs | allAbove_cases, anyAbove_cases (`>` → `>=` survives) | NOT CAUGHT: the first real run showed the survivor, and exited 0 |
 | Assumes what the code never checks | fieldEnd_exact | NOT CAUGHT. First try: drop each hypothesis the code does not establish and see whether the theorem is then false on the unmutated code |
 | Just repeats the code | none picked yet | NOT CAUGHT. First try: a proof killed by every mutant of its function and by no mutant elsewhere, whose statement unfolds to the definition, is listed for the signers; whether it can be refused is open ([PROVER-MIRROR]) |
-| Proofs the tools could not decide | the eight Mutate.lean passed | NOT CAUGHT |
+| Proofs the tools could not decide | the eight Mutate.lean passed | 4 of 8 CAUGHT (frees_iff_drop_empties, asks_clock_iff_clock_matters, shields_roundtrip, no_such_variable_iff_unchanged); NOT CAUGHT: chunk_stays_inside, first_failing_lane_wins, knots_iff_hands_itself, taken_are_the_handed_ones |
 | chunk_stays_inside | itself | NOT CAUGHT |
 | Unit tests that cannot fail | to be taken from Osprey's history | NOT CAUGHT |
 
