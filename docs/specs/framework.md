@@ -186,6 +186,22 @@ A Dart file can therefore be mutated by two generators: dart_mutant's on any Dar
 
 A generator may propose mutants from a language model or from mined bug fixes ([Tufano2019], [Degiovanni2022], [Tip2025], [Beller2021]). Its operators have class `Learned`, are off unless named, carry a `confidence`, and are reported in their own row and never mixed into the default score. Because a model does not give the same answer twice, the mutants of a learned generator are written to the run folder in full and a rerun replays that record instead of asking again. dart_mutant's AI suggester becomes one such generator, usable for any language. The engine never calls a model.
 
+### Replace, remove, add [OPERATOR-KINDS]
+
+A mutation is not only one operator swapped for another. An operator does one of three things, and a generator offers all three for every class the language allows:
+
+| Kind | What it does | Examples |
+| --- | --- | --- |
+| **Replace** | One construct becomes another of the same shape | `+`→`-`, `<`→`<=`, `true`→`false` |
+| **Remove** | A construct goes and what it held stays, or nothing stays | `!x`→`x`, `a + b`→`a`, a call, a statement, a branch or a guard deleted |
+| **Add** | A construct appears where there was none | `x`→`-x`, `x`→`!x`, `x`→`x + 1`, a condition gains `&& false` |
+
+Removing and adding are not extras. Two of the five operators that give almost the whole score of twenty-two are insertions, of an absolute value and of a unary operator ([Offutt1996]). The five operators Google runs on every reviewed change include unary operator insertion and the removal of a whole block ([Petrovic2018]). The operators carried to a verifier keep both: insertion and deletion of operators, and deletion of statements, variables and constants ([Amaral2026]). For proofs a removal is the sharpest question there is: a list replaced by its tail, or one element dropped, passed every proof of a published library and showed what its statements never said ([Celik2019]).
+
+An operator's id names its kind: `.swap`, `.negate` and `.boundary` replace, `.remove` removes, `.insert` adds. A report groups by class ([MODEL-OPERATOR-CLASS]) and, within it, by kind, so a suite or a proof that catches replacements and misses every removal is seen at once.
+
+**Not built in full.** The default set below replaces and removes; it adds nothing. The `.insert` operators and the removal of a binary operand, a statement and a branch are open in the [plan](../plans/proofs.md).
+
 ### Default operator set [OPERATOR-DEFAULT-SET]
 
 On by default, in every language that has the construct ([Offutt1996], [Coles2016]):

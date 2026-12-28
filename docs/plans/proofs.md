@@ -12,6 +12,13 @@ What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proo
 - [ ] An empty check for tests in the `osprey-test` runner: every test run again with the code under test taken away ([PROVER-EMPTY])
 - [ ] Two scores, tests and proofs, in every reporter; the note that a proof repeating the code is not detected ([PROVER-REPORT], [PROVER-MIRROR])
 
+## Operators
+
+- [ ] Operators that add: `core/unary.insert` (`x`→`-x`, `x`→`!x`), `core/arithmetic.insert` (`x`→`x + 1`, `x`→`x - 1`), `core/logical.insert` (a condition gains `&& false`, `|| true`) ([OPERATOR-KINDS])
+- [ ] Operators that remove more than a unary operator or a call: a binary operand (`a + b`→`a`, →`b`), a statement, a branch, a guard ([OPERATOR-KINDS])
+- [ ] Kills by kind (replace, remove, add) for each proof and test in every reporter; a check that kills none of one kind is named ([PROVER-KINDS])
+- [ ] Read and add to the research: Delamaro, Offutt, Ammann, *Designing Deletion Mutation Operators* (ICST 2014) and Deng, Offutt, Li, *Empirical Evaluation of the Statement Deletion Mutation Operator* (ICST 2013). Not cited until read
+
 ## Lean, the first prover
 
 - [ ] A Lean generator on Lean's own front end ([GENERATOR-PARSER]), with the operators of Mutate.lean that the research supports ([RESEARCH-PROOF-TOOLS], [OPERATOR-DEFAULT-SET])

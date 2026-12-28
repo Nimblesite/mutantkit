@@ -121,6 +121,12 @@ A failed `--prove` command is never a kill by itself: without `--refute` it is a
 
 `--empty-check` needs neither of the others, so it guards a plain test suite as it guards proofs. An empty check that runs out of time or cannot start refuses the run too: nothing passes by default.
 
+## Mutants add and remove, not only replace [PROVER-KINDS]
+
+Proofs meet all three kinds of mutant ([OPERATOR-KINDS]): a construct replaced, a construct removed, a construct added. A proof that only ever meets `+` turned into `-` has been asked a third of the question. Removal asks whether the proof needs the code at all: delete a guard, a branch or a statement, and a proof that still checks never spoke about it ([Celik2019], [Amaral2026], [Chockler2001]). Addition asks whether the proof pins the value: negate it, offset it or tighten a condition, and a proof that still checks only fixed its shape ([Offutt1996]).
+
+The report gives each proof's kills by kind ([PROVER-REPORT]). A proof that kills no removal, or no addition, where such mutants reached its code, is named beside the silent ones ([PROVER-SILENT]).
+
 ## What mutation cannot find [PROVER-MIRROR]
 
 A proof that repeats the code is killed by every mutant and scores full marks. Nothing here detects it, and nothing in the research does: the probes that exist find 5 to 8% of unfaithful statements ([Che2026]), and a mutation score ranks specifications without saying what is wrong with one ([Misu2026]). MutantKit says so in every proof report instead of implying otherwise.
