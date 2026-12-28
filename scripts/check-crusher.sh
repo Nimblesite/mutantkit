@@ -13,13 +13,9 @@ trap 'rm -rf "$work"' EXIT
 cache=${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/osprey-proofs-$commit
 mkdir -p "$cache"
 
-sha() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-
 while read -r want path; do
   file=$cache/$(basename "$path")
-  [ -f "$file" ] || curl -fsSL -o "$file" "https://raw.githubusercontent.com/Nimblesite/osprey/$commit/$path"
-  got=$(sha "$file")
-  [ "$got" = "$want" ] || { rm -f "$file"; echo "$path SHA-256 is $got, expected $want" >&2; exit 1; }
+  "$here/scripts/download.sh" "https://raw.githubusercontent.com/Nimblesite/osprey/$commit/$path" "$want" "$file"
   cp "$file" "$work/"
 done < "$here/tests/crusher/osprey-files.sha256"
 

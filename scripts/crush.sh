@@ -19,16 +19,12 @@ proofs=$1
 code=$2
 shift 2
 
-sha() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 pins=$here/scripts/proof-guard.sha256
 commit=$(sed -n 's/^# commit //p' "$pins")
 guard=${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/osprey-proof-guard-$commit
 mkdir -p "$guard"
 grep -v '^#' "$pins" | while read -r want path; do
-  file=$guard/$(basename "$path")
-  [ -f "$file" ] || curl -fsSL -o "$file" "https://raw.githubusercontent.com/Nimblesite/osprey/$commit/$path"
-  got=$(sha "$file")
-  [ "$got" = "$want" ] || { rm -f "$file"; echo "$path SHA-256 is $got, expected $want" >&2; exit 1; }
+  "$here/scripts/download.sh" "https://raw.githubusercontent.com/Nimblesite/osprey/$commit/$path" "$want" "$guard/$(basename "$path")"
 done
 for module in Sampling Useless; do
   [ -f "$guard/$module.olean" ] || (cd "$guard" && LEAN_PATH=$guard "$lean" -o "$module.olean" "$module.lean" > /dev/null)

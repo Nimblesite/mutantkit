@@ -11,13 +11,7 @@ fetch="${dir}.fetch-$$"
 part="${dir}.part-$$"
 trap 'rm -rf "$fetch" "$part"' EXIT
 mkdir -p "$fetch"
-curl -fsSL -o "$fetch/archive" "$url"
-if command -v sha256sum >/dev/null; then
-  got=$(sha256sum "$fetch/archive" | cut -d' ' -f1)
-else
-  got=$(shasum -a 256 "$fetch/archive" | cut -d' ' -f1)
-fi
-[ "$got" = "$want" ] || { echo "$url SHA-256 is $got, expected $want" >&2; exit 1; }
+"$(dirname "$0")/download.sh" "$url" "$want" "$fetch/archive"
 mkdir -p "$part"
 tar -xf "$fetch/archive" -C "$part"
 mv "$part" "$dir"
