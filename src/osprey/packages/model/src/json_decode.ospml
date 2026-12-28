@@ -175,6 +175,7 @@ statusFromJson j =
                         \() => jsonTryVariant(j, "Killed", testIdsFromJson, (\x => Killed(_0 = x))),
                         \() => jsonTryVariant(j, "Survived", testIdsFromJson, (\x => Survived(_0 = x))),
                         \() => jsonTryVariant(j, "Timeout", deadlineFromJson, (\x => Timeout(_0 = x))),
+                        \() => jsonTryVariant(j, "Undecided", jsonText, (\x => Undecided(_0 = x))),
                         \() => jsonTryVariant(j, "CompileError", jsonText, (\x => CompileError(_0 = x))),
                         \() => jsonTryVariant(j, "RuntimeError", jsonText, (\x => RuntimeError(_0 = x))),
                         \() => jsonTryVariant(j, "Ignored", skipReasonFromJson, (\x => Ignored(_0 = x)))
@@ -206,12 +207,13 @@ scoreFromJson j =
     use f_timeout <- andThen (jsonReqField(j, "timeout", jsonInt))
     use f_survived <- andThen (jsonReqField(j, "survived", jsonInt))
     use f_noCoverage <- andThen (jsonReqField(j, "noCoverage", jsonInt))
+    use f_undecided <- andThen (jsonReqField(j, "undecided", jsonInt))
     use f_compileErrors <- andThen (jsonReqField(j, "compileErrors", jsonInt))
     use f_runtimeErrors <- andThen (jsonReqField(j, "runtimeErrors", jsonInt))
     use f_ignored <- andThen (jsonReqField(j, "ignored", jsonInt))
     use f_mutationScore <- andThen (jsonOptField(j, "mutationScore", jsonReadFloat))
     use f_coveredScore <- andThen (jsonOptField(j, "coveredScore", jsonReadFloat))
-    Success(value = Score(killed = f_killed, timeout = f_timeout, survived = f_survived, noCoverage = f_noCoverage, compileErrors = f_compileErrors, runtimeErrors = f_runtimeErrors, ignored = f_ignored, mutationScore = f_mutationScore, coveredScore = f_coveredScore))
+    Success(value = Score(killed = f_killed, timeout = f_timeout, survived = f_survived, noCoverage = f_noCoverage, undecided = f_undecided, compileErrors = f_compileErrors, runtimeErrors = f_runtimeErrors, ignored = f_ignored, mutationScore = f_mutationScore, coveredScore = f_coveredScore))
 
 decodeScore text = jsonDecodeAnd(text, scoreFromJson)
 
@@ -259,6 +261,7 @@ runOutcomeFromJson j =
                     jsonPickVariant([
                         \() => jsonTryVariant(j, "Passed", testIdsFromJson, (\x => Passed(_0 = x))),
                         \() => jsonTryVariant(j, "Failed", testIdsFromJson, (\x => Failed(_0 = x))),
+                        \() => jsonTryVariant(j, "Inconclusive", jsonText, (\x => Inconclusive(_0 = x))),
                         \() => jsonTryVariant(j, "BuildFailed", jsonText, (\x => BuildFailed(_0 = x))),
                         \() => jsonTryVariant(j, "Crashed", jsonText, (\x => Crashed(_0 = x)))
                     ], "unknown RunOutcome variant")

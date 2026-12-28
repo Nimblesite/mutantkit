@@ -10,9 +10,17 @@ statusName status =
         Survived _ => "Survived"
         NoCoverage => "NoCoverage"
         Timeout _ => "Timeout"
+        Undecided _ => "Undecided"
         CompileError _ => "CompileError"
         RuntimeError _ => "RuntimeError"
         Ignored _ => "Ignored"
+
+// The schema has no status for a proof check that decided nothing, so the elements report files it under
+// `Ignored`, which that schema also leaves out of the score, and the reason says `undecided` [PROVER-UNDECIDED].
+elementsStatusName status =
+    match status
+        Undecided _ => "Ignored"
+        _ => statusName status
 
 skipText reason =
     match reason
@@ -27,6 +35,7 @@ reasonMember why = [JsonMember "statusReason" (JsonString why)]
 statusReason status =
     match status
         Timeout d => reasonMember "deadline ${d.millis} ms"
+        Undecided why => reasonMember "undecided: ${why}"
         CompileError why => reasonMember why
         RuntimeError why => reasonMember why
         Ignored reason => reasonMember (skipText reason)
@@ -54,7 +63,7 @@ locationOf s =
 
 elementsMutant r =
     m = r.mutant
-    head = [JsonMember "id" (JsonString m.id), JsonMember "mutatorName" (JsonString m.operatorId), JsonMember "replacement" (JsonString m.replacement), JsonMember "description" (JsonString m.description), JsonMember "location" (locationOf m.span), JsonMember "status" (JsonString (statusName r.status)), JsonMember "duration" (JsonInt r.durationMillis)]
+    head = [JsonMember "id" (JsonString m.id), JsonMember "mutatorName" (JsonString m.operatorId), JsonMember "replacement" (JsonString m.replacement), JsonMember "description" (JsonString m.description), JsonMember "location" (locationOf m.span), JsonMember "status" (JsonString (elementsStatusName r.status)), JsonMember "duration" (JsonInt r.durationMillis)]
     JsonObject (listConcat head (listConcat (statusReason r.status) (testsOf r.status)))
 
 finishedInto(acc, e) =

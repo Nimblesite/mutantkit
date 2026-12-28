@@ -4,9 +4,9 @@ What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proo
 
 ## The engine
 
-- [ ] `Undecided` in the model, the score and every reporter ([PROVER-UNDECIDED], [MODEL-STATUS])
-- [ ] `--prove` and `--refute` on the command runner: each mutant meets the proofs before the tests, a failed proof check is a kill only with a counterexample, and a deadline is `Undecided` ([PROVER-COMMAND], [PROVER-FIRST], [PROVER-OUTCOME], [PROVER-DEADLINE])
-- [ ] `--empty-check` on the command runner: a statement that says nothing stops the run before the first mutant ([PROVER-COMMAND], [PROVER-EMPTY])
+- [x] `Undecided` in the model, the score and every reporter ([PROVER-UNDECIDED], [MODEL-STATUS])
+- [x] `--prove` and `--refute` on the command runner: each mutant meets the proofs before the tests, a failed proof check is a kill only with a counterexample, and a deadline is `Undecided` ([PROVER-COMMAND], [PROVER-FIRST], [PROVER-OUTCOME], [PROVER-DEADLINE])
+- [x] `--empty-check` on the command runner: a statement that says nothing stops the run before the first mutant ([PROVER-COMMAND], [PROVER-EMPTY])
 - [ ] The run fails when the share of `Undecided` is too large to trust the score ([PROVER-REPORT])
 - [ ] Which proof or test killed a mutant, and the run fails on a silent one ([PROVER-SILENT])
 - [ ] An empty check for tests in the `osprey-test` runner: every test run again with the code under test taken away ([PROVER-EMPTY])

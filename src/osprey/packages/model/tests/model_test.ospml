@@ -66,7 +66,7 @@ checkAllWrapperCodecs () =
     bl = Baseline(tests = [tc], coverage = Some(value = cov), buildMillis = 1, testMillis = 2, artifactHash = None)
     dl = Deadline(millis = 100)
     mr = MutantResult(mutant = mu, status = NoCoverage, durationMillis = 1, cached = false)
-    sc = Score(killed = 1, timeout = 0, survived = 0, noCoverage = 0, compileErrors = 0, runtimeErrors = 0, ignored = 0, mutationScore = Some(value = 100.0), coveredScore = Some(value = 100.0))
+    sc = Score(killed = 1, timeout = 0, survived = 0, noCoverage = 0, undecided = 0, compileErrors = 0, runtimeErrors = 0, ignored = 0, mutationScore = Some(value = 100.0), coveredScore = Some(value = 100.0))
     gi = GeneratorInfo(name = "g", version = "1", modelVersion = 1, languages = [], suffixes = [], operators = [op], schemata = false)
     ri = RunnerInfo(name = "r", version = "1", modelVersion = 1, perTestCoverage = false, testSelection = false, testAttribution = false, artifactHash = false, distinguishesBuild = false)
     ws = Workspace(root = "/tmp/w", worker = 0)
@@ -146,7 +146,7 @@ testAllProtocolMessagesRoundTrip () =
                     expect (listLength c1.generatorReplies) 4
                     expect (listLength c1.runnerRequests) 4
                     expect (listLength c1.runnerReplies) 9
-                    expect (listLength c1.events) 12
+                    expect (listLength c1.events) 13
                     encoded = encodeCorpus c1 ?: ""
                     match decodeCorpus encoded
                         Error msg => expect msg "re-decoded corpus"
@@ -168,11 +168,11 @@ testProtocolVersionAndRefusals () =
     expectCases(decodeGeneratorReplyChecked, [genDescJson 99], "version")
     expectCases(decodeGeneratorReplyChecked, ["{\"GeneratorRefused\":\"bad hash\"}"], "refused")
     expectCases(decodeGeneratorReplyChecked, ["{broken", "{\"Unknown\":1}", "{\"Generated\":{},\"Woven\":{}}"], "malformed")
-    expectCases(decodeGeneratorReplyChecked, [genDescJson 2, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
+    expectCases(decodeGeneratorReplyChecked, [genDescJson 3, "{\"Generated\":{\"mutants\":[],\"skipped\":[]}}", "{\"Woven\":{\"file\":\"a\",\"content\":\"b\",\"switchVariable\":\"M\"}}"], "ok")
     expectCases(decodeRunnerReplyChecked, [runDescJson 0], "version")
     expectCases(decodeRunnerReplyChecked, ["{\"RunnerRefused\":\"missing root\"}"], "refused")
     expectCases(decodeRunnerReplyChecked, ["42"], "malformed")
-    expectCases(decodeRunnerReplyChecked, [runDescJson 2, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
+    expectCases(decodeRunnerReplyChecked, [runDescJson 3, "{\"BaselineDone\":{\"tests\":[],\"coverage\":null,\"buildMillis\":1,\"testMillis\":2,\"artifactHash\":null}}", "{\"BaselineRed\":{\"failedTestIds\":[],\"output\":\"\"}}", "{\"RunDone\":{\"Passed\":{\"ids\":[]}}}"], "ok")
 
 mutantJson confPart =
     "{\"id\":\"a\",\"file\":\"b\",\"span\":{\"startByte\":0,\"endByte\":1,\"startLine\":1,\"startColumn\":1,\"endLine\":1,\"endColumn\":2},\"original\":\"x\",\"replacement\":\"y\",\"operatorId\":\"o\",\"generator\":\"g\",\"description\":\"d\"${confPart}}"

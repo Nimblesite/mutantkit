@@ -300,7 +300,7 @@ testRunWorkerBudgetAndLargeProject () =
     budgetRun = freshDir "${base}/budget-run"
     scratch = "${budgetRun}/workspace"
     ws = makeWorkspace(project, scratch, 0, []) ?: Workspace(root = "", worker = 0)
-    cmds = Commands(build = ["true"], test = ["sh", "-c", "grep -q 'a + b' calc.src"])
+    cmds = testCommands(["true"], ["sh", "-c", "grep -q 'a + b' calc.src"])
     args = RunArgs(root = project, out = budgetRun, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], commands = cmds, jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, generatorMillis = 5000)
     ctx = RunContext(scratch = scratch, workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = budgetRun, realOut = canonical budgetRun ?: budgetRun)
     res = runWorkerPoolWithBudget(args, ctx, [], [killer ()], \(_, _) => 1)

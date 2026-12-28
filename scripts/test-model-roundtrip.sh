@@ -110,7 +110,7 @@ before=$(git status --porcelain -- "$conform")
   --exclude 'test_*.py' --threshold 70 --generator "$python_gen_bin" --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | LC_ALL=C sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
-grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
+grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-run/events.jsonl" | tr -d '\r' > "$work/conform-survivors.txt"
@@ -168,9 +168,9 @@ echo "==> Step 9: Osprey ML (.ospml) and Default (.osp) flavor conformance fixtu
 "$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
 ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
 run_osprey_conform ml tests/fixtures/conform/osprey osprey-ml .ospml \
-  "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
+  "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"
 run_osprey_conform default tests/fixtures/conform/osprey-default osprey .osp \
-  "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
+  "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"
 
 echo "==> Step 10: Rank 1 C (libclang) conformance fixture driven by \`mutantkit run\` and proved by oracle [GENERATOR-C] [CONFORM-SUITE]"
 "$osprey_bin" build src/osprey/packages/generator-c/cli --warnings-as-errors -o "$work/mutantkit-c${exe}"
@@ -182,7 +182,7 @@ c_before=$(git status --porcelain -- "$c_conform")
   --source pricing.c --threshold 80 --generator "$c_gen_bin" --build cc -std=c11 -o test_pricing pricing.c test_pricing.c --test sh test.sh | tr -d '\r' > "$work/c-conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/c-conform-run.txt" | LC_ALL=C sort > "$work/c-conform-run-survivors.txt"
 diff -u "$c_conform/survivors.txt" "$work/c-conform-run-survivors.txt"
-grep -qx "MutantKit: 20 mutants in 1 file: 17 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/c-conform-run.txt"
+grep -qx "MutantKit: 20 mutants in 1 file: 17 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored" "$work/c-conform-run.txt"
 [ "$(git status --porcelain -- "$c_conform")" = "$c_before" ] || { echo "mutantkit run changed the C project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/c-conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$c_conform/project" "$work/c-conform-run/events.jsonl" \

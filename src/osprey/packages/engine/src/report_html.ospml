@@ -83,6 +83,7 @@ htmlStatusDetail status =
         Survived t => joinPrefixed("passed: ", t.ids)
         NoCoverage => ""
         Timeout d => "deadline ${d.millis} ms"
+        Undecided why => why
         CompileError why => why
         RuntimeError why => why
         Ignored reason => skipText reason
@@ -154,7 +155,7 @@ statCard row =
     "<div class=\"mk-stat\"><span class=\"mk-stat-val mk-mono\">${row.count}</span>${badgeTag row.name}</div>"
 
 summaryHtml(events, s) =
-    rows = [StatRow(name = "Killed", count = s.killed), StatRow(name = "Timeout", count = s.timeout), StatRow(name = "Survived", count = s.survived), StatRow(name = "NoCoverage", count = s.noCoverage), StatRow(name = "CompileError", count = s.compileErrors), StatRow(name = "RuntimeError", count = s.runtimeErrors), StatRow(name = "Ignored", count = s.ignored)]
+    rows = [StatRow(name = "Killed", count = s.killed), StatRow(name = "Timeout", count = s.timeout), StatRow(name = "Survived", count = s.survived), StatRow(name = "NoCoverage", count = s.noCoverage), StatRow(name = "Undecided", count = s.undecided), StatRow(name = "CompileError", count = s.compileErrors), StatRow(name = "RuntimeError", count = s.runtimeErrors), StatRow(name = "Ignored", count = s.ignored)]
     stats = joinWith(mapList rows statCard, "")
     "<section class=\"mk-panel mk-summary\" aria-label=\"Mutation summary\"><div class=\"mk-scores\"><div class=\"mk-score-main\"><div class=\"mk-label\">Mutation score</div><div class=\"mk-score-val mk-mono\">${percentText s.mutationScore}</div>${scoreMeter s.mutationScore}<div class=\"mk-score-sub mk-mono\">Covered score: <strong>${percentText s.coveredScore}</strong> · ${totalOf s} mutants${filesNote events}</div></div><div class=\"mk-stats\">${stats}</div></div></section>"
 

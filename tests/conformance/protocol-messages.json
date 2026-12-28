@@ -44,7 +44,7 @@
       "GeneratorDescribed": {
         "name": "sample-generator",
         "version": "0.1.0",
-        "modelVersion": 2,
+        "modelVersion": 3,
         "languages": ["alpha", "beta"],
         "suffixes": [".src", ".mod"],
         "operators": [
@@ -355,7 +355,7 @@
       "RunnerDescribed": {
         "name": "sample-runner",
         "version": "0.1.0",
-        "modelVersion": 2,
+        "modelVersion": 3,
         "perTestCoverage": true,
         "testSelection": true,
         "testAttribution": true,
@@ -437,7 +437,7 @@
           {
             "name": "sample-generator",
             "version": "0.1.0",
-            "modelVersion": 2,
+            "modelVersion": 3,
             "languages": ["alpha"],
             "suffixes": [".src"],
             "operators": [],
@@ -447,7 +447,7 @@
         "runner": {
           "name": "sample-runner",
           "version": "0.1.0",
-          "modelVersion": 2,
+          "modelVersion": 3,
           "perTestCoverage": false,
           "testSelection": false,
           "testAttribution": false,
@@ -628,6 +628,31 @@
     {
       "MutantFinished": {
         "mutant": {
+          "id": "4444555566667777",
+          "file": "src/math.src",
+          "span": {
+            "startByte": 4,
+            "endByte": 5,
+            "startLine": 2,
+            "startColumn": 3,
+            "endLine": 2,
+            "endColumn": 4
+          },
+          "original": "-",
+          "replacement": "+",
+          "operatorId": "core/arithmetic.swap",
+          "generator": "sample-generator",
+          "description": "proof stopped checking",
+          "confidence": null
+        },
+        "status": { "Undecided": "the check failed and nothing showed a statement false" },
+        "durationMillis": 8,
+        "cached": false
+      }
+    },
+    {
+      "MutantFinished": {
+        "mutant": {
           "id": "5555666677778888",
           "file": "src/math.src",
           "span": {
@@ -657,6 +682,7 @@
           "timeout": 1,
           "survived": 2,
           "noCoverage": 2,
+          "undecided": 0,
           "compileErrors": 1,
           "runtimeErrors": 0,
           "ignored": 3,
@@ -673,6 +699,7 @@
           "timeout": 0,
           "survived": 0,
           "noCoverage": 0,
+          "undecided": 0,
           "compileErrors": 0,
           "runtimeErrors": 0,
           "ignored": 2,

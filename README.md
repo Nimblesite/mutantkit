@@ -55,11 +55,28 @@ Survivors (3):
   SURVIVED calc.py:2:14 core/relational.boundary: `&lt;` -&gt; `&lt;=`
   SURVIVED calc.py:4:14 core/relational.boundary: `&gt;` -&gt; `&gt;=`
   SURVIVED calc.py:10:16 core/relational.boundary: `&gt;=` -&gt; `&gt;`
-MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored
+MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored
 Mutation score 72.7% (covered 72.7%)
 Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code></pre>
 
 <p>Open <code>run-folder/mutation-report.html</code> in any browser for the offline self-contained HTML report (survivors first, both scores, per-file totals, and every file's source with every mutant at its line). <code>--build</code> must be the real compiler or syntax check, so a mutant that does not compile is a compile error and never a kill. For C code the generator is <code>mutantkit-c</code> (built from <code>src/osprey/packages/generator-c/cli</code>); for Osprey code it is <code>mutantkit-ospreyast --compiler osprey</code> (built from <code>src/osprey/packages/generator-osprey/cli</code>). <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> rebuilds both reports and prints a finished run again.</p>
+
+<h3>Proofs</h3>
+
+<p>Three more commands put proofs in front of the tests (<a href="docs/specs/proofs.md">spec</a>). A Lean generator and checker are <a href="docs/plans/proofs.md">planned</a>; until then the commands are yours to supply.</p>
+
+<pre><code>mutantkit run &lt;project&gt; run-folder &lt;language&gt; &lt;suffix&gt; \
+  --generator &lt;generator&gt; \
+  --build &lt;build&gt; \
+  --prove &lt;check the proofs&gt; --refute &lt;find an input that makes a statement false&gt; \
+  --test &lt;run the tests&gt; \
+  --empty-check &lt;fail if a proof or test still passes with the code taken away&gt;</code></pre>
+
+<ul>
+<li><b>The empty check runs first.</b> If <code>x = x</code> or <code>expect(true)</code> is in there, the run stops before the first mutant and names it.</li>
+<li><b>Each mutant meets the proofs before the tests.</b> A mutant a proof kills never reaches the tests.</li>
+<li><b>Only a counterexample kills.</b> A proof that merely stops checking is <code>undecided</code>: it is not a kill and it is outside the score.</li>
+</ul>
 
 <h2>Where it is going</h2>
 

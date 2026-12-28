@@ -105,9 +105,7 @@ Each mutant is caught by a proof, caught by a test, undecided or caught by neith
 
 ## The command runner [PROVER-COMMAND]
 
-**Design, not built.** Every item is open in the [plan](../plans/proofs.md); today the `command` runner has `--build` and `--test` only.
-
-The `command` runner ([RUNNER-COMMAND]) will take three more commands, all optional. With none it behaves as it does today.
+The `command` runner ([RUNNER-COMMAND]) takes three more commands, all optional. With none it behaves as before.
 
 `--build <argv> [--prove <argv> [--refute <argv>]] --test <argv> [--empty-check <argv>]`
 

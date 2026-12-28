@@ -212,7 +212,7 @@ filesNote events =
         false => " in ${counted(n, "file")}"
 
 countsLine(s, events) =
-    "${totalOf s} mutants${filesNote events}: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
+    "${totalOf s} mutants${filesNote events}: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.undecided} undecided, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
 
 runtimeHonestyLines s =
     match runtimeErrorsHonest s
