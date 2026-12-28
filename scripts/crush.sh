@@ -50,6 +50,7 @@ while read -r theorem; do
     echo "THEOREM $theorem"
     printf '%s\n' "$said" | awk -F'\t' '$3 == "true" { print "  LET THROUGH " $2 ": no input that osprey'"'"'s proof-guard tried makes the statement false" }'
     echo "VERDICT $theorem: STAYS TRUE FOR USELESS CODE"
+    echo "Verdict: Bullshit Proof ($theorem)"
     failed=1
   elif [ -n "$said" ] && ! printf '%s\n' "$said" | awk -F'\t' '$3 != "false" { found = 1 } END { exit !found }'; then
     echo "THEOREM $theorem"
@@ -67,6 +68,7 @@ if [ -s "$work/open" ]; then
   # A lemma that names no code is not refused here: whether real code refers to it is another check [PROVER-REAL].
   wanted=$(wc -l < "$work/open")
   [ "$(grep -c '^VERDICT ' "$work/second" || true)" -eq "$wanted" ] || { echo "the second look gave no verdict for some theorem" >&2; exit 2; }
+  sed -n 's/^VERDICT \(.*\): STAYS TRUE FOR USELESS CODE$/Verdict: Bullshit Proof (\1)/p' "$work/second"
   ! grep -q '^VERDICT .*: \(STAYS TRUE FOR USELESS CODE\|UNDECIDED\)$' "$work/second" || failed=1
 fi
 echo "Lean only: no verdict here was replayed in Osprey's kernel [KERNEL-CLASHES]"

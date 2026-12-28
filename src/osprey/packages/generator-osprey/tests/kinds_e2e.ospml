@@ -19,7 +19,7 @@ countFor(muts, opId) = "${listLength (filterList muts (\m => m.operatorId == opI
 rowsHold(compiler, dir, flavor, rel, lang, src, rows) =
     writeEntry(dir, rel, src)
     muts = generateFlavorMutants(compiler, dir, flavor, fileEntryText(rel, src, lang), mapList rows (\row => listGet row 0 ?: ""))
-    forEachList rows (\row => expect (listConcat [listGet row 0 ?: ""] (opPairsFor(muts, listGet row 0 ?: ""))) row)
+    expect (mapList rows (\row => listConcat [listGet row 0 ?: ""] (opPairsFor(muts, listGet row 0 ?: "")))) rows
     muts
 
 checkKinds(compiler, dir, flavor, rel, lang, src) =
@@ -66,8 +66,8 @@ checkOperatorsFlag(compiler, dir) =
     expect (cliOperators all) ["core/arithmetic.swap", "core/relational.boundary", "core/relational.negate", "core/logical.swap", "core/arithmetic.extended", "core/relational.flip", "core/literal.boolean", "core/unary.remove", "core/literal.integer", "core/parameter.swap", "core/argument.swap", "core/call.unwrap", "core/unary.insert", "core/arithmetic.remove", "core/relational.remove", "core/logical.remove"]
     sf = fileEntryText("kinds.ospml", kindsMlFixture (), "osprey-ml")
     cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = "ml"), operators = ["core/literal.integer", "core/call.unwrap"])
-    job = \ids => Generate(_0 = GenerateJob(root = dir, files = [sf], operatorIds = ids))
-    replies = runBatch(cfg, [job [], job ["core/argument.swap"], StopGenerator])
+    jobs = mapList [[], ["core/argument.swap"]] (\ids => Generate(_0 = GenerateJob(root = dir, files = [sf], operatorIds = ids)))
+    replies = runBatch(cfg, listAppend jobs StopGenerator)
     byFlag = genMutantsAt(replies, 0)
     expect [countFor(byFlag, "core/literal.integer"), countFor(byFlag, "core/call.unwrap"), "${listLength byFlag}"] ["11", "2", "13"]
     named = genMutantsAt(replies, 1)

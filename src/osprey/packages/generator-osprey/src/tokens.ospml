@@ -42,12 +42,15 @@ numberTok(source, pos, n) =
         false => 0
     fracEnd = scanWhile(source, wrapAdd digitsEnd dot, n, isDigitByte)
     wordEnd = scanWhile(source, fracEnd, n, isWordByte)
-    match wordEnd > fracEnd
-        true => mkTok(source, "o", pos, wordEnd)
-        false =>
-            match fracEnd > digitsEnd
-                true => mkTok(source, "f", pos, fracEnd)
-                false => mkTok(source, "i", pos, digitsEnd)
+    // Nothing follows the digits unless it was scanned, so the token always ends where the last scan stopped.
+    spelling = [wordEnd > fracEnd, fracEnd > digitsEnd]
+    mkTok(source, numberKind spelling, pos, wordEnd)
+
+numberKind spelling =
+    match spelling
+        [true, _] => "o"
+        [false, true] => "f"
+        _ => "i"
 
 twoByteOperators () = ["||", "&&", "==", "!=", "<=", ">=", "=>", "->", "<-", "|>", "?:", "::"]
 
