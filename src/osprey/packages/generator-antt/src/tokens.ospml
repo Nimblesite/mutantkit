@@ -100,9 +100,10 @@ readTokFile root =
     use self <- andThen (textAt(root, "file"))
     use _ <- andThen (jsonReqList(root, "diagnostics", readDiagnostic))
     use toks <- andThen (jsonReqList(root, "tokens", (\t => readTok(self, t))))
-    match jsonOptField(root, "refused", jsonExpectObject)
-        Success None => Success(value = TokFile(self = self, toks = toks))
-        _ => Error(message = "antt refused the file")
+    use refused <- andThen (jsonOptField(root, "refused", (\why => Success(value = why))))
+    match refused
+        None => Success(value = TokFile(self = self, toks = toks))
+        Some _ => Error(message = "antt refused the file")
 
 readTokens(antt, absPath, label) =
     argv = ["tokens", "--step-limit", stepLimit (), "--type-limit", typeLimitBytes (), absPath]
