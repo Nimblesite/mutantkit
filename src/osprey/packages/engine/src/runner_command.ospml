@@ -39,7 +39,7 @@ defaultRefuteMillis () = 60000
 testCommands(build, test) = Commands(build = build, prove = [], refute = [], refuteMillis = defaultRefuteMillis (), test = test, emptyCheck = [], tests = [])
 
 commandsWith(c, refuteMillis, tests) =
-    Commands(build = c.build, prove = c.prove, refute = c.refute, refuteMillis = refuteMillis, test = c.test, emptyCheck = c.emptyCheck, tests = tests)
+    c(refuteMillis = refuteMillis, tests = tests)
 
 // It has no capabilities, so it is slow and exact. It tells a build failure from a test failure by its build command.
 commandRunnerInfo version =
@@ -274,7 +274,7 @@ testStage(capture, commands, deadlines, cwd, buildMillis, proveMillis) =
 // undecided, never survived [PROVER-UNDECIDED].
 undecidedUnlessTestsDecide(why, timed) =
     match timed.verdict
-        Survived _ => Timed(verdict = Undecided(_0 = why), buildMillis = timed.buildMillis, testMillis = timed.testMillis, proveMillis = timed.proveMillis)
+        Survived _ => timed(verdict = Undecided(_0 = why))
         _ => timed
 
 // Each mutant meets the proofs first. One a proof kills never reaches the tests; one the proofs pass or cannot decide

@@ -150,7 +150,7 @@ matchSuppressionAcc(remaining, startLine, endLine, operatorId, slug, seen) =
         [head, ...tail] =>
             match directiveMatches(head, startLine, endLine, operatorId, slug)
                 true =>
-                    updated = Directive(commentLine = head.commentLine, targetLine = head.targetLine, target = head.target, reason = head.reason, matched = true)
+                    updated = head(matched = true)
                     SuppressionHit(directives = listConcat (listAppend seen updated) tail, suppression = Some(value = Suppression(reason = head.reason, by = "comment")))
                 false => matchSuppressionAcc(tail, startLine, endLine, operatorId, slug, listAppend seen head)
 

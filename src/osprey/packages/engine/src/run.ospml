@@ -77,8 +77,7 @@ baselineTest id = TestCase(id = id, name = id, file = None, baselineMillis = 0)
 baselineOf(timed, tests) =
     BaselineFinished(_0 = Baseline(tests = mapList tests baselineTest, coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
 
-contextWith(ctx, commands, deadlines, events) =
-    RunContext(scratch = ctx.scratch, workspace = ctx.workspace, commands = commands, deadlines = deadlines, files = ctx.files, events = events, out = ctx.out, realOut = ctx.realOut)
+contextWith(ctx, commands, deadlines, events) = ctx(commands = commands, deadlines = deadlines, events = events)
 
 // Append one event to the run folder's events file.
 recordEvent(ctx, e) =

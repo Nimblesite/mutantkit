@@ -189,13 +189,7 @@ seenStep(acc, m) =
 duplicateRefusal mutants =
     (foldList mutants (SeenMutants(ids = Map (), edits = Map (), refusal = None)) seenStep).refusal
 
-asciiFrom(text, i, n) =
-    match i >= n
-        true => true
-        false =>
-            match (byteAt text i ?: 0) < 128
-                true => asciiFrom(text, wrapAdd i 1, n)
-                false => false
+asciiFrom(text, i, n) = scanWhile(text, i, n, \b => b < 128) >= n
 
 // Osprey has no Unicode normalization builtin yet (osprey#785), so non-ASCII paths normalize to NFC via core `perl`
 // only when an exact byte match fails [SAFETY-INPUT] [DEPEND-OSPREY].
@@ -217,8 +211,7 @@ resolveFilePath(files, path) =
                 [only] => Some(value = only.path)
                 _ => None
 
-withFile(m, path) =
-    Mutant(id = m.id, file = path, span = m.span, original = m.original, replacement = m.replacement, operatorId = m.operatorId, generator = m.generator, description = m.description, confidence = m.confidence)
+withFile(m, path) = m(file = path)
 
 resolveMutant(files, m) =
     match resolveFilePath(files, m.file)

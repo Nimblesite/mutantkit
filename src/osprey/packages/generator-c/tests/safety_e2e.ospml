@@ -16,7 +16,7 @@ testCSafetyAndEdgeCases () =
     macroSrc = "#define ADD(a, b) ((a) + (b))\nint m(int x, int y) {\n    if (0) x = y + 1;\n    return ADD(x, y);\n}\n"
     badSrc = "int broken( { return 1; }\n"
     unusedSrc = "// mutantkit: ignore core/arithmetic.swap -- none here\nint u(void) { return 0; }\n"
-    writeSpecs(dir, [FileSpec(fileName = "empty.c", body = emptySrc), FileSpec(fileName = "macro.c", body = macroSrc), FileSpec(fileName = "bad.c", body = badSrc), FileSpec(fileName = "unused.c", body = unusedSrc)])
+    writeTexts(dir, [["empty.c", emptySrc], ["macro.c", macroSrc], ["bad.c", badSrc], ["unused.c", unusedSrc]])
     gen = unwrapGen (replyAt(runCReqs([], [defaultGenReq(dir, [fileEntryText("empty.c", emptySrc, "c"), fileEntryText("macro.c", macroSrc, "c")]), StopGenerator]), 0))
     expect [listLength (mutantsForFile(gen.mutants, "empty.c")) == 0, hasMutantAt(gen.mutants, 1, "core/arithmetic.swap"), hasEquivAtLine(gen.skipped, 3)] [true, false, true]
     expectErrContaining(parseCFileWithFlags("${dir}/does-not-exist.c", "does-not-exist.c", ["-std=c11"]), "libclang failed to parse")

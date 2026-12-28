@@ -8,7 +8,7 @@ verifyOneProcessIsolation dir =
     aSrc = "raise SystemExit('NEVER_EXEC')\nx = 1 + 2\n"
     bSrc = "y = 3 - 4\n"
     cSrc = "z = True\n"
-    writeSpecs(dir, [FileSpec(fileName = "ast.py", body = "raise RuntimeError('SHADOWED_AST')\n"), FileSpec(fileName = "a.py", body = aSrc), FileSpec(fileName = "b.py", body = bSrc), FileSpec(fileName = "c.py", body = cSrc)])
+    writeTexts(dir, [["ast.py", "raise RuntimeError('SHADOWED_AST')\n"], ["a.py", aSrc], ["b.py", bSrc], ["c.py", cSrc]])
     files = [fileEntryText("a.py", aSrc, "python"), fileEntryText("b.py", bSrc, "python"), fileEntryText("c.py", cSrc, "python")]
     replies = runPyReqs(wrapper, [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
     expect (listLength (genMutantsAt(replies, 0))) 3

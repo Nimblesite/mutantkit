@@ -62,15 +62,13 @@ scanOperators(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
     match binaries
         [] => Success(value = acc)
         [site, ...tail] =>
-            match positionToByte(source, lineStarts, site.line, site.column, useChars)
-                None => Error(message = "invalid operator position ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                Some start =>
-                    endPos = wrapAdd start (byteLength site.op)
-                    match verifySpanBytes(source, start, endPos, site.op)
-                        false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                        true =>
-                            next = OperatorScan(edits = listConcat acc.edits (candidatesForSite(site, start, endPos, enabled)), bytes = mapSet(acc.bytes, "${start}", true))
-                            scanOperators(relPath, source, lineStarts, useChars, tail, enabled, next)
+            use start <- andThen (placeOf("operator", relPath, source, lineStarts, LineCol(line = site.line, col = site.column), useChars))
+            endPos = wrapAdd start (byteLength site.op)
+            match verifySpanBytes(source, start, endPos, site.op)
+                false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
+                true =>
+                    next = OperatorScan(edits = listConcat acc.edits (candidatesForSite(site, start, endPos, enabled)), bytes = mapSet(acc.bytes, "${start}", true))
+                    scanOperators(relPath, source, lineStarts, useChars, tail, enabled, next)
 
 processPreparedFile(cfg, jf, enabled, acc) =
     file = jf.sourceFile

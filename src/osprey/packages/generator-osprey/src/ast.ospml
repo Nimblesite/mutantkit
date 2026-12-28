@@ -5,8 +5,10 @@ type BinarySite =
     column : int
     op : string
 
-// The top-level statements that start on one line, and the unpositioned ones that follow them.
+// The top-level statements that start on one line, and the unpositioned ones that follow them. `leadStart` is where the
+// signature line above the first one starts, or `groupStart` when it has none.
 type StmtGroup =
+    leadStart : int
     groupStart : int
     positioned : bool
     groupStmts : List<Json>
@@ -74,16 +76,20 @@ sameBinarySite(a, b) = a.line == b.line && a.column == b.column && a.op == b.op
 sortDedupBinaries sites =
     dedupSortedAcc(listSortBy(sites, compareBinarySite), None, (\(a, b) => sameBinarySite(a, b)), [])
 
+// The byte of a place in the tree, or the refusal of a place that the file does not have.
+placeOf(what, relPath, source, lineStarts, place, useChars) =
+    match positionToByte(source, lineStarts, place.line, place.col, useChars)
+        None => Error(message = "invalid ${what} position ${place.line}:${place.col} in --ast-json for '${relPath}'")
+        Some start => Success(value = start)
+
 parseCommentItem(item, relPath, source, lineStarts) =
     use lc <- andThen (readLineCol(item, relPath))
     use text <- andThen (mapErr(jsonReqField(item, "text", jsonText), \_ => "invalid comment.text in --ast-json for '${relPath}'"))
-    match positionToByte(source, lineStarts, lc.line, lc.col, false)
-        None => Error(message = "invalid comment position ${lc.line}:${lc.col} in --ast-json for '${relPath}'")
-        Some start =>
-            endPos = wrapAdd start (byteLength text)
-            match endPos <= byteLength source && (substring(source, start, endPos) ?: "") == text
-                true => Success(value = ByteRange(lo = start, hi = endPos))
-                false => Error(message = "comment span mismatch at ${lc.line}:${lc.col} in --ast-json for '${relPath}'")
+    use start <- andThen (placeOf("comment", relPath, source, lineStarts, lc, false))
+    endPos = wrapAdd start (byteLength text)
+    match endPos <= byteLength source && (substring(source, start, endPos) ?: "") == text
+        true => Success(value = ByteRange(lo = start, hi = endPos))
+        false => Error(message = "comment span mismatch at ${lc.line}:${lc.col} in --ast-json for '${relPath}'")
 
 collectCommentsAcc(items, relPath, source, lineStarts, acc) =
     match items
@@ -134,7 +140,12 @@ joinGroup(cur, start, stmt) =
     positioned = match start
         Some _ => true
         None => cur.positioned
-    StmtGroup(groupStart = cur.groupStart, positioned = positioned, groupStmts = listAppend cur.groupStmts stmt)
+    cur(positioned = positioned, groupStmts = listAppend cur.groupStmts stmt)
+
+leadStartOf(stmt, lineStarts, start) =
+    match signatureLine stmt
+        0 => start
+        line => listGet lineStarts (wrapSub line 1) ?: start
 
 // A statement the compiler gives no position joins the group of the statement before it.
 collectGroups(stmts, relPath, lineStarts, done, cur) =
@@ -144,7 +155,7 @@ collectGroups(stmts, relPath, lineStarts, done, cur) =
             use start <- andThen (stmtStart(head, relPath, lineStarts))
             opened = newGroupStart(start, cur)
             match opened >= 0
-                true => collectGroups(tail, relPath, lineStarts, listAppend done cur, StmtGroup(groupStart = opened, positioned = true, groupStmts = [head]))
+                true => collectGroups(tail, relPath, lineStarts, listAppend done cur, StmtGroup(leadStart = leadStartOf(head, lineStarts, opened), groupStart = opened, positioned = true, groupStmts = [head]))
                 false => collectGroups(tail, relPath, lineStarts, done, joinGroup(cur, start, head))
 
 buildEnclosingRanges(starts, idx, total, source, comments, acc) =
@@ -156,12 +167,28 @@ buildEnclosingRanges(starts, idx, total, source, comments, acc) =
             endPos = trimTrailingComments(source, start, rawEnd, comments)
             buildEnclosingRanges(starts, wrapAdd idx 1, total, source, comments, listAppend acc (ByteRange(lo = start, hi = endPos)))
 
+// The heading of a namespace or a module: its place, and no code.
+headingOf stmt = JsonObject [JsonMember "position" (jsonChild(stmt, "position"))]
+
+// What a module holds, without the `export` around it.
+declarationOf item =
+    match jsonField item "declaration"
+        Success inner => inner
+        Error _ => item
+
+// A namespace and a module hold declarations of their own, each a statement like any other. Taken whole, they would be
+// one statement with every function in it, and none of those would be broken.
+expandInto(acc, stmt) =
+    match jsonKind stmt == "Namespace" || jsonKind stmt == "Module"
+        true => foldList (jsonItems (jsonChild(stmt, "body"))) (listAppend acc (headingOf stmt)) (\(inner, item) => expandInto(inner, declarationOf item))
+        false => listAppend acc stmt
+
 programGroups(program, relPath, lineStarts) =
     stmts = match jsonField program "statements"
         Success (JsonArray xs) => xs
         Success _ => []
         Error _ => []
-    collectGroups(stmts, relPath, lineStarts, [], StmtGroup(groupStart = 0, positioned = false, groupStmts = []))
+    collectGroups(foldList stmts [] expandInto, relPath, lineStarts, [], StmtGroup(leadStart = 0, groupStart = 0, positioned = false, groupStmts = []))
 
 enclosingOf(groups, source, comments) =
     starts = mapList (filterList groups (\g => g.positioned)) (\g => g.groupStart)

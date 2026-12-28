@@ -24,7 +24,7 @@ testCOperatorsFiltersAndStability () =
     dir = freshDir "c-ops"
     richSrc = richCFixture ()
     edgeSrc = utf8AndBoundaryCFixture ()
-    writeSpecs(dir, [FileSpec(fileName = "rich.c", body = richSrc), FileSpec(fileName = "edges.c", body = edgeSrc)])
+    writeTexts(dir, [["rich.c", richSrc], ["edges.c", edgeSrc]])
     sfRich = fileEntryText("rich.c", richSrc, "c")
     sfEdge = fileEntryText("edges.c", edgeSrc, "c")
     reqAll = defaultGenReq(dir, [sfRich, sfEdge])

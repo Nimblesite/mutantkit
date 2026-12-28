@@ -6,15 +6,6 @@
 isPlainHtmlByte b =
     (b >= 32 && b < 127 && b != 38 && b != 60 && b != 62 && b != 34 && b != 39) || b == 9 || b == 10
 
-// Advance `i` while `pred` holds on the byte at `i`, bounding at `n`.
-scanWhile(text, i, n, pred) =
-    match i >= n
-        true => i
-        false =>
-            match pred (byteAt text i ?: 0)
-                true => scanWhile(text, wrapAdd i 1, n, pred)
-                false => i
-
 // Only called for non-plain ASCII bytes (`&`, `<`, `>`, `"`, `'`, DEL, or C0 controls other than `\t`/`\n`).
 escapeHtmlSpecial(text, i) =
     b = byteAt text i ?: 0

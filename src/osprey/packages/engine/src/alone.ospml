@@ -53,7 +53,7 @@ judgeAlone(a, f) =
         false => Success(value = f)
         true =>
             use ctx <- andThen (aloneContext(a, f.ctx))
-            judgeHeld(FlushState(ctx = ctx, pending = f.pending, nextIndex = f.nextIndex, results = f.results, beside = false), 0)
+            judgeHeld(f(ctx = ctx, beside = false), 0)
 
 // The proven worker set, loaded deadlines, and any downgrade note for the terminal [EXEC-LOAD] [EXEC-WORKERS].
 type ProvedPool =

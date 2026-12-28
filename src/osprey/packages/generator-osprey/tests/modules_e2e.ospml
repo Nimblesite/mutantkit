@@ -1,0 +1,35 @@
+// Code where real packages keep it: in namespaces and modules, exported, documented, with a signature line above it
+// [GENERATOR-OSPREY] [GENERATOR-OSPREY-SPANS]. The expected lists are written by hand from the operators' one-line rules.
+
+moduleFixture () =
+    "namespace shop\n\n(** Prices. (* nested - 1 *) `a - 9` is no code. *)\nmodule Price\n    (** What is off. *)\n    export type Sale =\n        cut : int\n        fn : int\n\n    export cutBy : (int, int) -> int\n    cutBy (price, cut) = price - cut\n\n    twice n = n * 7\n\nmodule Label\n    export show n = \"${dollar ()}{join ([\"a - 1\"], \"}\")} - 1\" == n\n"
+
+moduleExpected () =
+    rowsOf ["core/arithmetic.swap|*->/|-->+", "core/literal.integer|7->0|7->1|7->6|7->8", "core/parameter.swap|cut->price|price->cut", "core/arithmetic.remove|n * 7->7|n * 7->n|price - cut->cut|price - cut->price"]
+
+// Shapes that the tree words differently from the source: a name with its module, what a constructor pattern binds, `_`,
+// the rest of a list, `try`, a negative number, a record update and a field of one, and a word that only the other
+// flavor keeps for itself.
+wordsFixture () =
+    "type Cell =\n    fn : int\n\nheld r = match r\n    Success found => found - 1\n    Error _ => -5\n\ntail xs = match xs\n    [_first, ...rest] => rest\n    _ => []\n\npart b = try (7 % b) ?: 0\n\nmoved cell = cell(fn = cell.fn - 3)\n\neach (cells, fn) = mapList cells (\\_ => fn - 4)\n\ncost n = \"${dollar ()}5 ${dollar ()}{Cell { fn: 1 }}\" == n && n > 6\n"
+
+wordsExpected () =
+    rowsOf ["core/arithmetic.swap|%->*|-->+", "core/literal.integer|0->1|1->0|1->2|3->0|3->1|3->2|3->4|4->0|4->1|4->3|4->5|5->0|5->1|5->4|5->6|6->0|6->1|6->5|6->7|7->0|7->1|7->6|7->8", "core/arithmetic.remove|7 % b->7|7 % b->b|cell.fn - 3->3|cell.fn - 3->cell.fn|fn - 4->4|fn - 4->fn|found - 1->1|found - 1->found"]
+
+// Names from another module, a constructor among them, and a handler that the source really has.
+namesFixture () =
+    "namespace deep\n\nmodule Kinds\n    export type Kind = Big | Small int\n\n    export bump n = n + 6\n\nmodule Use\n    go k = match k\n        Kinds::Small n => Kinds::bump n * 2\n        Kinds::Big => 3\n\neffect Clock\n    control now : int => int\n\ntimed () =\n    handle Clock\n        now step => resume (step - 8)\n    perform Clock.now 9 + 1\n\ntyped (x : int) = 0\n"
+
+namesExpected () =
+    rowsOf ["core/arithmetic.swap|*->/|+->-|-->+", "core/literal.integer|0->1|1->0|1->2|2->0|2->1|2->3|3->0|3->1|3->2|3->4|6->0|6->1|6->5|6->7|8->0|8->1|8->7|8->9|9->0|9->1|9->10|9->8", "core/arithmetic.remove|Kinds::bump n * 2->2|Kinds::bump n * 2->Kinds::bump n|n + 6->6|n + 6->n|perform Clock.now 9 + 1->(perform Clock.now 9)|perform Clock.now 9 + 1->1|step - 8->8|step - 8->step"]
+
+testCodeInModules () =
+    compiler = pinnedCompiler ()
+    dir = freshDir "modules"
+    inModules = rowsHold(compiler, dir, "ml", "price.ospml", "osprey-ml", moduleFixture (), moduleExpected ())
+    _ = rowsHold(compiler, dir, "ml", "words.ospml", "osprey-ml", wordsFixture (), wordsExpected ())
+    _ = rowsHold(compiler, dir, "ml", "names.ospml", "osprey-ml", namesFixture (), namesExpected ())
+    // Both operands of one swap: `price` and `cut` are used once each, and nothing in a comment, a text or a type is touched.
+    expect (listLength inModules) 12
+    expect (listLength (filterList inModules (\m => m.original == "9"))) 0
+    dropResult (removeTree dir)

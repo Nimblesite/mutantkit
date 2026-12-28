@@ -27,9 +27,16 @@ runExitCode(prog, argv) =
 
 replyAt(replies, idx) = listGet replies idx ?: GeneratorRefused(_0 = "missing reply")
 
+// What a generator says to a job of one file.
+replyToFile(runReqs, root, sf, ops) =
+    replyAt(runReqs [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = ops)), StopGenerator], 0)
+
 type FileSpec =
     fileName : string
     body : string
+
+// Writes each `[name, text]` under `dir`.
+writeTexts(dir, rows) = forEachList rows (\row => writeEntry(dir, strAt(row, 0), strAt(row, 1)))
 
 writeSpecs(dir, specs) =
     forEachList specs (\s => writeEntry(dir, s.fileName, s.body))
@@ -249,7 +256,7 @@ emptyMutant () =
     Mutant(id = "", file = "", span = Span(startByte = 0, endByte = 0, startLine = 0, startColumn = 0, endLine = 0, endColumn = 0), original = "", replacement = "", operatorId = "", generator = "", description = "", confidence = None)
 
 mutantWith(m, file, orig, repl) =
-    Mutant(id = m.id, file = file, span = m.span, original = orig, replacement = repl, operatorId = m.operatorId, generator = m.generator, description = m.description, confidence = m.confidence)
+    m(file = file, original = orig, replacement = repl)
 
 writeProbe(dir, rel, text) =
     probe = "${dir}/probe_${replace(rel, "/", "_") ?: rel}"

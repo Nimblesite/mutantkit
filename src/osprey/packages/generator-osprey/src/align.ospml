@@ -30,14 +30,18 @@ noSpan () = TokSpan(first = -1, last = -1)
 
 hasSpan span = span.first >= 0
 
-pairAt(pairs, i) = listGet pairs i ?: LeafPair(atom = Atom(key = "", role = ""), tok = noTok (), tokIndex = -1)
+noAtom () = Atom(key = "", role = "")
 
+pairAt(pairs, i) = listGet pairs i ?: LeafPair(atom = noAtom (), tok = noTok (), tokIndex = -1)
+
+// A word that is a keyword in one flavor is a name in another, so it is passed over only where the tree has no such name.
 pairLeaf(toks, idx, atoms, binaryOps, acc, tok, key) =
-    match atoms
-        [] => None
-        [atom, ...rest] =>
-            match atom.key == key
-                true => pairLeaves(toks, wrapAdd idx 1, rest, binaryOps, listAppend acc (LeafPair(atom = atom, tok = tok, tokIndex = idx)))
+    next = listGet atoms 0 ?: noAtom ()
+    match next.key == key
+        true => pairLeaves(toks, wrapAdd idx 1, listDrop atoms 1, binaryOps, listAppend acc (LeafPair(atom = next, tok = tok, tokIndex = idx)))
+        false =>
+            match isKeyword tok
+                true => pairLeaves(toks, wrapAdd idx 1, atoms, binaryOps, acc)
                 false => None
 
 // Every leaf token against every leaf of the tree, in order. One name or literal out of place and there is no pairing.
@@ -114,9 +118,11 @@ withEmptyCall(toks, span, range) =
         true => TokSpan(first = span.first, last = wrapAdd span.last 2)
         false => span
 
-// A lambda's first leaf is its first parameter; the backslash before it is part of the lambda.
-withLambdaStart(toks, span, range) =
-    lead = match range.nodeKind == "Lambda" && isPunct(tokAt(toks, wrapSub span.first 1), "\\")
+// A lambda's first leaf is its first parameter, and the backslash before it is part of the lambda; so is the `perform`
+// before an effect's name part of whatever starts with it.
+withLeadingWord(toks, span, range) =
+    before = tokAt(toks, wrapSub span.first 1)
+    lead = match (range.nodeKind == "Lambda" && isPunct(before, "\\")) || before.text == "perform"
         true => 1
         false => 0
     TokSpan(first = wrapSub span.first lead, last = span.last)
@@ -137,7 +143,7 @@ nodeSpan(al, range) =
             span = balancedSpan(al.toks, first, last)
             match hasSpan span
                 false => span
-                true => aloneOrNone(al.toks, withLambdaStart(al.toks, withEmptyCall(al.toks, span, range), range))
+                true => aloneOrNone(al.toks, withLeadingWord(al.toks, withEmptyCall(al.toks, span, range), range))
 
 aloneOrNone(toks, span) =
     match standsAlone(toks, span)

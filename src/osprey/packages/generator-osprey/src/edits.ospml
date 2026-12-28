@@ -133,24 +133,22 @@ leafEdits(enabled, p) =
 concatMap(items, f) = foldList items [] (\(acc, item) => listConcat acc (f item))
 
 alignedEdits(source, al, enabled) =
-    leaves = concatMap(al.pairs, \p => leafEdits(enabled, p))
-    params = whenOn(parameterSwapSpec (), enabled, \s => paramEdits(al, s))
+    ofWalk = [concatMap(al.walk.bins, \b => binaryEdits(source, al, enabled, b)), concatMap(al.walk.calls, \c => callEdits(source, al, enabled, c))]
+    named = [concatMap(al.pairs, \p => leafEdits(enabled, p)), whenOn(parameterSwapSpec (), enabled, \s => paramEdits(al, s))]
     unaries = whenOn(unaryRemoveSpec (), enabled, \s => concatMap(al.walk.unaries, \u => unaryEdits(source, al, s, u)))
-    bins = concatMap(al.walk.bins, \b => binaryEdits(source, al, enabled, b))
-    calls = concatMap(al.walk.calls, \c => callEdits(source, al, enabled, c))
-    listConcat leaves (listConcat params (listConcat unaries (listConcat bins calls)))
+    foldList (listConcat named (listPrepend ofWalk unaries)) [] listConcat
 
 groupEdits(source, tokens, group, hi, binaryOps, enabled) =
     match alignGroup(tokens, group.groupStart, hi, group.groupStmts, binaryOps)
         Some al => alignedEdits(source, al, enabled)
         None => []
 
-// Each group runs to the start of the next one; the last runs to the end of the file.
+// Each group runs to the start of the next one, or of the signature line above that; the last runs to the end of the file.
 structuralEdits(source, tokens, groups, binaryOps, enabled, acc) =
     match groups
         [] => acc
         [group, ...rest] =>
             hi = match rest
                 [] => byteLength source
-                [next, ..._] => next.groupStart
+                [next, ..._] => next.leadStart
             structuralEdits(source, tokens, rest, binaryOps, enabled, listConcat acc (groupEdits(source, tokens, group, hi, binaryOps, enabled)))

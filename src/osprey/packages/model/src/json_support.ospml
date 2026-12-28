@@ -78,3 +78,9 @@ jsonPickVariant(attempts, missingMsg) =
             match head ()
                 Some res => res
                 None => jsonPickVariant(tail, missingMsg)
+
+// The first byte from `i` on that `pred` does not hold for, or `n`.
+scanWhile(text, i, n, pred) =
+    match i < n && pred (byteAt text i ?: 0)
+        true => scanWhile(text, wrapAdd i 1, n, pred)
+        false => i

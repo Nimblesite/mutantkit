@@ -12,23 +12,45 @@ isDigitByte b = b >= 48 && b <= 57
 
 isWordStartByte b = isWordByte b && !isDigitByte b
 
-scanWhile(source, pos, n, pred) =
-    match pos < n && pred (byteAt source pos ?: 0)
-        true => scanWhile(source, wrapAdd pos 1, n, pred)
-        false => pos
-
-// A string ends at the first quote that no backslash escapes; one that never ends runs to the end of the file.
+// A string ends at the first quote that no backslash escapes and no `${...}` holds; one that never ends runs to the end of
+// the file.
 scanStringEnd(source, pos, n) =
     match pos >= n
         true => n
         false =>
-            b = byteAt source pos ?: 0
-            match b == 92
-                true => scanStringEnd(source, wrapAdd pos 2, n)
-                false =>
-                    match b == 34
-                        true => wrapAdd pos 1
-                        false => scanStringEnd(source, wrapAdd pos 1, n)
+            match byteAt source pos ?: 0
+                92 => scanStringEnd(source, wrapAdd pos 2, n)
+                34 => wrapAdd pos 1
+                36 => scanStringEnd(source, holeEnd(source, wrapAdd pos 1, n, 0), n)
+                _ => scanStringEnd(source, wrapAdd pos 1, n)
+
+// The byte after what `${` opens, which may hold strings and braces of its own; `pos` itself for a plain `$`.
+holeEnd(source, pos, n, depth) =
+    match pos >= n
+        true => n
+        false =>
+            match byteAt source pos ?: 0
+                123 => holeEnd(source, wrapAdd pos 1, n, wrapAdd depth 1)
+                125 => closeHole(source, pos, n, depth)
+                34 => insideHole(pos, depth, \() => holeEnd(source, scanStringEnd(source, wrapAdd pos 1, n), n, depth))
+                _ => insideHole(pos, depth, \() => holeEnd(source, wrapAdd pos 1, n, depth))
+
+insideHole(pos, depth, next) =
+    match depth == 0
+        true => pos
+        false => next ()
+
+closeHole(source, pos, n, depth) =
+    match depth <= 1
+        true => wrapAdd pos depth
+        false => holeEnd(source, wrapAdd pos 1, n, wrapSub depth 1)
+
+// `Doc::Page::title` is one name.
+nameEnd(source, pos, n) =
+    after = scanWhile(source, pos, n, isWordByte)
+    match isPairAt(source, after, 58, 58) && isWordStartByte (byteAt source (wrapAdd after 2) ?: 0)
+        true => nameEnd(source, wrapAdd after 2, n)
+        false => after
 
 isFractionAt(source, pos, n) =
     wrapAdd pos 1 < n && (byteAt source pos ?: 0) == 46 && isDigitByte (byteAt source (wrapAdd pos 1) ?: 0)
@@ -65,11 +87,13 @@ tokenAt(source, pos, n, b) =
         true => numberTok(source, pos, n)
         false =>
             match isWordStartByte b
-                true => mkTok(source, "w", pos, scanWhile(source, pos, n, isWordByte))
+                true => mkTok(source, "w", pos, nameEnd(source, pos, n))
                 false =>
                     match b == 34
                         true => mkTok(source, "s", pos, scanStringEnd(source, wrapAdd pos 1, n))
                         false => punctTok(source, pos, n)
+
+isPairAt(source, pos, a, b) = (byteAt source pos ?: 0) == a && (byteAt source (wrapAdd pos 1) ?: 0) == b
 
 // `comments` maps the first byte of each comment the compiler reported to the byte after it.
 lexFrom(source, pos, n, comments, acc) =
@@ -80,9 +104,9 @@ lexFrom(source, pos, n, comments, acc) =
             match isAsciiSpace b
                 true => lexFrom(source, wrapAdd pos 1, n, comments, acc)
                 false =>
-                    match mapContains(comments, "${pos}")
-                        true => lexFrom(source, max (wrapAdd pos 1) (mapGet(comments, "${pos}") ?: n), n, comments, acc)
-                        false =>
+                    match mapGet(comments, "${pos}")
+                        Success after => lexFrom(source, max (wrapAdd pos 1) after, n, comments, acc)
+                        Error _ =>
                             tok = tokenAt(source, pos, n, b)
                             lexFrom(source, max (wrapAdd pos 1) tok.hi, n, comments, listAppend acc tok)
 
@@ -91,7 +115,9 @@ commentStarts ranges = foldList ranges (Map ()) (\(m, r) => mapSet(m, "${r.lo}",
 tokenize(source, commentRanges) = lexFrom(source, 0, byteLength source, commentStarts commentRanges, [])
 
 keywordWords () =
-    ["fn", "let", "mut", "match", "if", "else", "then", "type", "effect", "handle", "handler", "with", "in", "perform", "return", "import", "module", "extern", "spawn", "await", "yield", "select", "loop", "while", "for", "do", "where", "use", "test"]
+    ["fn", "let", "mut", "match", "if", "else", "then", "type", "effect", "handle", "handler", "with", "in", "perform", "return", "import", "module", "namespace", "export", "opaque", "extern", "spawn", "await", "yield", "select", "loop", "while", "for", "do", "where", "use", "test", "try", "control", "resume", "finally"]
+
+isKeyword t = t.kind == "w" && listContains (keywordWords ()) t.text
 
 isPunctIn(t, texts) = t.kind == "p" && listContains texts t.text
 
@@ -105,7 +131,8 @@ wordLeafKey text =
     match text == "true" || text == "false"
         true => Some(value = "b:${text}")
         false =>
-            match listContains (keywordWords ()) text
+            // The tree says `_` in some patterns and leaves it out of others, and there is nothing to break in it.
+            match text == "_"
                 true => None
                 false => Some(value = "id:${text}")
 

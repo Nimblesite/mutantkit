@@ -183,6 +183,15 @@ Osprey's compiler parses every flavor (default, ML, Python, TypeScript and Dart)
 
 A Dart file can therefore be mutated by two generators: dart_mutant's on any Dart, the Osprey generator on Dart that Osprey compiles. [CONFORM-SUITE] compares them on the same corpus.
 
+#### Where a node is in the file [GENERATOR-OSPREY-SPANS]
+
+`--ast-json` gives a place to a statement and a binary operator, and to little else ([osprey#790](https://github.com/Nimblesite/osprey/issues/790)). The generator finds the rest by matching the names and literals of a statement's tree, in order, with the words of its source. **One word out of place and the statement gets no edit beyond an operator swap.**
+
+- **Every declaration is a statement of its own**, also in a namespace or a module, exported or not.
+- **Not matched, because nothing in them runs:** comments, documentation, type declarations and the signature line above a function.
+- **What the compiler writes itself is left out of the tree:** the handler behind `try`, the match behind `?:`, the name behind an update of a field, `_`.
+- **The tree decides what a word is.** `fn` is a keyword in one flavor and a name in another.
+
 ### Learned generators [GENERATOR-LEARNED]
 
 A generator may propose mutants from a language model or from mined bug fixes ([Tufano2019], [Degiovanni2022], [Tip2025], [Beller2021]). Its operators have class `Learned`, are off unless named, carry a `confidence`, and are reported in their own row and never mixed into the default score. Because a model does not give the same answer twice, the mutants of a learned generator are written to the run folder in full and a rerun replays that record instead of asking again. dart_mutant's AI suggester becomes one such generator, usable for any language. The engine never calls a model.

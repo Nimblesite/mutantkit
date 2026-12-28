@@ -3,9 +3,7 @@
 runPyReqs(pythonBin, reqs) =
     runHandlerBatch(generatorName (), describeGeneratorInfo, (\j => generateJob(PyGeneratorConfig(python = pythonBin), j)), reqs)
 
-generatePyOps(pythonBin, root, sf, ops) =
-    replies = runPyReqs(pythonBin, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = ops)), StopGenerator])
-    listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
+generatePyOps(pythonBin, root, sf, ops) = replyToFile((\reqs => runPyReqs(pythonBin, reqs)), root, sf, ops)
 
 generatePyOne(pythonBin, root, sf) = generatePyOps(pythonBin, root, sf, [])
 

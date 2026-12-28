@@ -40,7 +40,7 @@ checkBadSuppressions(compiler, dir) =
     missingReason = "// mutantkit: ignore arithmetic\nfn f(a: int) -> int = a + 1\n"
     emptyTarget = "// mutantkit: ignore -- no target\nfn f(a: int) -> int = a + 1\n"
     trailingSup = "fn f(a: int) -> int = a + 1\n// mutantkit: ignore arithmetic -- no code after\n"
-    writeSpecs(dir, [FileSpec(fileName = "miss_reason.osp", body = missingReason), FileSpec(fileName = "empty_target.osp", body = emptyTarget), FileSpec(fileName = "trailing_sup.osp", body = trailingSup)])
+    writeTexts(dir, [["miss_reason.osp", missingReason], ["empty_target.osp", emptyTarget], ["trailing_sup.osp", trailingSup]])
     checkRefusedEntry(compiler, dir, "miss_reason.osp", missingReason, "missing mandatory")
     checkRefusedEntry(compiler, dir, "empty_target.osp", emptyTarget, "requires both target")
     checkRefusedEntry(compiler, dir, "trailing_sup.osp", trailingSup, "unused suppression")
@@ -200,7 +200,7 @@ testHostileAstJson () =
     addSrc = "f x = x + 1\n"
     noNlAdd = "f x = x + 1"
     blockSupSrc = "// mutantkit: ignore arithmetic -- over block\n/* block */\nf x = x + 1\n"
-    writeSpecs(dir, [FileSpec(fileName = "emoji.osp", body = ospSrc), FileSpec(fileName = "emoji.ospml", body = mlSrc), FileSpec(fileName = "add.ospml", body = addSrc), FileSpec(fileName = "no_nl_add.osp", body = noNlAdd), FileSpec(fileName = "block_sup.osp", body = blockSupSrc)])
+    writeTexts(dir, [["emoji.osp", ospSrc], ["emoji.ospml", mlSrc], ["add.ospml", addSrc], ["no_nl_add.osp", noNlAdd], ["block_sup.osp", blockSupSrc]])
     forEachList (listConcat (hostileCasesA ()) (hostileCasesB ())) (\hc => runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc))
     checkEdgeAstMocks(dir, ospSrc, addSrc, blockSupSrc)
     dropResult (removeTree dir)

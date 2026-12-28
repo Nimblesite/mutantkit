@@ -9,9 +9,9 @@ kindsMlFixture () =
 
 // The operator, then every `original->replacement` it must offer on the fixture, sorted.
 kindsExpected () =
-    [["core/literal.integer", "10->0", "10->1", "10->11", "10->9", "2->0", "2->1", "2->3", "20->0", "20->1", "20->19", "20->21"], ["core/parameter.swap", "a->b", "b->a"], ["core/argument.swap", "a, b->b, a"], ["core/call.unwrap", "pick(a, b)->a", "pick(a, b)->b"], ["core/unary.remove", "!x->x"], ["core/unary.insert", "n < 20->!(n < 20)", "n > 10->!(n > 10)"], ["core/arithmetic.remove", "a - b->a", "a - b->b", "pick(a, b) + 2->2", "pick(a, b) + 2->pick(a, b)"], ["core/relational.remove", "n < 20->20", "n < 20->n", "n > 10->10", "n > 10->n"], ["core/logical.remove", "n > 10 && n < 20->(n < 20)", "n > 10 && n < 20->(n > 10)"]]
+    rowsOf ["core/literal.integer|10->0|10->1|10->11|10->9|2->0|2->1|2->3|20->0|20->1|20->19|20->21", "core/parameter.swap|a->b|b->a", "core/argument.swap|a, b->b, a", "core/call.unwrap|pick(a, b)->a|pick(a, b)->b", "core/unary.remove|!x->x", "core/unary.insert|n < 20->!(n < 20)|n > 10->!(n > 10)", "core/arithmetic.remove|a - b->a|a - b->b|pick(a, b) + 2->2|pick(a, b) + 2->pick(a, b)", "core/relational.remove|n < 20->20|n < 20->n|n > 10->10|n > 10->n", "core/logical.remove|n > 10 && n < 20->(n < 20)|n > 10 && n < 20->(n > 10)"]
 
-kindsCounts () = [["core/literal.integer", "11"], ["core/parameter.swap", "4"], ["core/argument.swap", "1"], ["core/call.unwrap", "2"], ["core/unary.remove", "1"], ["core/unary.insert", "2"], ["core/arithmetic.remove", "4"], ["core/relational.remove", "4"], ["core/logical.remove", "2"]]
+kindsCounts () = rowsOf ["core/literal.integer|11", "core/parameter.swap|4", "core/argument.swap|1", "core/call.unwrap|2", "core/unary.remove|1", "core/unary.insert|2", "core/arithmetic.remove|4", "core/relational.remove|4", "core/logical.remove|2"]
 
 countFor(muts, opId) = "${listLength (filterList muts (\m => m.operatorId == opId))}"
 
@@ -40,10 +40,10 @@ edgeMlFixture () =
     "flag () = true\n\nbig () = 2000000000\n\nsame(a, b) = pick(a, a)\n\npick(a, b) = a - b\n\nquote s = \"a\\\"b\" == s\n\nshow x = \"v${dollar ()}{x}\"\n\nneg2 x = -x\n\nzero () = flag ()\n\nfar p = p.x + 1\n\nopt v =\n    match v\n        Some w => w + 1\n        None => 0\n"
 
 edgeExpected () =
-    [["core/literal.boolean", "true->false"], ["core/literal.integer", "0->1", "1->0", "1->2"], ["core/parameter.swap", "a->b", "b->a"], ["core/argument.swap"], ["core/call.unwrap", "pick(a, a)->a"], ["core/unary.remove", "-x->x"], ["core/unary.insert"], ["core/arithmetic.remove", "a - b->a", "a - b->b", "p.x + 1->1", "p.x + 1->p.x", "w + 1->1", "w + 1->w"], ["core/relational.remove", "\"a\\\"b\" == s->\"a\\\"b\"", "\"a\\\"b\" == s->s"], ["core/logical.remove"]]
+    rowsOf ["core/literal.boolean|true->false", "core/literal.integer|0->1|1->0|1->2", "core/parameter.swap|a->b|b->a", "core/argument.swap", "core/call.unwrap|pick(a, a)->a", "core/unary.remove|-x->x", "core/unary.insert", "core/arithmetic.remove|a - b->a|a - b->b|p.x + 1->1|p.x + 1->p.x|w + 1->1|w + 1->w", "core/relational.remove|\"a\\\"b\" == s->\"a\\\"b\"|\"a\\\"b\" == s->s", "core/logical.remove"]
 
 // A lambda handed to a call is kept whole when the call is removed: its backslash belongs to it.
-lambdaExpected () = [["core/call.unwrap", "map(xs, \\y => y)->(\\y => y)", "map(xs, \\y => y)->xs"]]
+lambdaExpected () = rowsOf ["core/call.unwrap|map(xs, \\y => y)->(\\y => y)|map(xs, \\y => y)->xs"]
 
 // Shapes where the tokens and the tree are hardest to pair: numbers in other spellings, a call of a call, a named
 // argument, an index, a list, brackets inside brackets, a chain of fields and a value that is no function. Hexadecimal
@@ -53,7 +53,7 @@ shapesFixture () =
     "hexed a = a + 0x1F\n\nunder a = a + 1_000\n\nfl a = a + 1.5\n\nnamed a = pick(x = a, y = 1)\n\nchain p = p.a.b + 1\n\ncurried f = f(1)(2)\n\nidx xs = xs[0] + 1\n\nw = 5\n\nlst a = [a + 1, -a]\n\ndeep(a, b) = (a - (b - 1)) + pick((a), b + 1)\n\nbare xs = pick([], xs)\n\nempty xs = !(xs == [])\n"
 
 shapesExpected () =
-    [["core/arithmetic.swap", "+->-", "-->+"], ["core/literal.integer", "0->1", "1->0", "1->2", "2->0", "2->1", "2->3", "5->0", "5->1", "5->4", "5->6"], ["core/parameter.swap", "a->b", "b->a"], ["core/argument.swap", "(a), b + 1->b + 1, (a)"], ["core/unary.remove", "-a->a"], ["core/call.unwrap", "f(1)(2)->2", "pick((a), b + 1)->(b + 1)", "pick((a), b + 1)->a", "pick([], xs)->xs"], ["core/arithmetic.remove", "(a - (b - 1)) + pick((a), b + 1)->(a - (b - 1))", "(a - (b - 1)) + pick((a), b + 1)->pick((a), b + 1)", "a + 1->1", "a + 1->a", "a + 1.5->1.5", "a + 1.5->a", "a - (b - 1)->(b - 1)", "a - (b - 1)->a", "b + 1->1", "b + 1->b", "b - 1->1", "b - 1->b", "p.a.b + 1->1", "p.a.b + 1->p.a.b", "xs[0] + 1->(xs[0])", "xs[0] + 1->1"]]
+    rowsOf ["core/arithmetic.swap|+->-|-->+", "core/literal.integer|0->1|1->0|1->2|2->0|2->1|2->3|5->0|5->1|5->4|5->6", "core/parameter.swap|a->b|b->a", "core/argument.swap|(a), b + 1->b + 1, (a)", "core/unary.remove|-a->a", "core/call.unwrap|f(1)(2)->2|pick((a), b + 1)->(b + 1)|pick((a), b + 1)->a|pick([], xs)->xs", "core/arithmetic.remove|(a - (b - 1)) + pick((a), b + 1)->(a - (b - 1))|(a - (b - 1)) + pick((a), b + 1)->pick((a), b + 1)|a + 1->1|a + 1->a|a + 1.5->1.5|a + 1.5->a|a - (b - 1)->(b - 1)|a - (b - 1)->a|b + 1->1|b + 1->b|b - 1->1|b - 1->b|p.a.b + 1->1|p.a.b + 1->p.a.b|xs[0] + 1->(xs[0])|xs[0] + 1->1"]
 
 functionAst body =
     "{\"program\":{\"statements\":[{\"kind\":\"Function\",\"name\":\"f\",\"position\":{\"line\":1,\"column\":0},\"parameters\":[{\"name\":\"x\"}],\"body\":${body}}]}}"
@@ -64,9 +64,9 @@ checkDoubtfulTrees dir =
     everyKind = mapList (kindsExpected ()) (\row => strAt(row, 0))
     x = "{\"kind\":\"Identifier\",\"_0\":\"x\"}"
     one = "{\"kind\":\"Integer\",\"_0\":1}"
-    cases = [["noNumber", functionAst "{\"kind\":\"Integer\",\"_0\":\"one\"}", "f x = 1\n"], ["noPlace", functionAst "{\"kind\":\"Binary\",\"op\":\"+\",\"left\":${x},\"right\":${one}}", "f x = x + 1\n"], ["noEnd", "{\"program\":{\"statements\":[]}}", "f x = \"abc"], ["agrees", functionAst one, "f x = 1\n"]]
+    cases = [["noNumber", functionAst "{\"kind\":\"Integer\",\"_0\":\"one\"}", "f x = 1\n"], ["noPlace", functionAst "{\"kind\":\"Binary\",\"op\":\"+\",\"left\":${x},\"right\":${one}}", "f x = x + 1\n"], ["noEnd", "{\"program\":{\"statements\":[]}}", "f x = \"abc"], ["noHoleEnd", "{\"program\":{\"statements\":[]}}", "f x = \"a${dollar ()}{b"], ["tooFew", functionAst "{\"kind\":\"List\",\"elements\":[${one},${x}]}", "f x = [1]\n"], ["agrees", functionAst one, "f x = 1\n"]]
     offered = mapList cases (\c => listLength (generateFlavorMutants(printingScript(dir, strAt(c, 0), strAt(c, 1)), dir, "ml", seedEntry(dir, "doubt.ospml", strAt(c, 2), "osprey-ml"), everyKind)))
-    expect offered [0, 2, 0, 2]
+    expect offered [0, 2, 0, 0, 0, 2]
 
 checkEdges(compiler, dir) =
     checkDoubtfulTrees dir
