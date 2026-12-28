@@ -14,6 +14,19 @@ What it has been shown to catch so far, and nothing else, is in the [checklist](
 
 The same evidence serves a second purpose: it shows that the code cannot behave in any other way without a check noticing. It shows this for the kinds of change MutantKit makes, and it pins what the code does today, right or wrong.
 
+### What is in scope [PROVER-SCOPE]
+
+The goal is what has been judged possible, in this order. The [checklist](../plans/crusher-checklist.md) says what a run has shown.
+
+| When | What |
+| --- | --- |
+| Now | Refuse by name each known fake proof still not caught, then the first fake unit test |
+| Next | The check that a proof is about the real code ([PROVER-REAL]), the plain verdict in the report, and a CI ratchet so that what is caught stays caught |
+| Later | Zero survivors on the whole of a large project, a designed report, and provers other than Lean |
+| Never claimed | That a claim is the right one, or a full answer to whether it only repeats the code ([PROVER-MIRROR]) |
+
+Some statements no tool can decide, so no promise is made that every proof gets an answer. A proof without one fails the run until somebody rewrites it ([PROVER-UNDECIDED]).
+
 - A proof checker says a proof establishes its statement. It does not say the statement constrains the code ([Ammanamanchi2026]). So a proof is accepted, signed and counted while it says `x = x`, speaks of a copy of the code, or is true of any function.
 - A test runner says a test passed. It does not say the test could have failed. So a test is green, and counted in coverage, while it asserts `true`, swallows the error, or compares the code with itself ([Ball2008]).
 
@@ -218,7 +231,7 @@ Mutation testing in industry is tuned to be cheap and useful to a reviewer ([Pet
 | A small default operator set ([Coles2016], [Offutt1996]) | Every built kind is on by default ([OPERATOR-CATALOGUE]) |
 | One mutant per line, only changed lines, arid code skipped ([Petrovic2018]) | Offered for pull requests, never the basis of a claim about the whole |
 | A person marks a mutant as equivalent | Only a proof or an exhaustive check does ([PROVER-EQUIVALENT]) |
-| A fixed threshold, such as 80% | The benchmark is zero survivors ([SCORE-ZERO]) |
+| A fixed threshold, such as 80% | The benchmark is zero survivors, named file by file ([SCORE-ZERO]); a whole large project comes later ([PROVER-SCOPE]) |
 
 ## When we can depend on it [PROVER-DEPEND]
 

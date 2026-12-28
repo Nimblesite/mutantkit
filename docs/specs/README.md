@@ -6,5 +6,6 @@
 | [Research](research.md) | The 79 papers and 13 tools the framework's decisions rest on, each with the decision it drives |
 | [Proofs and tests that cannot fail](proofs.md) | Why MutantKit exists ([PROVER-PURPOSE]). Proofs as checks beside tests: a check that cannot fail stops the run, a mutant is killed only by a counterexample, and a proof that no longer checks is undecided ([PROVER-CHECKS]) |
 | [Catalogue of mutations](operators.md) | Every kind of change, its research, and which generator makes it today ([OPERATOR-CATALOGUE]) |
+| [MutantKit and the truth kernel](truth-kernel.md) | What MutantKit may and may not say beside Osprey's proof kernel, contracts and Datalog specs ([KERNEL-ROLE]) |
 | [Model](../models/mutation.td) | Every type that crosses a role boundary, in typeDiagram |
 | [C generator](generator-c.md) | Rank 1 in-process C generator over `libclang`, type-aware operators, arid/equivalence filters, and C conformance corpus ([GENERATOR-C]) |
