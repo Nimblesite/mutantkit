@@ -64,5 +64,9 @@ runtimeErrorsHonest s = wrapMul s.runtimeErrors 100 <= attemptedOf s
 compileErrorsHonest(s, maxCompileErrorPercent) =
     wrapMul s.compileErrors 100 <= wrapMul maxCompileErrorPercent (attemptedOf s)
 
+// One undecided mutant fails the run: nobody knows whether a proof or a test catches it, and no option turns that
+// into a pass [PROVER-UNDECIDED].
+nothingUndecided s = s.undecided == 0
+
 scoreIsHonest(s, maxCompileErrorPercent) =
-    runtimeErrorsHonest s && compileErrorsHonest(s, maxCompileErrorPercent)
+    runtimeErrorsHonest s && compileErrorsHonest(s, maxCompileErrorPercent) && nothingUndecided s

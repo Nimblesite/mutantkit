@@ -139,7 +139,7 @@ fileIndex(files, path) =
 alertDiv msg = "<div class=\"mk-alert\" role=\"alert\">${escapeHtml msg}</div>"
 
 alertsHtml(events, results, s, maxCompileErrorPercent) =
-    msgs = listConcat (incompleteLines(events, results)) (honestyLines(s, maxCompileErrorPercent))
+    msgs = listConcat (incompleteLines(events, results)) (honestyLines(results, s, maxCompileErrorPercent))
     joinWith(mapList msgs alertDiv, "\n")
 
 scoreMeter p =

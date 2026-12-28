@@ -224,8 +224,21 @@ compileHonestyLines(s, maxCompileErrorPercent) =
         true => []
         false => ["RUN FAILED: ${s.compileErrors} of ${attemptedOf s} attempted mutants are CompileError (over ${maxCompileErrorPercent}%), so the score would be biased [SCORE-HONEST]"]
 
-honestyLines(s, maxCompileErrorPercent) =
-    listConcat (compileHonestyLines(s, maxCompileErrorPercent)) (runtimeHonestyLines s)
+undecidedWhy status =
+    match status
+        Undecided why => why
+        _ => ""
+
+undecidedLine r = "  UNDECIDED ${editText r.mutant}: ${escapeTerminal (undecidedWhy r.status)}"
+
+// Every undecided mutant by name with the reason it has no verdict; one is enough to fail the run [PROVER-UNDECIDED].
+undecidedLines results =
+    match filterList results (\r => statusKey r.status == "undecided")
+        [] => []
+        open => listConcat ["RUN FAILED: ${counted(listLength open, "mutant")} undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]"] (mapList open undecidedLine)
+
+honestyLines(results, s, maxCompileErrorPercent) =
+    listConcat (listConcat (compileHonestyLines(s, maxCompileErrorPercent)) (runtimeHonestyLines s)) (undecidedLines results)
 
 endedInto(acc, e) =
     match e
@@ -264,5 +277,5 @@ terminalReport(events, maxCompileErrorPercent, folder, note) =
         [] => ["No survivors."]
         _ => listConcat ["Survivors (${listLength ordered}):"] survivors
     tail = ["MutantKit: ${countsLine(s, events)}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
-    body = listConcat (listConcat (listConcat head tail) (honestyLines(s, maxCompileErrorPercent))) (incompleteLines(events, results))
+    body = listConcat (listConcat (listConcat head tail) (honestyLines(results, s, maxCompileErrorPercent))) (incompleteLines(events, results))
     joinWith(listConcat (listConcat body (optionalNoteLines note)) [reportPathsLine folder], "\n")
