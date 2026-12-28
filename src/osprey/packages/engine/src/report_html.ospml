@@ -139,7 +139,7 @@ fileIndex(files, path) =
 alertDiv msg = "<div class=\"mk-alert\" role=\"alert\">${escapeHtml msg}</div>"
 
 alertsHtml(events, results, s, maxCompileErrorPercent) =
-    msgs = listConcat (incompleteLines(events, results)) (honestyLines(results, s, maxCompileErrorPercent))
+    msgs = listConcat (incompleteLines(events, results)) (honestyLines(events, results, s, maxCompileErrorPercent))
     joinWith(mapList msgs alertDiv, "\n")
 
 scoreMeter p =
@@ -212,7 +212,7 @@ splitSourceLines src =
             body = match endsWith(src, "\n")
                 true => dropLastByte src
                 false => src
-            mapList (split(body, "\n") ?: []) trimCr
+            mapList (linesOf body) trimCr
 
 mutantRowHtml(r, idAttr) =
     m = r.mutant

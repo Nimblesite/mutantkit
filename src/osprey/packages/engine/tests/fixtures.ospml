@@ -135,7 +135,7 @@ linkEach(project, pairs) =
 
 // The run judged its one mutant killed and passed.
 expectOneKilled out =
-    lines = split(out.text, "\n") ?: []
+    lines = linesOf out.text
     summary = listGet lines 1 ?: ""
     expect [(listGet lines 0 ?: "") == "No survivors.", startsWith(summary, "MutantKit: 1 mutants in "), endsWith(summary, ": 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"), out.code == 0] [true, true, true, true]
 

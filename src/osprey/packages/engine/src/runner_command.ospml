@@ -21,7 +21,8 @@ deadlineFor(rule, baselineMillis) =
 // With `prove`, each mutant meets the proofs before the tests [PROVER-FIRST]: a failed proof check is a kill only when
 // the `refute` command shows a statement false [PROVER-OUTCOME], and a mutant a proof kills never reaches the tests.
 // `emptyCheck` runs once on the unmutated project and refuses a proof or test that cannot fail [PROVER-EMPTY].
-// `prove`, `refute` and `emptyCheck` are empty when not given [PROVER-COMMAND].
+// `prove`, `refute` and `emptyCheck` are empty when not given [PROVER-COMMAND]. `tests` names the tests that the unmutated
+// project reports, once it has run; while it is empty a run is judged by its exit code alone [PROVER-SILENT].
 type Commands =
     build : List<string>
     prove : List<string>
@@ -29,12 +30,16 @@ type Commands =
     refuteMillis : int
     test : List<string>
     emptyCheck : List<string>
+    tests : List<string>
 
 // A refute command gets a minute unless `--refute-deadline` says otherwise [PROVER-COMMAND].
 defaultRefuteMillis () = 60000
 
 // A build and a test command, with no proof steps.
-testCommands(build, test) = Commands(build = build, prove = [], refute = [], refuteMillis = defaultRefuteMillis (), test = test, emptyCheck = [])
+testCommands(build, test) = Commands(build = build, prove = [], refute = [], refuteMillis = defaultRefuteMillis (), test = test, emptyCheck = [], tests = [])
+
+commandsWith(c, refuteMillis, tests) =
+    Commands(build = c.build, prove = c.prove, refute = c.refute, refuteMillis = refuteMillis, test = c.test, emptyCheck = c.emptyCheck, tests = tests)
 
 // It has no capabilities, so it is slow and exact. It tells a build failure from a test failure by its build command.
 commandRunnerInfo version =
@@ -84,14 +89,23 @@ cleanupPartialOut(existedBefore, path) =
             match removeFile path
                 _ => 0
 
-spawnWithCleanup(argv, cwd, stdio, deadline, partialOut) =
+spawnWithCleanup(argv, cwd, stdio, deadline, partialOut) = spawnWatched(argv, cwd, stdio, deadline, partialOut, false)
+
+// With `watched`, a run whose output file grows without end is stopped.
+spawnWatched(argv, cwd, stdio, deadline, partialOut, watched) =
     program = listGet argv 0 ?: ""
     hadOut = partialOut == "" || isResultOk (fileMode partialOut)
     match spawnArgv(program, listDrop argv 1, cwd, stdio, onProcessEvent)
         Error why =>
             _ = cleanupPartialOut(hadOut, partialOut)
             Died(_0 = "could not start ${program}: ${why}")
-        Success proc => awaitWithDeadline(proc, deadline) ?: Died(_0 = "process channel failed")
+        Success proc =>
+            _ = match watched
+                true =>
+                    _ = spawn(deadline: satAdd deadline 15000) watchOutput(proc, partialOut)
+                    0
+                false => 0
+            awaitWithDeadline(proc, deadline) ?: Died(_0 = "process channel failed")
 
 // Run `argv` in the verified worker copy `cwd` directly via `spawnArgv` and re-check `cwd` immediately after the
 // command returns so a swapped workspace is caught before any next stage or write [SAFETY-SOURCE-UNTOUCHED]
@@ -118,6 +132,63 @@ runUnderIO(dir, reqName, replyName, argv, deadline) =
         Success reqPath =>
             replyPath = "${dir}/${replyName}"
             spawnWithCleanup(argv, "", ["<${reqPath}", ">${replyPath}", "null"], deadline, replyPath)
+
+// More output than this from one run of the tests is a test that never stops printing: it is stopped as one that never
+// ends, before it fills the disk [RUNNER-TIMEOUT].
+maxTestOutputBytes () = 67108864
+
+killedNow proc =
+    match killProcess proc
+        _ => 0
+
+// Stops `proc` once its output is too long. The run removes `path` when it has read it, and that ends the watch.
+watchOutput(proc, path) =
+    _ = sleep 200
+    match fileSize path
+        Error _ => 0
+        Success size =>
+            match size > maxTestOutputBytes ()
+                true => killedNow proc
+                false => watchOutput(proc, path)
+
+printedTooMuch path = (fileSize path ?: 0) > maxTestOutputBytes ()
+
+// The tests a run reports in the file `path`; none when it is not there or too long to be a report.
+testsIn path =
+    match printedTooMuch path
+        true => []
+        false => tapTests (readFile path ?: "")
+
+namedFailure(tests, path) = outcomeStatus (Failed(_0 = TestIds(ids = failedIds(tests, testsIn path))))
+
+// The verdict of a run whose output is in `path`: a failure names the tests that failed [PROVER-SILENT].
+judgeNamed(tests, deadline, path, end) =
+    match printedTooMuch path
+        true => Timeout(_0 = Deadline(millis = deadline))
+        false =>
+            match end
+                Exited e =>
+                    match e.code == 0
+                        true => judgeTest end
+                        false => namedFailure(tests, path)
+                _ => judgeTest end
+
+// Run the tests with their output kept beside the copy, never in it, and read who failed.
+runNamedTests(commands, deadline, cwd) =
+    path = "${trimSlash (parentOf cwd)}/${lastSegment cwd}-tests-${monotonicMillis ()}.out"
+    end = checkedWorkspace(cwd, \_ => spawnWatched(commands.test, cwd, ["null", ">${path}", "null"], deadline, path, true))
+    status = judgeNamed(commands.tests, deadline, path, end)
+    match removeFile path
+        _ => status
+
+// The verdict of the tests on the copy `cwd`.
+testVerdict(capture, commands, deadline, cwd) =
+    match commands.tests
+        [] => judgeTest (runInWorkspace(capture, "test", commands.test, deadline, cwd))
+        _ => runNamedTests(commands, deadline, cwd)
+
+// The tests that the unmutated project in `cwd` reported, by name.
+baselineTests cwd = tapIds (testsIn "${trimSlash (parentOf cwd)}/baseline-test.out")
 
 exitOutcome code =
     match code == 0
@@ -187,7 +258,7 @@ type BaselineRun =
 
 timedTestStage(capture, commands, deadline, cwd, buildMillis, proveMillis) =
     start = monotonicMillis ()
-    status = judgeTest (runInWorkspace(capture, "test", commands.test, deadline, cwd))
+    status = testVerdict(capture, commands, deadline, cwd)
     Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start, proveMillis = proveMillis)
 
 buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0, proveMillis = 0)

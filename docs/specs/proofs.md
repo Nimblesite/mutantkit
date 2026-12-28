@@ -138,6 +138,21 @@ A test that runs past its deadline counts as detected ([RUNNER-TIMEOUT]). A proo
 
 A proof or a test is **silent** when mutants reached the code it is about and it killed none of them. That is coverage as verification defines it: the parts of the system that can be modified without the check noticing were not relevant to its success ([Chockler2001]). One benchmark admits a Lean specification only once it rejects behaviour-changing mutants ([Li2026]). The run fails and names it. This needs the runner to say which check failed, so it requires test attribution ([RUNNER-CAPS]).
 
+For tests this is built. The engine reads which test failed from what the test command prints in the [Test Anything Protocol](https://testanything.org/tap-version-14-specification.html), `ok 1 - name` and `not ok 2 - name`, whatever tool prints it. A command that prints none is judged by its exit code alone, and none of its tests is named.
+
+| The test failed for no break, and | What follows |
+| --- | --- |
+| every break is accounted for: it passed, or a test said that it failed | `Verdict: Bullshit Test (<name>)`, and the run is refused |
+| a break ended before a test could say so: a deadline, tests that stop at the first failure, a proof that killed it first | The test is named with no verdict, and the run is refused ([PROVER-UNDECIDED]) |
+| the run left code out with `--source` | Nothing is said: the test may be about that code |
+
+- A run that ends early with no failure was ended by the test it was in: the first one with no line. That test noticed.
+- `--exclude` says that a file is not code under test. A test about excluded code is named.
+- A test marked `# SKIP` or `# TODO` did not run and is held to nothing.
+- One run of the tests may print 64 MB. More is a test that never stops, and the break counts as a timeout ([RUNNER-TIMEOUT]). A suite that prints that much on the unmutated project is judged by its exit code alone.
+
+Proofs are not named by this rule yet: a proof command says that a statement is false, not which ([PROVER-FAMILY] does it for Lean).
+
 ## Tests that only look like tests [PROVER-TESTS]
 
 A test suite has its own ways to look better than it is. Each has a rule.

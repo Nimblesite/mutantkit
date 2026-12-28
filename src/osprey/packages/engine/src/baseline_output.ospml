@@ -92,7 +92,7 @@ formatStageLog(displayOut, realOut, stage) =
     match readPlainInVerified(realOut, name)
         Error _ => ""
         Success text =>
-            raw = split(text, "\n") ?: []
+            raw = linesOf text
             kept = filterList raw (\l => l != "")
             "Baseline ${stage} output (last lines, saved to ${escapeTerminal "${displayOut}/${name}"}):\n${joinWith(mapList kept (\l => "  ${l}"), "\n")}"
 

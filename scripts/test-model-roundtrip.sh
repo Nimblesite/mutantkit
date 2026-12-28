@@ -51,7 +51,11 @@ echo "==> Step 5: \`mutantkit report\` emits elements-json validated against pin
 schema="tests/conformance/mutation-testing-report-schema.json"
 mkdir -p "$work/run" "$work/run-err"
 cp tests/fixtures/report/events.jsonl "$work/run/events.jsonl"
-"$work/mutantkit${exe}" report "$work/run" > "$work/run/terminal.txt"
+# One of its tests failed for no break, so the report refuses the run ([PROVER-SILENT]) and is written all the same.
+report_rc=0
+"$work/mutantkit${exe}" report "$work/run" > "$work/run/terminal.txt" || report_rc=$?
+[ "$report_rc" -eq 2 ] || { echo "expected exit 2 for a test that caught nothing, got $report_rc"; exit 1; }
+grep -qx '  UNDECIDED test lt works' "$work/run/terminal.txt"
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run/mutation-report.json"
 # Negative control: corrupting a status in the emitted report must fail schema validation.
 sed 's/"Killed"/"NotAValidStatus"/' "$work/run/mutation-report.json" > "$work/run/corrupt-report.json"
@@ -95,7 +99,8 @@ for line in base_lines:
     patched.append(json.dumps(obj))
 (escape_run / "events.jsonl").write_text("\n".join(patched) + "\n", encoding="utf-8")
 proc = subprocess.run([cli, "report", str(escape_run)], capture_output=True, text=True, check=False)
-assert proc.returncode == 0, f"report failed: {proc.returncode} {proc.stdout} {proc.stderr}"
+# 2: one test of the fixture caught nothing, as in step 5.
+assert proc.returncode == 2 and "[PROVER-SILENT]" in proc.stdout, f"report failed: {proc.returncode} {proc.stdout} {proc.stderr}"
 assert "\x1b" not in proc.stdout, f"raw ESC leaked to terminal report: {proc.stdout!r}"
 report_text = (escape_run / "mutation-report.json").read_text(encoding="utf-8")
 assert "TOP_SECRET_OUTSIDE_ROOT_SENTINEL" not in report_text, "outside file leaked into mutation-report.json"

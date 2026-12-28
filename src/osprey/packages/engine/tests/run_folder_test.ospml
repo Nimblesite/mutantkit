@@ -9,7 +9,7 @@ testRunFolderReport () =
     project = freshProject ()
     stream = folderStream project
     text = eventsText stream ?: "ENCODE FAILED"
-    expect (listLength (split(text, "\n") ?: [])) 4
+    expect (listLength (linesOf text)) 4
     folder = writeRunFolder("run1", "${text}\n\n")
     out = cliMain ["report", folder]
     startsAt(out, 2, "Survivors (1):\n  SURVIVED a.src:1:8 core/arithmetic.add-sub: `+` -> `-` (passed: t1)")
@@ -23,7 +23,7 @@ testRunFolderReport () =
     expectIncomplete(writeRunFolder("run6", ""), "0 of an unknown number of")
     json = textOf "${folder}/${elementsFileName ()}"
     hasAll(json, ["\"a.src\":{\"language\":\"alpha\",\"source\":\"a.src = a + b\\n\"", "\"../escape.src\":{\"language\":\"alpha\",\"source\":\"\"", "\"projectRoot\":\"${project}\""])
-    crlf = writeRunFolder("run2", joinWith(split(finishedText stream, "\n") ?: [], "\r\n"))
+    crlf = writeRunFolder("run2", joinWith(linesOf (finishedText stream), "\r\n"))
     expect ((cliMain ["report", crlf]).code) 0
     bad = writeRunFolder("run3", "${text}\n{\"Nope\":1}")
     expect (cliMain ["report", bad]) (CliOutcome(code = 2, text = "mutantkit report: events.jsonl line 5: unknown Event variant"))

@@ -177,7 +177,7 @@ testRunParallelRestoreFailure () =
 
 // Every PID written to `pidFile` has already exited (no lingering worker child processes) [SAFETY-CLEANUP].
 assertNoPidsAlive pidFile =
-    pids = split(textOf pidFile, "\n") ?: []
+    pids = linesOf (textOf pidFile)
     expect (listLength pids >= 2) true
     succeeds (toolOutput("sh", ["-c", "for p in $(cat \"$1\"); do kill -0 \"$p\" 2>/dev/null && exit 1; done; exit 0", "_", pidFile]))
 

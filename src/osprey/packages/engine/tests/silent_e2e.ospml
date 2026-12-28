@@ -1,0 +1,98 @@
+// The tests that catch nothing, on real processes that report in the Test Anything Protocol: named, stamped and refused
+// when every break is accounted for; named without a stamp when one is not; and never accused for code that the run left
+// out [PROVER-SILENT] [RUNNER-CAPS].
+
+// `adds` and `keeps the limit` check the code. The third test is `$1`. STOP dies before `keeps the limit`, HANG never
+// answers there, SPAM never stops printing there, and ONLY leaves out what follows the first failure.
+reportScript () = "n=0; bad=0\nsay() { n=$((n+1)); if sh -c \"$2\"; then echo \"ok $n - $1\"; else echo \"not ok $n - $1\"; bad=1; grep -q ONLY calc.src && exit 1; fi; }\nsay adds \"grep -qE 'a [+] b' calc.src\"\ngrep -q STOP calc.src && exit 3\ngrep -q HANG calc.src && sleep 30\ngrep -q SPAM calc.src && exec yes\nsay 'keeps the limit' \"grep -qE 'limit = [1][0]$' calc.src\"\necho 'ok 9 - written later # TODO nothing here yet'\nsay 'looks busy' \"$1\"\nexit $bad\n"
+
+reported check = ["--build", "true", "--test", "sh", "report.sh", check]
+
+limitTo(id, text) = calcEdit(id, 22, 24, "10", text)
+
+stamp name = "Verdict: Bullshit Test (${name})"
+
+open name = "  UNDECIDED test ${name}"
+
+caught(tests, breaks) = "RUN FAILED: ${tests} caught nothing: every one of ${breaks} in the code passes [PROVER-SILENT]"
+
+unshown(tests, some, breaks) = "RUN FAILED: ${tests} caught nothing that can be shown: ${some} of ${breaks} ended before a test could say that it failed [PROVER-SILENT] [PROVER-UNDECIDED]"
+
+nothing () = "true"
+
+// A real check in the place of the one that checks nothing.
+something () = "grep -qE 'total' calc.src && grep -qE 'limit = [1]' calc.src"
+
+// Name, what the limit becomes in each break beside `a - b`, the third test, exit code, and the lines about tests.
+silentCases () =
+    busy = [stamp "looks busy"]
+    limitToo = [open "keeps the limit", open "looks busy"]
+    [
+    ["fake", "11 2", nothing (), "2", shown(caught("1 test", "3 breaks"), busy)],
+    ["real", "11 2", something (), "0", ""],
+    ["two", "", nothing (), "2", shown(caught("2 tests", "1 break"), listConcat [stamp "keeps the limit"] busy)],
+    ["stopped", "STOP", nothing (), "2", shown(caught("1 test", "2 breaks"), busy)],
+    ["hung", "HANG 11", nothing (), "2", shown(unshown("1 test", "1", "3 breaks"), [open "looks busy"])],
+    ["endless", "SPAM", nothing (), "2", shown(unshown("2 tests", "1", "2 breaks"), limitToo)],
+    ["first-only", "ONLY", nothing (), "2", shown(unshown("2 tests", "1", "2 breaks"), limitToo)]
+    ]
+
+shown(head, tests) = joinWith(listConcat [head] tests, "\n")
+
+breaksTo limits = listConcat [killer ()] (mapList (filterList (split(limits, " ") ?: []) (\l => l != "")) (\l => limitTo("to-${l}", l)))
+
+aboutTests text = filterList (linesOf text) (\l => has(l, "caught nothing") || has(l, "Bullshit") || has(l, "UNDECIDED test"))
+
+// The run, `report` on its folder and the page in it say the same about the tests.
+checkSilent(project, name, mutants, extra, check, want) =
+    out = runJobs(project, name, mutants, [], listConcat ["--jobs", "1"] extra, reported check)
+    expect [name, "${out.code}", joinWith(aboutTests out.text, "\n")] (listConcat [name] want)
+    again = cliMain ["report", "${wsBase ()}/${name}"]
+    expect [again.code, count(again.text, "Bullshit Test")] [out.code, count(out.text, "Bullshit Test")]
+    expect (count(htmlOf "${wsBase ()}/${name}", "Verdict: Bullshit Test")) (count(out.text, "Verdict: Bullshit Test"))
+
+checkSilentRow(project, c) = checkSilent(project, at(c, 0), breaksTo (at(c, 1)), [], at(c, 2), listDrop c 3)
+
+testSilentTests () =
+    project = shellProjectWith("report.sh", reportScript ())
+    forEachList (silentCases ()) (\c => checkSilentRow(project, c))
+    everyone = shown(caught("3 tests", "1 break"), mapList ["adds", "keeps the limit", "looks busy"] stamp)
+    checkSilent(project, "survivor", [survivorEdit ()], [], something (), ["2", everyone])
+    checkSilent(project, "part", [killer ()], ["--source", "calc.src"], nothing (), ["0", ""])
+    events = textOf "${wsBase ()}/fake/${eventsFileName ()}"
+    hasAll(events, ["{\"Killed\":{\"ids\":[\"adds\"]}}", "{\"Killed\":{\"ids\":[\"keeps the limit\"]}}", "\"name\":\"looks busy\""])
+    expect (count(events, "written later")) 0
+    hasAll(textOf "${wsBase ()}/stopped/${eventsFileName ()}", ["{\"Killed\":{\"ids\":[\"keeps the limit\"]}}"])
+    hasAll(textOf "${wsBase ()}/real/${eventsFileName ()}", ["{\"Killed\":{\"ids\":[\"keeps the limit\",\"looks busy\"]}}"])
+    expect (count(textOf "${wsBase ()}/part/${eventsFileName ()}", "looks busy")) 0
+    left = filterList (listDir "${wsBase ()}/fake/workspace" ?: []) (\f => has(f, "-tests-"))
+    expect left []
+    finishCalcTest project
+
+// A suite that prints more than a report can be is judged by its exit code alone, and accuses nobody.
+testNoisySuite () =
+    project = shellProjectWith("report.sh", reportScript ())
+    out = runJobs(project, "noisy", breaksTo "11", [], ["--jobs", "1"], ["--build", "true", "--test", "sh", "-c", "yes | head -c 67108865; sh report.sh true"])
+    expect [out.code, count(out.text, "2 killed"), listLength (aboutTests out.text)] [0, 1, 0]
+    expect (count(textOf "${wsBase ()}/noisy/${eventsFileName ()}", "{\"Killed\":{\"ids\":[]}}")) 2
+    finishCalcTest project
+
+// A proof that is first keeps the break from the tests, so nobody can say which test would have failed.
+testSilentBehindAProof () =
+    project = shellProjectWith("report.sh", reportScript ())
+    out = runJobs(project, "behind", breaksTo "11", [], ["--jobs", "1"], ["--build", "true", proveFlag (), "grep", "-q", "a + b", "calc.src", refuteFlag (), "true", "--test", "sh", "report.sh", nothing ()])
+    failsWithAll(out, [unshown("2 tests", "1", "2 breaks"), open "adds", open "looks busy"])
+    expect (count(out.text, "Bullshit")) 0
+    finishCalcTest project
+
+shownTap t =
+    match t.ok
+        true => "+${t.id}"
+        false => "-${t.id}"
+
+testTapNames () =
+    cases = [["ok 1 - adds", "+adds"], ["not ok 2 - adds", "-adds"], ["ok adds", "+adds"], ["ok 3 adds two", "+adds two"], ["ok - a - b", "+a - b"], ["ok 4 - slow # time=12ms", "+slow"], ["ok 5 - x # SKIP no net", ""], ["not ok 6 - x # todo later", ""], ["    ok 1 - nested", ""], ["okay 1 - no", ""], ["# ok 1 - said", ""], ["ok 7", "+"], ["", ""], ["1..4", ""], ["ok 1 - s\nok 2 - s\nnot ok 3 - s", "+s,+s (2),-s (3)"]]
+    forEachList cases (\c => expect (joinWith(mapList (tapTests (at(c, 0))) shownTap, ",")) (at(c, 1)))
+    names = ["a", "b", "c"]
+    ended = [["ok 1 - a", "b"], ["", "a"], ["ok 1 - a\nok 2 - b\nok 3 - c", ""], ["ok 1 - a\nnot ok 2 - b\nnot ok 3 - c", "b,c"], ["not ok 1 - a", ""], ["not ok 1 - a\nok 2 - b", ""]]
+    forEachList ended (\c => expect (joinWith(failedIds(names, tapTests (at(c, 0))), ",")) (at(c, 1)))

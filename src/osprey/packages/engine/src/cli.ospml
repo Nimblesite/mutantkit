@@ -57,10 +57,12 @@ listOutcome a =
         Error why => cmdFailed("list", why)
 
 // The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
-// A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
+// A run that never finished could not run to the end, so its partial score never passes, and a test that
+// catches nothing refuses the run [SCORE-HONEST] [CLI-EXIT] [PROVER-SILENT].
 reportExit(events, threshold, maxCompileErrorPercent) =
-    match isComplete events
-        true => runExit(scoreOf (finishedOf events), threshold, maxCompileErrorPercent)
+    results = finishedOf events
+    match isComplete events && listLength (silentLines(events, results)) == 0
+        true => runExit(scoreOf results, threshold, maxCompileErrorPercent)
         false => exitCouldNotRun ()
 
 reportOutcomeWithNote(folder, threshold, maxCompileErrorPercent, note) =

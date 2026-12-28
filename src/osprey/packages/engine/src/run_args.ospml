@@ -55,6 +55,8 @@ isPercent text =
 
 runWhole(mode, value, least, most) = mode == "run" && wholeWithin(value, least, most)
 
+runMillis(mode, value, least) = runWhole(mode, value, least, maxMillis ())
+
 // A flag known to `mode` (`"list"`, `"run"` or `"report"`), with a value of its kind and in its range.
 flagFits(mode, flag, value) =
     match flag
@@ -64,9 +66,9 @@ flagFits(mode, flag, value) =
         "--threshold" => mode != "list" && isPercent value
         "--max-compile-error" => mode != "list" && wholeWithin(value, 0, 100)
         "--jobs" => runWhole(mode, value, 1, maxJobs ())
-        "--baseline-deadline" => runWhole(mode, value, 1, maxMillis ())
-        "--refute-deadline" => runWhole(mode, value, 1, maxMillis ())
-        "--deadline-slack" => runWhole(mode, value, 0, maxMillis ())
+        "--baseline-deadline" => runMillis(mode, value, 1)
+        "--refute-deadline" => runMillis(mode, value, 1)
+        "--deadline-slack" => runMillis(mode, value, 0)
         "--deadline-factor" => runWhole(mode, value, 0, maxFactorPercent ())
         _ => false
 
@@ -191,7 +193,7 @@ proofSteps(beforeTest, afterTest) =
     missing = listLength prove.head == 0 || listLength empty.head == 0 || (prove.found && listLength refute.head == 0)
     match missing || givenIsEmpty refute || givenIsEmpty empty || listContains prove.head "--refute"
         true => Error(message = usageText ())
-        false => Success(value = Commands(build = prove.head, prove = refute.head, refute = refute.rest, refuteMillis = defaultRefuteMillis (), test = empty.head, emptyCheck = empty.rest))
+        false => Success(value = Commands(build = prove.head, prove = refute.head, refute = refute.rest, refuteMillis = defaultRefuteMillis (), test = empty.head, emptyCheck = empty.rest, tests = []))
 
 // The build command and any proof steps run up to `--test`; the test command follows, up to `--empty-check`.
 buildThenTest(items, build) =
@@ -227,8 +229,7 @@ maxCompileErrorOf options = intOption(options, "--max-compile-error", defaultMax
 runArgsOf(fixed, o, suffixes, c, scope) =
     def = defaultDeadlineRule ()
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", def.factorPercent), slackMillis = intOption(o, "--deadline-slack", def.slackMillis))
-    k = c.commands
-    commands = Commands(build = k.build, prove = k.prove, refute = k.refute, refuteMillis = intOption(o, "--refute-deadline", k.refuteMillis), test = k.test, emptyCheck = k.emptyCheck)
+    commands = commandsWith(c.commands, intOption(o, "--refute-deadline", c.commands.refuteMillis), [])
     RunArgs(list = ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 2), suffixes = suffixes, scope = scope, generator = c.generator, generatorMillis = generatorMillisOf o), out = argAt(fixed, 1), commands = commands, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
 
 // `run`'s four fixed arguments, then options and commands; or what to print instead.

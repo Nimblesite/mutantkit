@@ -38,7 +38,7 @@ proofMutants () =
 
 proofOptions jobs = ["--jobs", jobs, "--refute-deadline", "400", "--threshold", "50"]
 
-summaryOf out = listGet (split(out.text, "\n") ?: []) 2 ?: ""
+summaryOf out = listGet (linesOf out.text) 2 ?: ""
 
 undecidedFailure () = "RUN FAILED: 3 mutants undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]"
 
