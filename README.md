@@ -17,9 +17,24 @@
   <a href="docs/design/README.md">Design system</a>
 </p>
 
-<h2>Why it exists</h2>
+<h2>Find bullshit proofs and tests</h2>
 
-<p><b>MutantKit exists to stop fake proofs and tests that cannot fail.</b> A proof of <code>x = x</code> checks. A test of <code>expect(true)</code> is green. Both pass while they enforce nothing, and neither the prover nor the test runner will tell you. One question does: break the code, and does the check fail? MutantKit asks it of every proof and every test, on every run, and fails the run by name on the answer. The <a href="docs/specs/proofs.md">spec</a> says how, with the research behind each rule; the proof half is <a href="docs/plans/proofs.md">planned</a>, not built.</p>
+<p><b>MutantKit isn’t just normal mutation testing. It’s an industrial strength bullshit-verification CRUSHING MACHINE!!!</b></p>
+
+<p>That is what it is for. It is not there yet. What a run has shown, and nothing else:</p>
+
+<table>
+  <tr><th>Kind of fake</th><th>Status</th></tr>
+  <tr><td>Says nothing (<code>x = x</code>)</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Survives junk code, one function or several together</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Holds only for picked or small inputs</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Assumes what the code never checks</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Just repeats the code</td><td>NOT CAUGHT</td></tr>
+  <tr><td>The fifteen proofs Osprey withdrew</td><td>0 of 15 CAUGHT</td></tr>
+  <tr><td>Unit tests that cannot fail</td><td>NOT CAUGHT</td></tr>
+</table>
+
+<p>A row turns to CAUGHT only with a real example, the command, MutantKit's output and a CI test that repeats it: <a href="docs/plans/crusher-checklist.md">the checklist</a>. A proof of <code>x = x</code> checks. A test of <code>expect(true)</code> is green. Both pass while they enforce nothing, and neither the prover nor the test runner will tell you. One question does: break the code, and does the check fail? The goal is zero bullshit proofs in the proof score and zero bullshit tests in coverage; mutation testing is the evidence. The <a href="docs/specs/proofs.md">spec</a> says how, with the research behind each rule; most of the proof half is <a href="docs/plans/proofs.md">planned</a>, not built.</p>
 
 <h2>What this is</h2>
 
