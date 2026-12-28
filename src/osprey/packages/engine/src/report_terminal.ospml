@@ -212,7 +212,7 @@ filesNote events =
         false => " in ${counted(n, "file")}"
 
 countsLine(s, events) =
-    "${totalOf s} mutants${filesNote events}: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
+    "${totalOf s} mutants${filesNote events}: ${s.killed} killed, ${s.timeout} timeout, ${s.survived} survived, ${s.noCoverage} no coverage, ${s.undecided} undecided, ${s.compileErrors} compile error, ${s.runtimeErrors} runtime error, ${s.ignored} ignored"
 
 runtimeHonestyLines s =
     match runtimeErrorsHonest s
@@ -224,8 +224,19 @@ compileHonestyLines(s, maxCompileErrorPercent) =
         true => []
         false => ["RUN FAILED: ${s.compileErrors} of ${attemptedOf s} attempted mutants are CompileError (over ${maxCompileErrorPercent}%), so the score would be biased [SCORE-HONEST]"]
 
-honestyLines(s, maxCompileErrorPercent) =
-    listConcat (compileHonestyLines(s, maxCompileErrorPercent)) (runtimeHonestyLines s)
+undecidedLine r =
+    match r.status
+        Undecided why => ["  UNDECIDED ${editText r.mutant}: ${escapeTerminal why}"]
+        _ => []
+
+// Every undecided mutant by name with the reason it has no verdict; one is enough to fail the run [PROVER-UNDECIDED].
+undecidedLines results =
+    match foldList results [] (\(acc, r) => listConcat acc (undecidedLine r))
+        [] => []
+        open => listConcat ["RUN FAILED: ${counted(listLength open, "mutant")} undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]"] open
+
+honestyLines(events, results, s, maxCompileErrorPercent) =
+    listConcat (listConcat (listConcat (compileHonestyLines(s, maxCompileErrorPercent)) (runtimeHonestyLines s)) (undecidedLines results)) (silentLines(events, results))
 
 endedInto(acc, e) =
     match e
@@ -264,5 +275,5 @@ terminalReport(events, maxCompileErrorPercent, folder, note) =
         [] => ["No survivors."]
         _ => listConcat ["Survivors (${listLength ordered}):"] survivors
     tail = ["MutantKit: ${countsLine(s, events)}", "Mutation score ${percentText s.mutationScore} (covered ${percentText s.coveredScore})"]
-    body = listConcat (listConcat (listConcat head tail) (honestyLines(s, maxCompileErrorPercent))) (incompleteLines(events, results))
+    body = listConcat (listConcat (listConcat head tail) (honestyLines(events, results, s, maxCompileErrorPercent))) (incompleteLines(events, results))
     joinWith(listConcat (listConcat body (optionalNoteLines note)) [reportPathsLine folder], "\n")

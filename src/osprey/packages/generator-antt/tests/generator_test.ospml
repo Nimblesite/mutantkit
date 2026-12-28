@@ -1,0 +1,7 @@
+// End-to-end tests for the AnTT generator over recorded `antt tokens` output [GENERATOR-ANTT] [GENERATOR-EXAMPLES]
+// [GENERATOR-PARSER] [OPERATOR-CATALOGUE] [FILTER-SUPPRESS] [MODEL-MUTANT-ID] [SAFETY-INPUT] [PROTOCOL-FRAMING].
+
+test "operators: every break of a small library, each with its place, and nothing that is matched on [GENERATOR-ANTT]" testAnttOperators
+test "shapes: brackets, records, choices, lambdas and lets decide what is built and what is matched on [GENERATOR-ANTT]" testAnttShapes
+test "refusals: code AnTT does not accept, bytes that differ and hostile output give no mutants [SAFETY-INPUT]" testAnttRefusals
+test "cli: flags and the compiled mutantkit-antt program [PROTOCOL-FRAMING]" testAnttCli

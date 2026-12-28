@@ -1,0 +1,3 @@
+// Executable entry point for the `mutantkit-antt` program plugin [ARCH-PLUGIN-FORMS] [GENERATOR-ANTT].
+
+main () = runPluginMain(generatorName (), parseAnttCliArgs, describeGeneratorInfo, generateJob)

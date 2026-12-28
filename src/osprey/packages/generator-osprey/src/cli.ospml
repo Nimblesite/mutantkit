@@ -1,19 +1,25 @@
 // CLI flag parsing for `mutantkit-ospreyast` [PROTOCOL-FRAMING] [GENERATOR-OSPREY].
 
-parseCliAcc(rest, compiler, flavor) =
+finishCli(compiler, flavor, operators) =
+    match compiler
+        Some path => Success(value = GeneratorConfig(compiler = path, flavor = flavor, operators = operators))
+        None => Error(message = "--compiler <path> is required")
+
+parseCliAcc(rest, compiler, flavor, operators) =
     match rest
-        [] =>
-            match compiler
-                Some path => Success(value = GeneratorConfig(compiler = path, flavor = flavor))
-                None => Error(message = "--compiler <path> is required")
+        [] => finishCli(compiler, flavor, operators)
         ["--compiler"] => Error(message = "--compiler expects a path to osprey")
-        ["--compiler", path, ...tail] => parseCliAcc(tail, Some(value = path), flavor)
+        ["--compiler", path, ...tail] => parseCliAcc(tail, Some(value = path), flavor, operators)
         ["--flavor"] => Error(message = "--flavor expects a flavor name")
         ["--flavor", val, ...tail] =>
             use f <- andThen (parseFlavor val)
-            parseCliAcc(tail, compiler, Some(value = f))
+            parseCliAcc(tail, compiler, Some(value = f), operators)
+        ["--operators"] => Error(message = "--operators expects `all` or a comma-separated list of operator ids")
+        ["--operators", val, ...tail] =>
+            use ops <- andThen (parseOperators val)
+            parseCliAcc(tail, compiler, flavor, ops)
         [other, ..._] => Error(message = "unknown argument '${other}'")
 
 parseCliArgs argv =
     use cleaned <- andThen (stripProtocolFlag argv)
-    parseCliAcc(cleaned, None, None)
+    parseCliAcc(cleaned, None, None, [])

@@ -12,8 +12,7 @@ verifyPyCompileNegativeControls dir =
     chk = \(rel, txt) => pyCompileSource(dir, rel, txt)
     expectErrContaining(checkCorpusCompileShare(generatorName (), [CorpusSource(relPath = "bad_ret.py", source = "return 1 + 2\n")], [], chk), "unmutated corpus file 'bad_ret.py'")
     okSrc = "def f(a, b):\n    return a + b\n"
-    writeEntry(dir, "ok.py", okSrc)
-    first = listGet (generateDefaultMutants((\reqs => runPyReqs("python3", reqs)), dir, [fileEntryText("ok.py", okSrc, "python")])) 0 ?: emptyMutant ()
+    first = listGet (generateDefaultMutants((\reqs => runPyReqs("python3", reqs)), dir, [seedEntry(dir, "ok.py", okSrc, "python")])) 0 ?: emptyMutant ()
     brokenMut = mutantWith(first, first.file, first.original, "???")
     badReport = verifyCompileFailureNegativeControl(generatorName (), "ok.py", okSrc, brokenMut, chk)
     pin = mutantPinName brokenMut

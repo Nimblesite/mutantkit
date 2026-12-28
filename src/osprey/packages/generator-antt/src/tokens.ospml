@@ -1,0 +1,126 @@
+// `antt tokens`: every token of a file with its place, its type and where it was declared, read from AnTT's own
+// front end and type checker [GENERATOR-PARSER] [GENERATOR-ANTT] [SAFETY-INPUT].
+
+// `text` is what the file says at `lo`..`hi`. `place` is where the token stands, `declared` where its name was
+// declared ("" for none) and `home` the file of that declaration.
+type Tok =
+    kind : string
+    text : string
+    lo : int
+    hi : int
+    line : int
+    place : string
+    declared : string
+    home : string
+    ty : string
+
+type TokFile =
+    self : string
+    toks : List<Tok>
+
+// AnTT counts the steps of a check; its own default is too low for a large library.
+stepLimit () = "400000000000"
+
+typeLimitBytes () = "65536"
+
+arrow () = "→"
+
+type Place =
+    file : string
+    line : int
+    name : string
+
+orBlank opt =
+    match opt
+        Some text => text
+        None => ""
+
+isDeclaration tok = tok.declared == tok.place
+
+// "(std.Bool) true : Bool" says `Bool`; a type alone says itself.
+typeAfterName text =
+    at = indexOf(text, " : ") ?: -1
+    match at < 0 || contains(substring(text, 0, at) ?: "", arrow ())
+        true => text
+        false => sliceFrom(text, wrapAdd at 3)
+
+withoutContext text =
+    match indexOf(text, " -- under ")
+        Success at => substring(text, 0, at) ?: text
+        Error _ => text
+
+// The type of the use where AnTT gives one, else of the declaration.
+hoverType raw =
+    found = mapList ["instantiated", "declared"] (\key => jsonOptField(raw, key, jsonText) ?: None)
+    Success(value = foldList found "" (\(best, text) => firstText(best, orBlank text)))
+
+firstText(best, text) =
+    match best == ""
+        true => typeAfterName (withoutContext text)
+        false => best
+
+// What AnTT itself supplies stands in no file that could be read for its neighbours.
+onDisk(source, file) =
+    match source == "file"
+        true => file
+        false => ""
+
+textAt(raw, key) = jsonReqField(raw, key, jsonText)
+
+// Where something stands: its file, and the file with line and column as one name.
+readPlace(raw, file) =
+    use spot <- andThen (jsonReqField(raw, "line", jsonInt))
+    use column <- andThen (jsonReqField(raw, "column", jsonInt))
+    Success(value = Place(file = file, line = spot, name = "${file}:${spot}:${column}"))
+
+readDeclared raw =
+    use file <- andThen (textAt(raw, "file"))
+    use source <- andThen (textAt(raw, "in"))
+    readPlace(raw, onDisk(source, file))
+
+readTok(self, raw) =
+    use own <- andThen (readPlace(raw, self))
+    use inner <- andThen (jsonReqField(raw, "token", jsonExpectObject))
+    use kind <- andThen (textAt(inner, "kind"))
+    use text <- andThen (textAt(inner, "text"))
+    use span <- andThen (jsonReqList(inner, "span", jsonInt))
+    use places <- andThen (jsonReqList(raw, "definitions", readDeclared))
+    use hover <- andThen (jsonOptField(raw, "hover", hoverType))
+    from = listGet places 0 ?: Place(file = "", line = 0, name = "")
+    Success(value = Tok(kind = kind, text = text, lo = listGet span 0 ?: -1, hi = listGet span 1 ?: -1, line = own.line, place = own.name, declared = from.name, home = from.file, ty = orBlank hover))
+
+// A file AnTT does not accept has tokens without types, so its mutants would silently go missing.
+readDiagnostic raw =
+    use severity <- andThen (textAt(raw, "severity"))
+    match severity == "error"
+        true => Error(message = textAt(raw, "message") ?: severity)
+        false => Success(value = severity)
+
+readTokFile root =
+    use self <- andThen (textAt(root, "file"))
+    use _ <- andThen (jsonReqList(root, "diagnostics", readDiagnostic))
+    use toks <- andThen (jsonReqList(root, "tokens", (\t => readTok(self, t))))
+    use refused <- andThen (jsonOptField(root, "refused", (\why => Success(value = why))))
+    match refused
+        None => Success(value = TokFile(self = self, toks = toks))
+        Some _ => Error(message = "antt refused the file")
+
+readTokens(antt, absPath, label) =
+    argv = ["tokens", "--step-limit", stepLimit (), "--type-limit", typeLimitBytes (), absPath]
+    use out <- andThen (runCaptureChecked(antt, argv, (\err => "failed to run antt '${antt}': ${err}"), (\cap => "antt cannot read '${label}': ${firstErrorLine(cap.errText, "failed")}")))
+    mapErr(jsonDecodeAnd(out, readTokFile), \err => "antt does not accept '${label}': ${err}")
+
+badTok(source, toks) =
+    match toks
+        [] => None
+        [t, ...tail] =>
+            match verifySpanBytes(source, t.lo, t.hi, t.text)
+                true => badTok(source, tail)
+                false => Some(value = t)
+
+// The bytes AnTT read must be the bytes the engine asked about.
+readJobTokens(antt, jf) =
+    use file <- andThen (readTokens(antt, jf.absPath, jf.sourceFile.path))
+    match badTok(jf.source, file.toks)
+        None => Success(value = file)
+        Some t => Error(message = "antt token '${t.text}' is not at ${t.lo}..${t.hi} of '${jf.sourceFile.path}'")

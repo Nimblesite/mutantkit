@@ -1,0 +1,83 @@
+// Every mutant of the fixture library, by place [GENERATOR-ANTT] [OPERATOR-CATALOGUE] [FILTER-SUPPRESS] [MODEL-MUTANT-ID].
+
+calcEdits () = [
+"7:16 core/constructor.swap true -> false",
+"8:19 core/constructor.swap false -> true",
+"12:15 core/conditional.force (is_zero n) -> false",
+"12:15 core/conditional.force (is_zero n) -> true",
+"12:36 core/constructor.swap K.add -> K.mul",
+"12:36 core/constructor.swap K.add -> K.sub",
+"12:42 core/constructor.swap K.strict -> K.wrapping",
+"12:61 core/constructor.swap K.sub -> K.add",
+"12:61 core/constructor.swap K.sub -> K.mul",
+"12:67 core/constructor.swap K.strict -> K.wrapping",
+"19:24 core/literal.integer 1 -> 0",
+"19:24 core/literal.integer 1 -> 2",
+"22:12 core/conditional.force (is_zero (a + b)) -> false",
+"22:12 core/conditional.force (is_zero (a + b)) -> true",
+"22:22 core/variable.swap a -> b",
+"22:26 core/variable.swap b -> a",
+"22:30 core/operator.swap && -> ||",
+"22:33 core/constructor.swap true -> false",
+"29:31 core/conditional.force flag -> false",
+"29:31 core/conditional.force flag -> true",
+"29:36 core/operator.swap || -> &&",
+"29:39 core/constructor.swap false -> true",
+"32:38 core/conditional.force (test (suc n)) -> false",
+"32:38 core/conditional.force (test (suc n)) -> true",
+"32:53 core/operator.swap && -> ||",
+"32:56 core/conditional.force first -> false",
+"32:56 core/conditional.force first -> true"
+]
+
+kindsEdits () = [
+"8:13 core/conditional.force b -> false",
+"8:13 core/conditional.force b -> true",
+"9:14 core/constructor.swap false -> true",
+"12:13 core/constructor.swap true -> false",
+"13:14 core/conditional.force b -> false",
+"13:14 core/conditional.force b -> true"
+]
+
+startEdits () = ["40 -> 0", "40 -> 1", "40 -> 39", "40 -> 41", "2 -> 0", "2 -> 1", "2 -> 3"]
+
+checkSkippedStart skipped =
+    expect (listSort (mapList skipped (\s => "${s.mutant.original} -> ${s.mutant.replacement}"))) (listSort (startEdits ()))
+    forEachList skipped (\s => expect s.mutant.span.startLine 16)
+    expect (hasSuppressedReason(skipped, "Calc.antt", 16, "the start is not a choice")) true
+
+checkSplices(src, mutants) =
+    forEachList mutants (\m => expect (spliceMutant(src, m) != src) true)
+
+checkOneOperator(antt, dir, files, op, want) =
+    gen = unwrapGen (generateAnttOps(antt, dir, files, [op, "core/literal.integer"]))
+    named = filterList gen.mutants (\m => m.operatorId == op)
+    expect (listLength named) want
+    expect (listLength (filterList gen.mutants (\m => m.operatorId != op && m.operatorId != "core/literal.integer"))) 0
+
+checkCalls dir =
+    calls = lines (stripTrailingLf (readFile "${dir}/calls.log" ?: ""))
+    expect (listLength calls) 4
+    forEachList calls (\c => expect (startsWith(c, "tokens --step-limit 400000000000 --type-limit 65536 /")) true)
+    expect (mapList calls baseNameOf) ["Calc.antt", "Nat.antt", "Kinds.antt", "Kinds.antt"]
+
+testAnttOperators () =
+    dir = freshDir "antt-operators"
+    calc = fixtureSource "Calc"
+    kinds = fixtureSource "Kinds"
+    antt = recordedAntt(dir, repoPath "tests/fixtures/antt/tokens")
+    files = [seedEntry(dir, "Calc.antt", calc, "antt"), seedEntry(dir, "Kinds.antt", kinds, "antt")]
+    gen = unwrapGen (generateAntt(antt, dir, files))
+    expect (listLength gen.mutants) 33
+    expect (editLinesOf(gen.mutants, "Calc.antt")) (calcEdits ())
+    expect (editLinesOf(gen.mutants, "Kinds.antt")) (kindsEdits ())
+    checkSkippedStart gen.skipped
+    assertUniqueMutants (mutantsForFile(gen.mutants, "Calc.antt"))
+    assertUniqueMutants (mutantsForFile(gen.mutants, "Kinds.antt"))
+    checkSplices(calc, mutantsForFile(gen.mutants, "Calc.antt"))
+    checkSplices(kinds, mutantsForFile(gen.mutants, "Kinds.antt"))
+    checkCalls dir
+    again = unwrapGen (generateAntt(antt, dir, files))
+    expect (mapList again.mutants (\m => m.id)) (mapList gen.mutants (\m => m.id))
+    forEachList [["core/constructor.swap", "12"], ["core/operator.swap", "3"], ["core/variable.swap", "2"], ["core/literal.integer", "2"], ["core/conditional.force", "14"]] (\p => checkOneOperator(antt, dir, files, strAt(p, 0), parseInt (strAt(p, 1)) ?: -1))
+    dropResult (removeTree dir)

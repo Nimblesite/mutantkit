@@ -1,22 +1,30 @@
 // Judge and score [RUNNER-OUTCOME] [SCORE-DEFINITION] [SCORE-INVALID] [SCORE-HONEST]. Only the engine computes them.
 
-// A runner's outcome becomes one status. A build failure is never a kill, a crash never a verdict on the tests.
+// A runner's outcome becomes one status. A build failure is never a kill, a crash never a verdict on the tests, and a
+// proof check that failed with no counterexample is undecided, never a kill [PROVER-OUTCOME].
 outcomeStatus outcome =
     match outcome
         Passed ids => Survived(_0 = ids)
         Failed ids => Killed(_0 = ids)
+        Inconclusive why => Undecided(_0 = why)
         BuildFailed why => CompileError(_0 = why)
         Crashed why => RuntimeError(_0 = why)
 
-statusKey status =
+statusName status =
     match status
-        Killed _ => "killed"
-        Survived _ => "survived"
-        NoCoverage => "noCoverage"
-        Timeout _ => "timeout"
-        CompileError _ => "compileError"
-        RuntimeError _ => "runtimeError"
-        Ignored _ => "ignored"
+        Killed _ => "Killed"
+        Survived _ => "Survived"
+        NoCoverage => "NoCoverage"
+        Timeout _ => "Timeout"
+        Undecided _ => "Undecided"
+        CompileError _ => "CompileError"
+        RuntimeError _ => "RuntimeError"
+        Ignored _ => "Ignored"
+
+// A status in the counts: its name with a small first letter.
+statusKey status =
+    name = statusName status
+    "${toLowerCase (substring(name, 0, 1) ?: "")}${substring(name, 1, byteLength name) ?: ""}"
 
 countOne(key, n, r) =
     match statusKey r.status == key
@@ -41,10 +49,10 @@ scoreOf results =
     covered = wrapAdd detected survived
     mutationScore = percent(detected, wrapAdd covered noCoverage)
     coveredScore = percent(detected, covered)
-    Score(killed = killed, timeout = timeout, survived = survived, noCoverage = noCoverage, compileErrors = countKey(results, "compileError"), runtimeErrors = countKey(results, "runtimeError"), ignored = countKey(results, "ignored"), mutationScore = mutationScore, coveredScore = coveredScore)
+    Score(killed = killed, timeout = timeout, survived = survived, noCoverage = noCoverage, undecided = countKey(results, "undecided"), compileErrors = countKey(results, "compileError"), runtimeErrors = countKey(results, "runtimeError"), ignored = countKey(results, "ignored"), mutationScore = mutationScore, coveredScore = coveredScore)
 
 totalOf s =
-    wrapAdd (wrapAdd (wrapAdd s.killed s.timeout) (wrapAdd s.survived s.noCoverage)) (wrapAdd (wrapAdd s.compileErrors s.runtimeErrors) s.ignored)
+    wrapAdd (wrapAdd (wrapAdd s.killed s.timeout) (wrapAdd s.survived s.noCoverage)) (wrapAdd (wrapAdd s.compileErrors s.runtimeErrors) (wrapAdd s.ignored s.undecided))
 
 // Default maximum share of attempted (non-ignored) mutants that may end in CompileError before the remaining score
 // is too biased to trust ([SCORE-HONEST], [Papadakis2019]).
@@ -61,5 +69,9 @@ runtimeErrorsHonest s = wrapMul s.runtimeErrors 100 <= attemptedOf s
 compileErrorsHonest(s, maxCompileErrorPercent) =
     wrapMul s.compileErrors 100 <= wrapMul maxCompileErrorPercent (attemptedOf s)
 
+// One undecided mutant fails the run: nobody knows whether a proof or a test catches it, and no option turns that
+// into a pass [PROVER-UNDECIDED].
+nothingUndecided s = s.undecided == 0
+
 scoreIsHonest(s, maxCompileErrorPercent) =
-    runtimeErrorsHonest s && compileErrorsHonest(s, maxCompileErrorPercent)
+    runtimeErrorsHonest s && compileErrorsHonest(s, maxCompileErrorPercent) && nothingUndecided s

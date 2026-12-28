@@ -1,0 +1,63 @@
+// The tests that catch nothing [PROVER-SILENT]: each one passes for every break of the code that the run judged, so the run
+// is refused and the test is stamped by name.
+
+testsInto(acc, e) =
+    match e
+        BaselineFinished b => b.tests
+        _ => acc
+
+reportedTests events = foldList events [] testsInto
+
+killersOf status =
+    match status
+        Killed t => t.ids
+        _ => []
+
+// A break that was noticed with no test to credit: the tests ran out of time or stopped short, or a proof was first and
+// the tests never saw it. Any test may be the one that would have failed.
+isUncredited(ids, status) =
+    match status
+        Timeout _ => true
+        Killed t => listLength (filterList (t.ids) (\id => listContains ids id)) == 0
+        _ => false
+
+judgedByTests status =
+    match status
+        Survived _ => true
+        Killed _ => true
+        Timeout _ => true
+        _ => false
+
+type Silence =
+    tests : List<TestCase>
+    judged : int
+    uncredited : int
+
+// Without one judged break there is nothing to notice, so nobody is silent.
+silenceOf(events, results) =
+    tests = reportedTests events
+    ids = mapList tests (\t => t.id)
+    judged = filterList results (\r => judgedByTests r.status)
+    noticed = foldList judged [] (\(acc, r) => listConcat acc (killersOf r.status))
+    silent = match judged
+        [] => []
+        _ => filterList tests (\t => !listContains noticed t.id)
+    Silence(tests = silent, judged = listLength judged, uncredited = listLength (filterList judged (\r => isUncredited(ids, r.status))))
+
+stampedLines s =
+    head = "RUN FAILED: ${counted(listLength s.tests, "test")} caught nothing: every one of ${counted(s.judged, "break")} in the code passes [PROVER-SILENT]"
+    listConcat [head] (mapList s.tests (\t => "Verdict: Bullshit Test (${escapeTerminal t.name})"))
+
+// A stamp needs every break accounted for; short of that the test has no verdict, and that fails the run too.
+openLines s =
+    head = "RUN FAILED: ${counted(listLength s.tests, "test")} caught nothing that can be shown: ${s.uncredited} of ${counted(s.judged, "break")} ended before a test could say that it failed [PROVER-SILENT] [PROVER-UNDECIDED]"
+    listConcat [head] (mapList s.tests (\t => "  UNDECIDED test ${escapeTerminal t.name}"))
+
+silentLines(events, results) =
+    s = silenceOf(events, results)
+    match s.tests
+        [] => []
+        _ =>
+            match s.uncredited == 0
+                true => stampedLines s
+                false => openLines s

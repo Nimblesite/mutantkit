@@ -147,6 +147,7 @@ statusToJson v =
         Survived _0 => JsonObject [JsonMember "Survived" (testIdsToJson _0)]
         NoCoverage => JsonString "NoCoverage"
         Timeout _0 => JsonObject [JsonMember "Timeout" (deadlineToJson _0)]
+        Undecided _0 => JsonObject [JsonMember "Undecided" (JsonString _0)]
         CompileError _0 => JsonObject [JsonMember "CompileError" (JsonString _0)]
         RuntimeError _0 => JsonObject [JsonMember "RuntimeError" (JsonString _0)]
         Ignored _0 => JsonObject [JsonMember "Ignored" (skipReasonToJson _0)]
@@ -176,6 +177,7 @@ scoreToJson v =
         JsonMember "timeout" (JsonInt v.timeout),
         JsonMember "survived" (JsonInt v.survived),
         JsonMember "noCoverage" (JsonInt v.noCoverage),
+        JsonMember "undecided" (JsonInt v.undecided),
         JsonMember "compileErrors" (JsonInt v.compileErrors),
         JsonMember "runtimeErrors" (JsonInt v.runtimeErrors),
         JsonMember "ignored" (JsonInt v.ignored),
@@ -224,6 +226,7 @@ runOutcomeToJson v =
     match v
         Passed _0 => JsonObject [JsonMember "Passed" (testIdsToJson _0)]
         Failed _0 => JsonObject [JsonMember "Failed" (testIdsToJson _0)]
+        Inconclusive _0 => JsonObject [JsonMember "Inconclusive" (JsonString _0)]
         BuildFailed _0 => JsonObject [JsonMember "BuildFailed" (JsonString _0)]
         Crashed _0 => JsonObject [JsonMember "Crashed" (JsonString _0)]
 

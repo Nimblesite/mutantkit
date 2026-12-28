@@ -6,7 +6,7 @@
 # tdbin frames a variant that is bare or carries one value, so a variant with a payload is written `Name { _0: T }`
 # and the comment above it says what the value is. `typediagram verify` checks it in `make _lint`.
 #
-# Model version: 2
+# Model version: 3
 # [PROTOCOL-VERSION] The one integer version, generated into every language. Bump it with any change below.
 typeDiagram
 
@@ -171,6 +171,9 @@ union Status {
     NoCoverage {}
     # The mutant ran past its deadline, in milliseconds, and its process tree was killed. [RUNNER-TIMEOUT]
     Timeout { _0: Deadline }
+    # A proof no longer checks on the mutant and nothing showed its statement false, or the check ran out of time; the
+    # value says which. Not detected, not survived and not in the score. [PROVER-UNDECIDED]
+    Undecided { _0: String }
     # The mutated project does not build. Not a kill and not in the score. [SCORE-INVALID]
     CompileError { _0: String }
     # The runner itself failed: a crash, no room on disk, a lost plugin. Never counted as a kill.
@@ -199,6 +202,8 @@ type Score {
     timeout: Int
     survived: Int
     noCoverage: Int
+    # Outside both scores. [PROVER-UNDECIDED]
+    undecided: Int
     compileErrors: Int
     runtimeErrors: Int
     ignored: Int
@@ -253,6 +258,8 @@ union RunOutcome {
     Passed { _0: TestIds }
     # The ids of the tests that failed; empty when the runner cannot tell which.
     Failed { _0: TestIds }
+    # A verifier's check did not pass and nothing showed a statement false; the value says why. [PROVER-OUTCOME]
+    Inconclusive { _0: String }
     BuildFailed { _0: String }
     Crashed { _0: String }
 }

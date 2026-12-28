@@ -1,0 +1,153 @@
+// Byte spans of the tokens of an Osprey source file. The tokens say where; only `--ast-json` says what [GENERATOR-OSPREY-SPANS].
+
+type Tok =
+    kind : string
+    lo : int
+    hi : int
+    text : string
+
+mkTok(source, kind, lo, hi) = Tok(kind = kind, lo = lo, hi = hi, text = substring(source, lo, hi) ?: "")
+
+isDigitByte b = b >= 48 && b <= 57
+
+isWordStartByte b = isWordByte b && !isDigitByte b
+
+// A string ends at the first quote that no backslash escapes and no `${...}` holds; one that never ends runs to the end of
+// the file.
+scanStringEnd(source, pos, n) =
+    match pos >= n
+        true => n
+        false =>
+            match byteAt source pos ?: 0
+                92 => scanStringEnd(source, wrapAdd pos 2, n)
+                34 => wrapAdd pos 1
+                36 => scanStringEnd(source, holeEnd(source, wrapAdd pos 1, n, 0), n)
+                _ => scanStringEnd(source, wrapAdd pos 1, n)
+
+// The byte after what `${` opens, which may hold strings and braces of its own; `pos` itself for a plain `$`.
+holeEnd(source, pos, n, depth) =
+    match pos >= n
+        true => n
+        false =>
+            match byteAt source pos ?: 0
+                123 => holeEnd(source, wrapAdd pos 1, n, wrapAdd depth 1)
+                125 => closeHole(source, pos, n, depth)
+                34 => insideHole(pos, depth, \() => holeEnd(source, scanStringEnd(source, wrapAdd pos 1, n), n, depth))
+                _ => insideHole(pos, depth, \() => holeEnd(source, wrapAdd pos 1, n, depth))
+
+insideHole(pos, depth, next) =
+    match depth == 0
+        true => pos
+        false => next ()
+
+closeHole(source, pos, n, depth) =
+    match depth <= 1
+        true => wrapAdd pos depth
+        false => holeEnd(source, wrapAdd pos 1, n, wrapSub depth 1)
+
+// `Doc::Page::title` is one name.
+nameEnd(source, pos, n) =
+    after = scanWhile(source, pos, n, isWordByte)
+    match isPairAt(source, after, 58, 58) && isWordStartByte (byteAt source (wrapAdd after 2) ?: 0)
+        true => nameEnd(source, wrapAdd after 2, n)
+        false => after
+
+isFractionAt(source, pos, n) =
+    wrapAdd pos 1 < n && (byteAt source pos ?: 0) == 46 && isDigitByte (byteAt source (wrapAdd pos 1) ?: 0)
+
+// Digits only are an integer, digits with a fraction a float; any other spelling (`0x1F`, `1_000`, `1e5`) is "o",
+// which no tree leaf matches, so nothing is offered on it.
+numberTok(source, pos, n) =
+    digitsEnd = scanWhile(source, pos, n, isDigitByte)
+    dot = match isFractionAt(source, digitsEnd, n)
+        true => 1
+        false => 0
+    fracEnd = scanWhile(source, wrapAdd digitsEnd dot, n, isDigitByte)
+    wordEnd = scanWhile(source, fracEnd, n, isWordByte)
+    // Nothing follows the digits unless it was scanned, so the token always ends where the last scan stopped.
+    spelling = [wordEnd > fracEnd, fracEnd > digitsEnd]
+    mkTok(source, numberKind spelling, pos, wordEnd)
+
+numberKind spelling =
+    match spelling
+        [true, _] => "o"
+        [false, true] => "f"
+        _ => "i"
+
+twoByteOperators () = ["||", "&&", "==", "!=", "<=", ">=", "=>", "->", "<-", "|>", "?:", "::"]
+
+punctTok(source, pos, n) =
+    two = substring(source, pos, min (wrapAdd pos 2) n) ?: ""
+    match listContains (twoByteOperators ()) two
+        true => mkTok(source, "p", pos, wrapAdd pos 2)
+        false => mkTok(source, "p", pos, nextCharPos(source, pos))
+
+tokenAt(source, pos, n, b) =
+    match isDigitByte b
+        true => numberTok(source, pos, n)
+        false =>
+            match isWordStartByte b
+                true => mkTok(source, "w", pos, nameEnd(source, pos, n))
+                false =>
+                    match b == 34
+                        true => mkTok(source, "s", pos, scanStringEnd(source, wrapAdd pos 1, n))
+                        false => punctTok(source, pos, n)
+
+isPairAt(source, pos, a, b) = (byteAt source pos ?: 0) == a && (byteAt source (wrapAdd pos 1) ?: 0) == b
+
+// `comments` maps the first byte of each comment the compiler reported to the byte after it.
+lexFrom(source, pos, n, comments, acc) =
+    match pos >= n
+        true => acc
+        false =>
+            b = byteAt source pos ?: 0
+            match isAsciiSpace b
+                true => lexFrom(source, wrapAdd pos 1, n, comments, acc)
+                false =>
+                    match mapGet(comments, "${pos}")
+                        Success after => lexFrom(source, max (wrapAdd pos 1) after, n, comments, acc)
+                        Error _ =>
+                            tok = tokenAt(source, pos, n, b)
+                            lexFrom(source, max (wrapAdd pos 1) tok.hi, n, comments, listAppend acc tok)
+
+commentStarts ranges = foldList ranges (Map ()) (\(m, r) => mapSet(m, "${r.lo}", r.hi))
+
+tokenize(source, commentRanges) = lexFrom(source, 0, byteLength source, commentStarts commentRanges, [])
+
+keywordWords () =
+    ["fn", "let", "mut", "match", "if", "else", "then", "type", "effect", "handle", "handler", "with", "in", "perform", "return", "import", "module", "namespace", "export", "opaque", "extern", "spawn", "await", "yield", "select", "loop", "while", "for", "do", "where", "use", "test", "try", "control", "resume", "finally"]
+
+isKeyword t = t.kind == "w" && listContains (keywordWords ()) t.text
+
+isPunctIn(t, texts) = t.kind == "p" && listContains texts t.text
+
+isOpenTok t = isPunctIn(t, ["(", "[", "{"])
+
+isCloseTok t = isPunctIn(t, [")", "]", "}"])
+
+isPunct(t, text) = isPunctIn(t, [text])
+
+wordLeafKey text =
+    match text == "true" || text == "false"
+        true => Some(value = "b:${text}")
+        false =>
+            // The tree says `_` in some patterns and leaves it out of others, and there is nothing to break in it.
+            match text == "_"
+                true => None
+                false => Some(value = "id:${text}")
+
+punctLeafKey(t, binaryOps) =
+    match t.text == "!" || (t.text == "-" && !mapContains(binaryOps, "${t.lo}"))
+        true => Some(value = "u:${t.text}")
+        false => None
+
+// What a token must be in the tree for the two to agree: a name, a literal or a prefix operator. Brackets,
+// separators, keywords and binary operators are not leaves. `binaryOps` holds the byte of every Binary node.
+leafKey(t, binaryOps) =
+    match t.kind
+        "w" => wordLeafKey t.text
+        "i" => Some(value = "i:${t.text}")
+        "f" => Some(value = "f")
+        "s" => Some(value = "s")
+        "o" => Some(value = "o:${t.text}")
+        _ => punctLeafKey(t, binaryOps)

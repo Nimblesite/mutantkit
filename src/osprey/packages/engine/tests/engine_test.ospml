@@ -36,9 +36,17 @@ test "run: per-mutant budget covers large projects with cheap drift check and ca
 test "run: workspace copies keep file times and every mutant write advances mtime past any cache" testWorkspaceFileTimes
 test "run: workspace drift in any discovered source file or mutated file stops the run with no verdict" testWorkspaceDriftDetection
 test "run: leftover workspace cleanup errors surface and Unicode NFC/NFD paths match discovery" testCleanupAndUnicodePaths
+test "proofs: each mutant meets the proofs first; only a counterexample kills; an undecided mutant fails the run by name" testProofsFirstAndOnlyACounterexampleKills
+test "proofs: verdicts hold side by side; a refute step that cannot start is a tooling failure; a proof that fails on the unmutated project stops the run" testProofVerdictsHoldUnderLoadAndFailure
+test "proofs: a check that cannot fail stops the run before the first mutant, by name, with no score" testCheckThatCannotFailStopsTheRun
+test "proofs: an empty check out of time or unable to start refuses the run; a proof step with no command is refused" testEmptyCheckFailsClosed
 test "generator: list and run invoke --generator via spawnArgv with GeneratorRequest on stdin" testGeneratorProgram
 test "generator: non-zero exit, timeout, signal death, missing program or bad reply stops list and run with exit 2" testGeneratorFailures
 test "run: signal deaths in tests, build and baseline stay RuntimeError until CommandEnd carries a fault field" testSignalFaultVerdicts
 test "exec: exit codes (incl. 139), signals, missing/non-exec programs and no exit/signal collision" testProcessExitSignalAndMissing
 test "exec: deadlines kill whole process trees including setsid grandchildren; leaked children cleaned" testProcessDeadlineAndTreeCleanup
 test "exec: file stdio refuses symlinks, existing files, FIFOs and cleans up partial stdout orphans" testProcessFileIoAndSafety
+test "tests: one that no break makes fail is named, stamped and refused; the same run with a real check passes" testSilentTests
+test "tests: a break that a proof kills first leaves a silent test with no verdict, and that refuses the run" testSilentBehindAProof
+test "tests: results are read from the Test Anything Protocol by name, with a run that stopped early told apart" testTapNames
+test "tests: a suite that prints more than 64 MB is judged by its exit code and accuses nobody" testNoisySuite

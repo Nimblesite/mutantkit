@@ -17,6 +17,25 @@
   <a href="docs/design/README.md">Design system</a>
 </p>
 
+<h2>Find bullshit proofs and tests</h2>
+
+<p><b>MutantKit isn’t just normal mutation testing. It’s an industrial strength bullshit-verification CRUSHING MACHINE!!!</b></p>
+
+<p>That is what it is for. It is not there yet. What a run has shown, and nothing else:</p>
+
+<table>
+  <tr><th>Kind of fake</th><th>Status</th></tr>
+  <tr><td>Says nothing (<code>x = x</code>), in Lean</td><td>CAUGHT</td></tr>
+  <tr><td>Survives junk code, one function or several together, in Lean</td><td>CAUGHT</td></tr>
+  <tr><td>Holds only for picked or small inputs</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Assumes what the code never checks</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Just repeats the code</td><td>NOT CAUGHT</td></tr>
+  <tr><td>The fifteen proofs Osprey withdrew</td><td>9 of 15 CAUGHT, 6 NOT CAUGHT</td></tr>
+  <tr><td>Unit tests that cannot fail</td><td>NOT CAUGHT</td></tr>
+</table>
+
+<p>A row turns to CAUGHT only with a real example, the command, MutantKit's output and a CI test that repeats it: <a href="docs/plans/crusher-checklist.md">the checklist</a>. A proof of <code>x = x</code> checks. A test of <code>expect(true)</code> is green. Both pass while they enforce nothing, and neither the prover nor the test runner will tell you. One question does: break the code, and does the check fail? The goal is zero bullshit proofs in the proof score and zero bullshit tests in coverage; mutation testing is the evidence. The <a href="docs/specs/proofs.md">spec</a> says how, with the research behind each rule; most of the proof half is <a href="docs/plans/proofs.md">planned</a>, not built.</p>
+
 <h2>What this is</h2>
 
 <p>Mutation testing changes your code in small ways, one at a time, and runs your tests against each change. A change your tests do not notice is a hole in your tests. Coverage tells you a line ran; a mutation score tells you a wrong version of that line would have been caught.</p>
@@ -35,7 +54,7 @@
 
 <h2>Status</h2>
 
-<p><b>Mutants are generated, run and reported — all in Osprey.</b> Three example generators in Osprey prove the contract on unrelated languages using each language's own parser (<a href="docs/specs/framework.md">the specification</a>, <i>How a generator reads code</i>): <code>mutantkit-c</code> (<a href="docs/specs/generator-c.md">Rank 1</a>) calls <code>libclang</code> in process with C type information, <code>mutantkit-ospreyast</code> mutates Osprey's default (<code>.osp</code>) and ML (<code>.ospml</code>) flavors through <code>osprey --ast-json</code>, and <code>mutantkit-python</code> mutates Python through the project interpreter's <code>ast</code> module. Nothing in this repository parses Dart (Dart's generator moves to <code>dart_mutant</code> on the Dart SDK's analyzer). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs every build, test and generator command directly through Osprey 0.49.0's non-shell <code>spawnArgv</code> and whole-tree <code>killProcess</code> across parallel workers (<code>mutantkit run</code>), scores the outcomes, and writes and rebuilds the self-contained HTML report (<code>mutation-report.html</code>), the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (<code>mutation-report.json</code>, validated in CI against the pinned schema) and the terminal report from a run's event log (<code>mutantkit report</code>). Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
+<p><b>Mutants are generated, run and reported — all in Osprey.</b> Four example generators in Osprey prove the contract on unrelated languages using each language's own parser (<a href="docs/specs/framework.md">the specification</a>, <i>How a generator reads code</i>): <code>mutantkit-c</code> (<a href="docs/specs/generator-c.md">Rank 1</a>) calls <code>libclang</code> in process with C type information, <code>mutantkit-ospreyast</code> mutates Osprey's default (<code>.osp</code>) and ML (<code>.ospml</code>) flavors through <code>osprey --ast-json</code>, and <code>mutantkit-python</code> mutates Python through the project interpreter's <code>ast</code> module, and <code>mutantkit-antt</code> (<a href="docs/specs/generator-antt.md">spec</a>) breaks code that AnTT proofs speak about. Nothing in this repository parses Dart (Dart's generator moves to <code>dart_mutant</code> on the Dart SDK's analyzer). The Osprey engine checks untrusted paths and generator replies, lists every mutant and skip (<code>mutantkit list</code>), copies a project into a scratch workspace to apply a mutant and restore it, runs every build, test and generator command directly through Osprey 0.49.0's non-shell <code>spawnArgv</code> and whole-tree <code>killProcess</code> across parallel workers (<code>mutantkit run</code>), scores the outcomes, and writes and rebuilds the self-contained HTML report (<code>mutation-report.html</code>), the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> JSON (<code>mutation-report.json</code>, validated in CI against the pinned schema) and the terminal report from a run's event log (<code>mutantkit report</code>). Read the <a href="docs/specs/framework.md">framework spec</a>, the <a href="docs/models/mutation.td">data model</a>, the <a href="docs/specs/research.md">research it rests on</a> and the <a href="docs/plans/framework.md">plan</a>.</p>
 
 <h2>Use it</h2>
 
@@ -51,11 +70,28 @@ Survivors (3):
   SURVIVED calc.py:2:14 core/relational.boundary: `&lt;` -&gt; `&lt;=`
   SURVIVED calc.py:4:14 core/relational.boundary: `&gt;` -&gt; `&gt;=`
   SURVIVED calc.py:10:16 core/relational.boundary: `&gt;=` -&gt; `&gt;`
-MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored
+MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored
 Mutation score 72.7% (covered 72.7%)
 Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code></pre>
 
 <p>Open <code>run-folder/mutation-report.html</code> in any browser for the offline self-contained HTML report (survivors first, both scores, per-file totals, and every file's source with every mutant at its line). <code>--build</code> must be the real compiler or syntax check, so a mutant that does not compile is a compile error and never a kill. For C code the generator is <code>mutantkit-c</code> (built from <code>src/osprey/packages/generator-c/cli</code>); for Osprey code it is <code>mutantkit-ospreyast --compiler osprey</code> (built from <code>src/osprey/packages/generator-osprey/cli</code>). <code>mutantkit list</code> shows the mutants without running them; <code>mutantkit report run-folder</code> rebuilds both reports and prints a finished run again.</p>
+
+<h3>Proofs</h3>
+
+<p>Three more commands put proofs in front of the tests (<a href="docs/specs/proofs.md">spec</a>). A Lean generator and checker are <a href="docs/plans/proofs.md">planned</a>; until then the commands are yours to supply.</p>
+
+<pre><code>mutantkit run &lt;project&gt; run-folder &lt;language&gt; &lt;suffix&gt; \
+  --generator &lt;generator&gt; \
+  --build &lt;build&gt; \
+  --prove &lt;check the proofs&gt; --refute &lt;find an input that makes a statement false&gt; \
+  --test &lt;run the tests&gt; \
+  --empty-check &lt;fail if a proof or test still passes with the code taken away&gt;</code></pre>
+
+<ul>
+<li><b>The empty check runs first.</b> If <code>x = x</code> or <code>expect(true)</code> is in there, the run stops before the first mutant and names it.</li>
+<li><b>Each mutant meets the proofs before the tests.</b> A mutant a proof kills never reaches the tests.</li>
+<li><b>Only a counterexample kills.</b> A proof that merely stops checking is <code>undecided</code>: it is not a kill and it is outside the score.</li>
+</ul>
 
 <h2>Where it is going</h2>
 

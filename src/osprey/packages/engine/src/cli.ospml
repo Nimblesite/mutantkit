@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... --test <program> <arg>...\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--refute-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... [--prove <program> <arg>... [--refute <program> <arg>...]] --test <program> <arg>... [--empty-check <program> <arg>...]\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -57,10 +57,12 @@ listOutcome a =
         Error why => cmdFailed("list", why)
 
 // The terminal report of the rebuilt run; the exit code follows the score's honesty [CLI-EXIT].
-// A run that never finished could not run to the end, so its partial score never passes [SCORE-HONEST] [CLI-EXIT].
+// A run that never finished could not run to the end, so its partial score never passes, and a test that
+// catches nothing refuses the run [SCORE-HONEST] [CLI-EXIT] [PROVER-SILENT].
 reportExit(events, threshold, maxCompileErrorPercent) =
-    match isComplete events
-        true => runExit(scoreOf (finishedOf events), threshold, maxCompileErrorPercent)
+    results = finishedOf events
+    match isComplete events && listLength (silentLines(events, results)) == 0
+        true => runExit(scoreOf results, threshold, maxCompileErrorPercent)
         false => exitCouldNotRun ()
 
 reportOutcomeWithNote(folder, threshold, maxCompileErrorPercent, note) =

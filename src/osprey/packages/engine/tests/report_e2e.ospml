@@ -45,7 +45,7 @@ testEmptyAndSkipped () =
     emptyDir = writeRunFolder("empty", "")
     empty = cliMain ["report", emptyDir]
     expect (elementsOf "${wsBase ()}/empty") "{\"schemaVersion\":\"2\",\"thresholds\":{\"high\":80,\"low\":60},\"files\":{},\"framework\":{\"name\":\"MutantKit\"}}"
-    expect (outcomeText empty) "2|No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)\nRUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]\n${reportPathsLine emptyDir}"
+    expect (outcomeText empty) "2|No survivors.\nMutantKit: 0 mutants: 0 killed, 0 timeout, 0 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored\nMutation score n/a (covered n/a)\nRUN INCOMPLETE: no RunFinished event, so 0 of an unknown number of mutants to run have a verdict and the score is partial [SCORE-HONEST]\n${reportPathsLine emptyDir}"
     skips = [Sampled(_0 = Seed(value = 42)), OutOfScope, Equivalent(_0 = Twin(mutantId = None))]
     hostPath = "${substring(project, 1, byteLength project) ?: ""}/a.src"
     stream = mapList skips (\r => finished("z", hostPath, Ignored(_0 = r)))
@@ -74,10 +74,10 @@ terminalStream () =
 // Survivors first, covered and default operators before others, every untrusted byte escaped, then counts and score.
 testTerminalReport () =
     out = reportOf("terminal", terminalStream (), [])
-    lines = split(out.text, "\n") ?: []
+    lines = linesOf out.text
     expect out.code 0
     expect (listLength lines) 10
-    expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 compile error, 0 runtime error, 0 ignored"]
+    expect (firstOf(lines, 8)) ["Survivors (5):", "  SURVIVED src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-` (passed: t1, t\\x0a9)", "    killed nearby by the same tests: src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  SURVIVED src/\\x1b[31mevil.a:1:4 core/arithmetic.add-sub: `+` -> `-\\x07\\x7f\\\\\\u009b31m\\u0085`", "  SURVIVED src/a.a:1:4 core/x.rare: `+` -> `-` (passed: t2)", "  NO COVERAGE src/a.a:1:4 core/arithmetic.add-sub: `+` -> `-`", "  NO COVERAGE src/a.a:1:4 core/x.rare: `+` -> `-`", "MutantKit: 6 mutants: 1 killed, 0 timeout, 3 survived, 2 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"]
     expect (listGet lines 8 ?: "") "Mutation score 16.6% (covered 25.0%)"
     expect (listGet lines 9 ?: "") (reportPathsLine "${wsBase ()}/terminal")
     termDanger = [DangerousByte(code = 27, escaped = "\\x1b"), DangerousByte(code = 7, escaped = "\\x07"), DangerousByte(code = 13, escaped = "\\x0d"), DangerousByte(code = 10, escaped = "\\x0a"), DangerousByte(code = 127, escaped = "\\x7f"), DangerousByte(code = 92, escaped = "\\\\")]
@@ -128,7 +128,7 @@ testTerminalBoundedSingleLine () =
     mKill = snippetResult("k1", "nearCall(\n  arg,\n);", "", killedBy ["t1"])
     out = reportOf("bounded", finishStream [mMulti, mCrlf, mLong, mExact, mUtf8, mHostile, mKill], [])
     expect out.code 0
-    lines = split(out.text, "\n") ?: []
+    lines = linesOf out.text
     expect (firstOf(lines, 8)) ["Survivors (6):", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `saveOrder(...` -> `` (passed: t1)", "    killed nearby by the same tests: src/a.a:1:0 core/arithmetic.add-sub: `nearCall(...` -> ``", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `first...` -> `alt1...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${exact60}...` -> `${exact60}...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${exact60}` -> `ok`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `${joinWith(repeat(15, "🧬"), "")}...` -> `${joinWith(repeat(15, "\\x09"), "")}...`", "  SURVIVED src/a.a:1:0 core/arithmetic.add-sub: `ok\\x1b[31m...` -> `b...`"]
     expect [has(out.text, "\\x0a"), has(out.text, "\\x0d"), has(out.text, "validate"), has(out.text, esc)] [false, false, false, false]
     forEachList [[[194], [10]], [[194], [13]], [[224, 128], [10]]] (\pair => checkSnippetInvalidLead(atBytes(pair, 0), atBytes(pair, 1)))
@@ -151,7 +151,7 @@ type ScoreCase =
 
 // The score line: immediately before `Reports: ...`, or before the honesty line when the run failed for honesty.
 scoreLineOf out =
-    lines = split(out.text, "\n") ?: []
+    lines = linesOf out.text
     back = match out.code == 2
         true => 3
         false => 2

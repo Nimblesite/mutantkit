@@ -12,9 +12,8 @@ runBatch(cfg, reqs) =
     runHandlerBatch(generatorName (), describeGeneratorInfo, (\job => generateJob(cfg, job)), reqs)
 
 generateOne(compiler, root, sf) =
-    cfg = GeneratorConfig(compiler = compiler, flavor = None)
-    replies = runBatch(cfg, [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = [])), StopGenerator])
-    listGet replies 0 ?: GeneratorRefused(_0 = "missing reply")
+    cfg = GeneratorConfig(compiler = compiler, flavor = None, operators = [])
+    replyToFile((\reqs => runBatch(cfg, reqs)), root, sf, [])
 
 checkOneMutantParse(compiler, flavor, probePath, src, m) =
     expectOk (writeFile(probePath, spliceMutant(src, m)))
@@ -26,3 +25,6 @@ checkSpansAndParse(compiler, flavor, src, mutants, ext) =
     assertUniqueMutants mutants
     forEachList mutants (\m => checkOneMutantParse(compiler, flavor, probe, src, m))
     dropResult (removeTree dir)
+
+// An operator and what it must offer, one row to a line with a bar between.
+rowsOf lines = mapList lines (\line => split(line, "|") ?: [])

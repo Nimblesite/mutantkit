@@ -47,10 +47,10 @@ maxWorkerBudgetMillis () = 604800000
 
 totalFileBytes files = foldList files 0 (\(n, f) => satAdd n f.size)
 
-// Per-mutant fiber ceiling covering build + test deadlines plus drift verification overhead (including hashing
+// Per-mutant fiber ceiling covering every stage's deadline (build, test, prove, refute) plus drift verification overhead (including hashing
 // discovered source bytes), capped at one week [EXEC-WORKERS].
 mutantBudget(deadlines, files) =
-    cmd = satAdd (listGet deadlines 0 ?: 1) (listGet deadlines 1 ?: 1)
+    cmd = foldList deadlines 0 (\(sum, d) => satAdd sum d)
     drift = satAdd 15000 (intDiv (totalFileBytes files) 1024)
     min (satAdd cmd drift) (maxWorkerBudgetMillis ())
 
@@ -148,7 +148,7 @@ advanceFlush(st, d) =
 
 handleDone(ctx, doneCh, budget, st, d) =
     step = advanceFlush(st, d)
-    base = CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, fibers = st.fibers, flush = step.flush, fatal = step.fatal)
+    base = st(inFlight = wrapSub st.inFlight 1, flush = step.flush, fatal = step.fatal)
     next = match d.retired
         true => base
         false => dispatchNext(ctx, d.workspace, doneCh, budget, d.crashes, base)
@@ -160,7 +160,7 @@ coordLoop(ctx, doneCh, budget, st) =
         true => st
         false =>
             match recv doneCh
-                WorkerFailed why => coordLoop(ctx, doneCh, budget, CoordState(remaining = st.remaining, inFlight = wrapSub st.inFlight 1, fibers = st.fibers, flush = st.flush, fatal = firstError(st.fatal, why)))
+                WorkerFailed why => coordLoop(ctx, doneCh, budget, st(inFlight = wrapSub st.inFlight 1, fatal = firstError(st.fatal, why)))
                 WorkerDone d => handleDone(ctx, doneCh, budget, st, d)
 
 cleanWorkspaces(realScratch, next, count) =

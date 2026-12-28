@@ -27,9 +27,16 @@ runExitCode(prog, argv) =
 
 replyAt(replies, idx) = listGet replies idx ?: GeneratorRefused(_0 = "missing reply")
 
+// What a generator says to a job of one file.
+replyToFile(runReqs, root, sf, ops) =
+    replyAt(runReqs [Generate(_0 = GenerateJob(root = root, files = [sf], operatorIds = ops)), StopGenerator], 0)
+
 type FileSpec =
     fileName : string
     body : string
+
+// Writes each `[name, text]` under `dir`.
+writeTexts(dir, rows) = forEachList rows (\row => writeEntry(dir, strAt(row, 0), strAt(row, 1)))
 
 writeSpecs(dir, specs) =
     forEachList specs (\s => writeEntry(dir, s.fileName, s.body))
@@ -61,11 +68,32 @@ writeRawBytes(dir, rel, bytes) = expectOk (writeFileBytes("${dir}/${rel}", bytes
 fileEntryText(rel, text, lang) =
     SourceFile(path = rel, contentHash = sha256Hex text, language = lang)
 
+// Writes the file and says what the engine would say about it.
+seedEntry(dir, rel, text, lang) =
+    writeEntry(dir, rel, text)
+    fileEntryText(rel, text, lang)
+
 makeExecutable(dir, name, body) =
     path = "${dir}/${name}"
     writeEntry(dir, name, "#!/bin/sh\n${body}\n")
     expect (runExitCode("chmod", ["+x", path])) 0
     path
+
+// A program that prints one file and nothing else, whatever it is asked.
+printingScript(dir, name, payload) =
+    writeEntry(dir, "${name}.out", payload)
+    makeExecutable(dir, "${name}.sh", "exec cat '${dir}/${name}.out'")
+
+// What a parser may say that must not be believed, and the words of the refusal.
+type HostileCase =
+    caseName : string
+    payload : string
+    refusal : string
+
+hostile(caseName, payload, refusal) = HostileCase(caseName = caseName, payload = payload, refusal = refusal)
+
+checkHostile(dir, c, runWith) =
+    expectRefusedContaining(runWith (printingScript(dir, c.caseName, c.payload)), c.refusal)
 
 runHandlerBatch(pluginName, describeFn, generateFn, reqs) =
     encoded = mapList reqs (\r => encodeGeneratorRequest r ?: "")
@@ -157,8 +185,7 @@ runStdinToStdout(bin, argv, reqFile, outFile) =
             unwrapOkText (readFile outFile)
 
 verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed) =
-    writeEntry(dir, rel, src)
-    reqGen = encodeGeneratorRequest (Generate(_0 = GenerateJob(root = dir, files = [fileEntryText(rel, src, lang)], operatorIds = []))) ?: ""
+    reqGen = encodeGeneratorRequest (Generate(_0 = GenerateJob(root = dir, files = [seedEntry(dir, rel, src, lang)], operatorIds = []))) ?: ""
     reqFile = "${dir}/reqs.jsonl"
     outFile = "${dir}/replies.jsonl"
     writeEntry(dir, "reqs.jsonl", "\n\"DescribeGenerator\"\n{bad json\n${reqGen}\n\"StopGenerator\"\n\"DescribeGenerator\"\n")
@@ -221,22 +248,15 @@ verifyPinFailureControls(report, pins) =
     expectErrContaining(verifyCompilePins(report, listAppend pins "fake.osp:1:1 core/arithmetic.swap: `+` -> `-`"), "stale compile-error pin(s)")
     expectErrContaining(verifyCompilePins(report, [firstPin, firstPin]), "duplicate compile-error pin")
 
-type ShareCase =
-    sFailed : int
-    sTotal : int
-    sWant : string
-
-sc(sFailed, sTotal, sWant) = ShareCase(sFailed = sFailed, sTotal = sTotal, sWant = sWant)
-
 verifyShareRoundingControls () =
-    cases = [sc(0, 0, "n/a"), sc(0, 20, "0.0%"), sc(1, 2000, "0.1%"), sc(1, 3, "33.4%"), sc(3, 3, "100.0%")]
-    forEachList cases (\c => expect (formatShareTenths (compileShareTenths(c.sFailed, c.sTotal))) c.sWant)
+    shares = mapList [[0, 0], [0, 20], [1, 2000], [1, 3], [3, 3]] (\c => compileShareTenths(listGet c 0 ?: -1, listGet c 1 ?: -1))
+    expect (mapList shares formatShareTenths) ["n/a", "0.0%", "0.1%", "33.4%", "100.0%"]
 
 emptyMutant () =
     Mutant(id = "", file = "", span = Span(startByte = 0, endByte = 0, startLine = 0, startColumn = 0, endLine = 0, endColumn = 0), original = "", replacement = "", operatorId = "", generator = "", description = "", confidence = None)
 
 mutantWith(m, file, orig, repl) =
-    Mutant(id = m.id, file = file, span = m.span, original = orig, replacement = repl, operatorId = m.operatorId, generator = m.generator, description = m.description, confidence = m.confidence)
+    m(file = file, original = orig, replacement = repl)
 
 writeProbe(dir, rel, text) =
     probe = "${dir}/probe_${replace(rel, "/", "_") ?: rel}"
@@ -334,8 +354,7 @@ verifyCompileFailureNegativeControl(genName, rel, src, badMut, compileFn) =
     badRep
 
 verifyEquivSoundnessSuite(genName, dir, rel, src, lang, runBatchFn, oracleFn, minChecked, liveLine, liveOpId) =
-    writeEntry(dir, rel, src)
-    sf = fileEntryText(rel, src, lang)
+    sf = seedEntry(dir, rel, src, lang)
     gen = unwrapGen (replyAt(runBatchFn [defaultGenReq(dir, [sf]), StopGenerator], 0))
     sources = [CorpusSource(relPath = rel, source = src)]
     checked = unwrapOkOr(checkEquivalenceSoundness(genName, sources, gen, oracleFn), 0)

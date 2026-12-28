@@ -1,0 +1,8 @@
+// CLI flag parsing for `mutantkit-antt` [PROTOCOL-FRAMING] [GENERATOR-ANTT].
+
+type AnttGeneratorConfig =
+    antt : string
+
+parseAnttCliArgs argv =
+    use bins <- andThen (parseRepeatedFlag(argv, "--antt", "--antt expects a path to antt"))
+    Success(value = AnttGeneratorConfig(antt = foldList bins "antt" (\(_, bin) => bin)))

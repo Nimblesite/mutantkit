@@ -34,6 +34,17 @@ logicalSwapSpec(andTok, orTok) =
 boolLiteralSpec(trueTok, falseTok) =
     mkSpec("core/literal.boolean", Literal, "BooleanLiteral", "Flip boolean literal", true, [rep(trueTok, [falseTok]), rep(falseTok, [trueTok])])
 
+intLiteralSpec inDefaultSet =
+    mkSpec("core/literal.integer", Literal, "NumberLiteral", "Replace an integer literal with 0, 1, one more or one less", inDefaultSet, [])
+
+maxMutableInt () = 1000000000
+
+intTargets text =
+    n = parseInt text ?: -1
+    match n >= 0 && n < maxMutableInt ()
+        true => mapList (filterList [0, 1, wrapAdd n 1, wrapSub n 1] (\t => t != n && t >= 0)) (\t => "${t}")
+        false => []
+
 unaryRemoveSpec () =
     mkSpec("core/unary.remove", Unary, "UnaryOperator", "Remove unary negation", true, [])
 

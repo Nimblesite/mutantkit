@@ -1,0 +1,154 @@
+// Mutants that replace, remove and add, each on a span the tree confirms [OPERATOR-KINDS] [GENERATOR-OSPREY-SPANS].
+
+type ArgSpan =
+    argSpan : TokSpan
+    argKind : string
+
+spanEdit(source, al, span, repl, spec) =
+    lo = spanLo(al, span)
+    hi = spanHi(al, span)
+    sepEdit(source, lo, hi, sliceSpan(source, lo, hi), repl, spec)
+
+// These kinds bind tighter than any operator, so they stand in for a larger expression without brackets.
+bindsTight kind = listContains ["Identifier", "Integer", "Bool", "Float", "Str", "Call", "FieldAccess", "List"] kind
+
+operandText(source, al, span, kind) =
+    match bindsTight kind
+        true => spanText(source, al, span)
+        false => "(${spanText(source, al, span)})"
+
+intEdits(spec, p) =
+    match p.atom.role == "lit" && p.tok.kind == "i"
+        true => mapList (intTargets p.tok.text) (\t => mkEdit(p.tok.lo, p.tok.hi, p.tok.text, t, spec))
+        false => []
+
+boolEdits(spec, p) =
+    match p.atom.role == "lit" && p.tok.kind == "w"
+        true => tokenCandidatesFor(p.tok.lo, p.tok.hi, p.tok.text, spec)
+        false => []
+
+bindCount(pairs, name) = listLength (filterList pairs (\p => p.atom.role == "bind" && p.tok.text == name))
+
+// Every parameter is introduced once: a `let`, a lambda or a pattern that reuses its name makes later uses ambiguous.
+paramsUsable al =
+    listLength al.params >= 2 && foldList al.params true (\(ok, name) => ok && bindCount(al.pairs, name) == 1)
+
+paramUseEdits(params, spec, p) =
+    name = p.tok.text
+    match p.atom.role == "use" && listContains params name
+        true => mapList (filterList params (\q => q != name)) (\q => mkEdit(p.tok.lo, p.tok.hi, name, q, spec))
+        false => []
+
+paramEdits(al, spec) =
+    match paramsUsable al
+        true => foldList al.pairs [] (\(acc, p) => listConcat acc (paramUseEdits(al.params, spec, p)))
+        false => []
+
+unaryEdits(source, al, spec, u) =
+    whole = nodeSpan(al, u)
+    opTok = tokAt(al.toks, whole.first)
+    match hasSpan whole && whole.last > whole.first && (opTok.text == "!" || opTok.text == "-")
+        true =>
+            hi = spanHi(al, whole)
+            [sepEdit(source, opTok.lo, hi, sliceSpan(source, opTok.lo, hi), sliceSpan(source, (tokAt(al.toks, wrapAdd whole.first 1)).lo, hi), spec)]
+        false => []
+
+// The operator token the tree places between the two operands.
+opBetween(al, op, i, j) =
+    match wrapAdd i 1 >= j
+        true => false
+        false =>
+            tok = tokAt(al.toks, wrapAdd i 1)
+            (tok.text == op && mapContains(al.binaryOps, "${tok.lo}")) || opBetween(al, op, wrapAdd i 1, j)
+
+removeEdits(source, al, enabled, b, whole, left, right) =
+    foldList (operandRemoveSpecs b.binOp) [] (\(acc, spec) =>
+        match isOperatorEnabled(spec, enabled)
+            true => listConcat acc [spanEdit(source, al, whole, operandText(source, al, left, b.leftLeaves.nodeKind), spec), spanEdit(source, al, whole, operandText(source, al, right, b.rightLeaves.nodeKind), spec)]
+            false => acc)
+
+negateEdits(source, al, enabled, b, left, right) =
+    spec = unaryInsertSpec ()
+    match (b.binOp == "&&" || b.binOp == "||") && isOperatorEnabled(spec, enabled)
+        true => [spanEdit(source, al, left, "!(${spanText(source, al, left)})", spec), spanEdit(source, al, right, "!(${spanText(source, al, right)})", spec)]
+        false => []
+
+binaryEdits(source, al, enabled, b) =
+    whole = nodeSpan(al, LeafRange(aLo = b.leftLeaves.aLo, aHi = b.rightLeaves.aHi, nodeKind = "Binary"))
+    left = nodeSpan(al, b.leftLeaves)
+    right = nodeSpan(al, b.rightLeaves)
+    match hasSpan whole && hasSpan left && hasSpan right && opBetween(al, b.binOp, left.last, right.first)
+        true => listConcat (removeEdits(source, al, enabled, b, whole, left, right)) (negateEdits(source, al, enabled, b, left, right))
+        false => []
+
+unwrapEdits(source, al, spec, whole, args) =
+    foldList args [] (\(acc, a) =>
+        match hasSpan a.argSpan
+            true => listAppend acc (spanEdit(source, al, whole, operandText(source, al, a.argSpan, a.argKind), spec))
+            false => acc)
+
+// Two arguments with one comma between them and nothing else.
+commaBetween(toks, a, b) = b.first == wrapAdd a.last 2 && isPunct(tokAt(toks, wrapAdd a.last 1), ",")
+
+// `(a)` as an argument is swapped with its brackets.
+withBrackets(toks, span) =
+    outer = TokSpan(first = wrapSub span.first 1, last = wrapAdd span.last 1)
+    match hasSpan span && bracketsAt(toks, outer.first, outer.last)
+        true => withBrackets(toks, outer)
+        false => span
+
+swapEdit(source, al, spec, argA, argB) =
+    a = withBrackets(al.toks, argA)
+    b = withBrackets(al.toks, argB)
+    match hasSpan a && hasSpan b && commaBetween(al.toks, a, b) && spanText(source, al, a) != spanText(source, al, b)
+        true =>
+            both = TokSpan(first = a.first, last = b.last)
+            between = sliceSpan(source, spanHi(al, a), spanLo(al, b))
+            [mkEdit(spanLo(al, both), spanHi(al, both), spanText(source, al, both), "${spanText(source, al, b)}${between}${spanText(source, al, a)}", spec)]
+        false => []
+
+swapEdits(source, al, spec, args, idx, acc) =
+    match wrapAdd idx 1 >= listLength args
+        true => acc
+        false =>
+            a = listGet args idx ?: ArgSpan(argSpan = noSpan (), argKind = "")
+            b = listGet args (wrapAdd idx 1) ?: ArgSpan(argSpan = noSpan (), argKind = "")
+            swapEdits(source, al, spec, args, wrapAdd idx 1, listConcat acc (swapEdit(source, al, spec, a.argSpan, b.argSpan)))
+
+whenOn(spec, enabled, make) =
+    match isOperatorEnabled(spec, enabled)
+        true => make spec
+        false => []
+
+callEdits(source, al, enabled, c) =
+    whole = nodeSpan(al, c.callLeaves)
+    args = mapList c.argLeaves (\r => ArgSpan(argSpan = nodeSpan(al, r), argKind = r.nodeKind))
+    match hasSpan whole && c.namedArgs == 0
+        true => listConcat (whenOn(callUnwrapSpec (), enabled, \s => unwrapEdits(source, al, s, whole, args))) (whenOn(argumentSwapSpec (), enabled, \s => swapEdits(source, al, s, args, 0, [])))
+        false => []
+
+leafEdits(enabled, p) =
+    listConcat (whenOn(intLiteralSpec false, enabled, \s => intEdits(s, p))) (whenOn(ospreyBoolSpec (), enabled, \s => boolEdits(s, p)))
+
+concatMap(items, f) = foldList items [] (\(acc, item) => listConcat acc (f item))
+
+alignedEdits(source, al, enabled) =
+    ofWalk = [concatMap(al.walk.bins, \b => binaryEdits(source, al, enabled, b)), concatMap(al.walk.calls, \c => callEdits(source, al, enabled, c))]
+    named = [concatMap(al.pairs, \p => leafEdits(enabled, p)), whenOn(parameterSwapSpec (), enabled, \s => paramEdits(al, s))]
+    unaries = whenOn(unaryRemoveSpec (), enabled, \s => concatMap(al.walk.unaries, \u => unaryEdits(source, al, s, u)))
+    foldList (listConcat named (listPrepend ofWalk unaries)) [] listConcat
+
+groupEdits(source, tokens, group, hi, binaryOps, enabled) =
+    match alignGroup(tokens, group.groupStart, hi, group.groupStmts, binaryOps)
+        Some al => alignedEdits(source, al, enabled)
+        None => []
+
+// Each group runs to the start of the next one, or of the signature line above that; the last runs to the end of the file.
+structuralEdits(source, tokens, groups, binaryOps, enabled, acc) =
+    match groups
+        [] => acc
+        [group, ...rest] =>
+            hi = match rest
+                [] => byteLength source
+                [next, ..._] => next.leadStart
+            structuralEdits(source, tokens, rest, binaryOps, enabled, listConcat acc (groupEdits(source, tokens, group, hi, binaryOps, enabled)))

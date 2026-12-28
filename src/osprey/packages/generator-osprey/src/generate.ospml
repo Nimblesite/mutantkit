@@ -1,8 +1,34 @@
 // Osprey AST mutation generator engine [GENERATOR-OSPREY] [GENERATOR-CONTRACT] [MODEL-MUTANT-ID].
 
+// `operators` is what a job that names no operator runs: empty for the default set [OPERATOR-DEFAULT-SET].
 type GeneratorConfig =
     compiler : string
     flavor : Option<string>
+    operators : List<string>
+
+allOperatorIds () = mapList (allOperatorSpecs ()) (\spec => spec.id)
+
+firstUnknownOperator ids =
+    match filterList ids (\id => !listContains (allOperatorIds ()) id)
+        [] => None
+        [bad, ..._] => Some(value = bad)
+
+parseOperators value =
+    ids = filterList (split(value, ",") ?: []) (\id => id != "")
+    match value == "all"
+        true => Success(value = allOperatorIds ())
+        false =>
+            match firstUnknownOperator ids
+                Some bad => Error(message = "unknown operator '${bad}' in --operators")
+                None =>
+                    match listLength ids == 0
+                        true => Error(message = "--operators expects `all` or a comma-separated list of operator ids")
+                        false => Success(value = ids)
+
+jobOperators(cfg, enabled) =
+    match listLength enabled == 0
+        true => cfg.operators
+        false => enabled
 
 parseFlavor value =
     match value == "default" || value == "ml"
@@ -24,28 +50,33 @@ appendSpecCandidates(site, start, endPos, enabled, acc, spec) =
         false => acc
 
 candidatesForSite(site, start, endPos, enabled) =
-    foldList (allOperatorSpecs ()) [] (\(acc, spec) => appendSpecCandidates(site, start, endPos, enabled, acc, spec))
+    foldList (binaryTokenSpecs ()) [] (\(acc, spec) => appendSpecCandidates(site, start, endPos, enabled, acc, spec))
 
-collectCandidatesAcc(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
+// The token swaps of the file, and the byte of every Binary node.
+type OperatorScan =
+    edits : List<CandidateEdit>
+    bytes : Map<string, bool>
+
+// A file where one operator is not at the place the tree gives is refused whole.
+scanOperators(relPath, source, lineStarts, useChars, binaries, enabled, acc) =
     match binaries
         [] => Success(value = acc)
         [site, ...tail] =>
-            match positionToByte(source, lineStarts, site.line, site.column, useChars)
-                None => Error(message = "invalid operator position ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                Some start =>
-                    endPos = wrapAdd start (byteLength site.op)
-                    match verifySpanBytes(source, start, endPos, site.op)
-                        false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
-                        true =>
-                            added = candidatesForSite(site, start, endPos, enabled)
-                            collectCandidatesAcc(relPath, source, lineStarts, useChars, tail, enabled, listConcat acc added)
+            use start <- andThen (placeOf("operator", relPath, source, lineStarts, LineCol(line = site.line, col = site.column), useChars))
+            endPos = wrapAdd start (byteLength site.op)
+            match verifySpanBytes(source, start, endPos, site.op)
+                false => Error(message = "operator '${site.op}' mismatch at ${site.line}:${site.column} in --ast-json for '${relPath}'")
+                true =>
+                    next = OperatorScan(edits = listConcat acc.edits (candidatesForSite(site, start, endPos, enabled)), bytes = mapSet(acc.bytes, "${start}", true))
+                    scanOperators(relPath, source, lineStarts, useChars, tail, enabled, next)
 
 processPreparedFile(cfg, jf, enabled, acc) =
     file = jf.sourceFile
     use flavor <- andThen (effectiveFlavor(cfg.flavor, file))
     use parsed <- andThen (parseFileAst(cfg.compiler, jf.absPath, file.path, flavor, jf.source, jf.lineStarts))
-    use candidates <- andThen (collectCandidatesAcc(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, []))
+    use ops <- andThen (scanOperators(file.path, jf.source, jf.lineStarts, binaryUsesChars flavor, parsed.binaries, enabled, OperatorScan(edits = [], bytes = Map ())))
+    candidates = structuralEdits(jf.source, tokenize(jf.source, parsed.commentRanges), parsed.groups, ops.bytes, enabled, ops.edits)
     emitFileToAcc(generatorName (), jf, "//", parsed.enclosing, parsed.commentRanges, [], [], candidates, acc)
 
 generateJob(cfg, job) =
-    runGeneratorJob(job, (\(files, enabled) => emitItemsLoop(files, emptyGenAcc (), (\(jf, acc) => processPreparedFile(cfg, jf, enabled, acc)))))
+    runGeneratorJob(job, (\(files, enabled) => emitItemsLoop(files, emptyGenAcc (), (\(jf, acc) => processPreparedFile(cfg, jf, jobOperators(cfg, enabled), acc)))))

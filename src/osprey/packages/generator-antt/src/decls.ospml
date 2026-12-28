@@ -1,0 +1,84 @@
+// The declarations of a file, and the clauses that make up the body of each [GENERATOR-ANTT].
+
+// One clause: what it matches on, `=`, and its body.
+type Clause =
+    toks : List<Tok>
+    lo : int
+    hi : int
+
+type Decl =
+    lo : int
+    hi : int
+    clauses : List<Clause>
+
+type Split =
+    parts : List<List<Tok>>
+    current : List<Tok>
+
+splitStep(s, t, isStart) =
+    match isStart
+        true => Split(parts = listAppend s.parts s.current, current = [t])
+        false =>
+            match listLength s.current == 0
+                true => s
+                false => Split(parts = s.parts, current = listAppend s.current t)
+
+// The tokens cut in front of each one that starts a part; what stands before the first is dropped.
+splitAt(toks, starts) =
+    st = foldList toks (Split(parts = [], current = [])) (\(s, t) => splitStep(s, t, starts t))
+    filterList (listAppend st.parts st.current) (\p => listLength p > 0)
+
+lineBefore(jf, tok) =
+    lineStart = listGet jf.lineStarts (wrapSub tok.line 1) ?: tok.lo
+    substring(jf.source, lineStart, tok.lo) ?: ""
+
+isAside tok = listContains ["comment", "keyword"] tok.kind
+
+// Two lines with the same indent stand at the same level: a declaration and its clauses do.
+indentOf(jf, tok) =
+    before = lineBefore(jf, tok)
+    wrapSub (byteLength before) (byteLength (trimStart before))
+
+// `true && b = b` is headed by its first argument, `(suc n) + m = …` by a bracket.
+startsLine(jf, tok) =
+    trim (replace(lineBefore(jf, tok), "(", "") ?: "x") == ""
+
+startsClause(jf, head, tok) =
+    tok.line != head.line && !isAside tok && startsLine(jf, tok) && indentOf(jf, tok) == indentOf(jf, head)
+
+startsDecl tok =
+    isDeclaration tok && listContains ["definition", "data-type", "record"] tok.kind
+
+// Comments and `pub` in front of the next declaration are not part of this one.
+leadsNext(jf, tok) =
+    isAside tok && listContains jf.lineStarts tok.lo
+
+type Kept =
+    kept : List<Tok>
+    held : List<Tok>
+
+keepStep(jf, k, t) =
+    match leadsNext(jf, t)
+        true => Kept(kept = k.kept, held = listAppend k.held t)
+        false => Kept(kept = listAppend (listConcat k.kept k.held) t, held = [])
+
+earlierOf(best, t, last) =
+    match t.lo >= last && t.lo < best
+        true => t.lo
+        false => best
+
+// Closing brackets have no token of their own, so a clause reaches to the next token that is not its own.
+clauseOf(jf, toks, part) =
+    own = (foldList part (Kept(kept = [], held = [])) (\(k, t) => keepStep(jf, k, t))).kept
+    last = foldList own 0 (\(_, t) => t.hi)
+    hi = foldList toks (byteLength jf.source) (\(best, t) => earlierOf(best, t, last))
+    lo = foldList own hi (\(best, t) => earlierOf(best, t, 0))
+    Clause(toks = own, lo = lo, hi = hi)
+
+declOf(jf, toks, part, head) =
+    clauses = mapList (splitAt(part, (\t => startsClause(jf, head, t)))) (\p => clauseOf(jf, toks, p))
+    Decl(lo = head.lo, hi = foldList clauses head.lo (\(_, c) => c.hi), clauses = clauses)
+
+// A declaration without a clause (a type, a record) has no body to break.
+declsOf(jf, toks) =
+    filterList (joinLists (mapList (splitAt(toks, startsDecl)) (\p => mapList (listTake p 1) (\head => declOf(jf, toks, p, head))))) (\d => listLength d.clauses > 0)

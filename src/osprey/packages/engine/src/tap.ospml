@@ -1,0 +1,68 @@
+// Which test failed, read from what the test command prints in the Test Anything Protocol: `ok 1 - name` and
+// `not ok 2 - name`. Any test tool that speaks it is read the same way, and one that does not is judged by its exit code
+// alone [RUNNER-COMMAND] [RUNNER-CAPS] [PROVER-SILENT].
+
+type TapTest =
+    id : string
+    ok : bool
+
+type TapRead =
+    tests : List<TapTest>
+    seen : Map<string, int>
+
+// `1 - adds # time=2` is the test `adds`. The number and the dash are optional; what follows ` # ` is not the name.
+tapName rest =
+    words = filterList (split(listGet (split(rest, " # ") ?: []) 0 ?: "", " ") ?: []) (\w => w != "")
+    unnumbered = match parseInt (listGet words 0 ?: "")
+        Success _ => listDrop words 1
+        Error _ => words
+    match unnumbered
+        ["-", ...name] => joinWith(name, " ")
+        name => joinWith(name, " ")
+
+// A test that is skipped or not written yet was not run, so it is not held to anything here.
+isDirective rest =
+    said = toUpperCase rest
+    contains(said, "# SKIP") || contains(said, "# TODO")
+
+// The second test of the same name is `name (2)`, so that neither speaks for the other.
+withTap(acc, ok, rest) =
+    match isDirective rest
+        true => acc
+        false =>
+            name = tapName rest
+            nth = wrapAdd (mapGet(acc.seen, name) ?: 0) 1
+            id = match nth == 1
+                true => name
+                false => "${name} (${nth})"
+            TapRead(tests = listAppend acc.tests (TapTest(id = id, ok = ok)), seen = mapSet(acc.seen, name, nth))
+
+// `line` read as a result that starts with `prefix`, or `fallback acc` when it does not.
+readResult(acc, line, prefix, ok, fallback) =
+    match startsWith(line, prefix)
+        true => withTap(acc, ok, substring(line, byteLength prefix, byteLength line) ?: "")
+        false => fallback acc
+
+readTapLine(acc, line) = readResult(acc, line, "ok ", true, \a => readResult(a, line, "not ok ", false, \b => b))
+
+linesOf text = split(text, "\n") ?: []
+
+// Every test the output reports, in order. A nested test is part of the test above it.
+tapTests text =
+    (foldList (linesOf text) (TapRead(tests = [], seen = Map ())) readTapLine).tests
+
+tapIds tests = mapList tests (\t => t.id)
+
+// Who failed, given the names the unmutated project reports. A run that stopped with no failure was stopped by the test it
+// was in, the first one with no line. A run that reported a failure and then left tests out says nothing about those, so it
+// names nobody: a test that never ran must not look like one that noticed nothing [PROVER-SILENT].
+failedIds(names, tests) =
+    failed = tapIds (filterList tests (\t => !t.ok))
+    reported = tapIds tests
+    missing = filterList names (\n => !listContains reported n)
+    match failed
+        [] => listTake missing 1
+        _ =>
+            match missing
+                [] => failed
+                _ => []

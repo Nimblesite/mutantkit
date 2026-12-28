@@ -23,7 +23,7 @@ fixtureEventsWithRoot dir =
     raw = textOf "${dir}/events.jsonl"
     realProj = canonical "${dir}/project" ?: "${dir}/project"
     needle = "\"tests/fixtures/report/project\""
-    lines = split(raw, "\n") ?: []
+    lines = linesOf raw
     first = listGet lines 0 ?: ""
     patched = match indexOf(first, needle)
         Success i =>
@@ -39,7 +39,8 @@ testHtmlFixtureGolden () =
     succeeds (removeTree base)
     dir = reportFixtureDir ()
     folder = writeRunFolder("fixture-html", fixtureEventsWithRoot dir)
-    expectReportEnds(cliMain ["report", folder], 0, folder)
+    // `lt works` failed for no break and one break ran out of time, so the run is refused [PROVER-SILENT].
+    expectReportEnds(cliMain ["report", folder], 2, folder)
     html = htmlOf folder
     golden = textOf "${dir}/expected.html"
     expect html golden

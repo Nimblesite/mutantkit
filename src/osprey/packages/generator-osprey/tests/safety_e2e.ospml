@@ -40,7 +40,7 @@ checkBadSuppressions(compiler, dir) =
     missingReason = "// mutantkit: ignore arithmetic\nfn f(a: int) -> int = a + 1\n"
     emptyTarget = "// mutantkit: ignore -- no target\nfn f(a: int) -> int = a + 1\n"
     trailingSup = "fn f(a: int) -> int = a + 1\n// mutantkit: ignore arithmetic -- no code after\n"
-    writeSpecs(dir, [FileSpec(fileName = "miss_reason.osp", body = missingReason), FileSpec(fileName = "empty_target.osp", body = emptyTarget), FileSpec(fileName = "trailing_sup.osp", body = trailingSup)])
+    writeTexts(dir, [["miss_reason.osp", missingReason], ["empty_target.osp", emptyTarget], ["trailing_sup.osp", trailingSup]])
     checkRefusedEntry(compiler, dir, "miss_reason.osp", missingReason, "missing mandatory")
     checkRefusedEntry(compiler, dir, "empty_target.osp", emptyTarget, "requires both target")
     checkRefusedEntry(compiler, dir, "trailing_sup.osp", trailingSup, "unused suppression")
@@ -74,7 +74,7 @@ checkSymlinkAndDuplicates(compiler, dir, okOsp) =
     checkRefusedEntry(compiler, dir, "link.osp", okOsp, "symlink")
     checkRefusedEntry(compiler, dir, "dirlink/secret.osp", okOsp, "symlink")
     checkRefusedEntry(compiler, dir, "subdir", okOsp, "not a readable regular file")
-    cfg = GeneratorConfig(compiler = compiler, flavor = None)
+    cfg = GeneratorConfig(compiler = compiler, flavor = None, operators = [])
     okSf = fileEntryText("ok.osp", okOsp, "osprey")
     dupExact = runBatch(cfg, [Generate(_0 = GenerateJob(root = dir, files = [okSf, okSf], operatorIds = [])), StopGenerator])
     expectRefusedContaining(replyAt(dupExact, 0), "duplicate file 'ok.osp'")
@@ -120,18 +120,15 @@ testSafetyRefusals () =
     verifySpecialRootPaths(dir, "ok.osp", "osprey", okOsp, "fn g(x: int) -> int = x + 99\n", (\(r, sf) => generateOne(compiler, r, sf)))
     dropResult (removeTree dir)
 
-type HostileCase =
-    name : string
+type HostileAst =
     rel : string
     lang : string
-    payload : string
-    needle : string
-
-hcOsp(name, payload, needle) =
-    HostileCase(name = name, rel = "emoji.osp", lang = "osprey", payload = payload, needle = needle)
+    says : HostileCase
 
 hcCustom(name, rel, lang, payload, needle) =
-    HostileCase(name = name, rel = rel, lang = lang, payload = payload, needle = needle)
+    HostileAst(rel = rel, lang = lang, says = hostile(name, payload, needle))
+
+hcOsp(name, payload, needle) = hcCustom(name, "emoji.osp", "osprey", payload, needle)
 
 binJson(line, col) = "{\"kind\":\"Binary\",\"op\":\"+\",\"position\":{\"line\":${line},\"column\":${col}}}"
 
@@ -174,15 +171,13 @@ hcCustom("col_at_eof", "no_nl_add.osp", "osprey", nestedBinStmt("1", "11"), "mis
 ]
 
 runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc) =
-    mock = makeExecutable(dir, "${hc.name}.sh", "printf '%s' '${hc.payload}'")
     src = match hc.rel == "no_nl_add.osp"
         true => noNlAdd
         false =>
             match hc.lang == "osprey-ml"
                 true => mlSrc
                 false => ospSrc
-    rep = generateOne(mock, dir, fileEntryText(hc.rel, src, hc.lang))
-    expectRefusedContaining(rep, hc.needle)
+    checkHostile(dir, hc.says, \mock => generateOne(mock, dir, fileEntryText(hc.rel, src, hc.lang)))
 
 checkMockCount(dir, name, payload, rel, src, lang, wantMut, wantSkip) =
     mock = makeExecutable(dir, "${name}.sh", "printf '%s' '${payload}'")
@@ -205,7 +200,7 @@ testHostileAstJson () =
     addSrc = "f x = x + 1\n"
     noNlAdd = "f x = x + 1"
     blockSupSrc = "// mutantkit: ignore arithmetic -- over block\n/* block */\nf x = x + 1\n"
-    writeSpecs(dir, [FileSpec(fileName = "emoji.osp", body = ospSrc), FileSpec(fileName = "emoji.ospml", body = mlSrc), FileSpec(fileName = "add.ospml", body = addSrc), FileSpec(fileName = "no_nl_add.osp", body = noNlAdd), FileSpec(fileName = "block_sup.osp", body = blockSupSrc)])
+    writeTexts(dir, [["emoji.osp", ospSrc], ["emoji.ospml", mlSrc], ["add.ospml", addSrc], ["no_nl_add.osp", noNlAdd], ["block_sup.osp", blockSupSrc]])
     forEachList (listConcat (hostileCasesA ()) (hostileCasesB ())) (\hc => runHostileCase(dir, ospSrc, mlSrc, noNlAdd, hc))
     checkEdgeAstMocks(dir, ospSrc, addSrc, blockSupSrc)
     dropResult (removeTree dir)

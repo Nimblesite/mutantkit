@@ -5,12 +5,14 @@ The backlog `/factory` reads ([PLAN-MAP]). A plan holds only what is left: tick 
 | Plan | What is left |
 | --- | --- |
 | [Framework](framework.md) | Everything: the gaps in Osprey, the model's generated code, the engine, generators on each language's own parser, the runners, the reporters, conformance, then moving dart_mutant and Osprey onto it |
+| [Proofs](proofs.md) | **User priority.** MutantKit stops fake proofs and tests that cannot fail: the engine's `Undecided`, `--refute` and `--empty-check`, the Lean generator and verifier, then Osprey's score tool on top of it ([PROVER-PURPOSE]) |
 | [Osprey gaps](osprey-gaps.md) | Open 0.49.0 compiler/runtime gaps, upstream issue links and temporary workarounds; zero legacy Rust crates remain ([DEPEND-OSPREY], [ARCH-OSPREY-ONLY]) |
 
 ## Order of attack
 
 Workstreams in rank order. `hard` mode takes the highest one with unclaimed work, root issue first.
 
+0. **Proofs** ([proofs.md](proofs.md), [PROVER-PURPOSE]). User priority, ahead of everything below: the engine items first, then Lean, then Osprey.
 0. **Remove Rust** ([Phase R](framework.md#phase-r-remove-rust-arch-osprey-only), [ARCH-OSPREY-ONLY]). **Done (`596477b`).** Zero Rust remains in the tree (`mutantkit-exec`, `mutantkit-model`, `mutantkit-ospreyast`, `mutantkit-treesitter`, `Cargo.toml`, and Rust CI jobs deleted); `make _lint` rejects any `.rs` or `Cargo.toml`.
 1. **Osprey gaps** ([Phase 0](framework.md#phase-0-what-osprey-must-have-first-depend-osprey), [osprey-gaps.md](osprey-gaps.md)). Process builtins (`#786`/`#787`/`#788`) and C-FFI (`#795`/`#796`/`#798`) shipped in `0.48.0`/`0.49.0`; remaining gaps tracked in [osprey-gaps.md](osprey-gaps.md) (including [osprey#818](https://github.com/Nimblesite/osprey/issues/818) and [osprey#790](https://github.com/Nimblesite/osprey/issues/790)).
 2. **The contract** ([Phase 1](framework.md#phase-1-the-model-in-code-model-source)): in code since v0.1.0. Left: drop the model's own SHA-256 when [osprey#771](https://github.com/Nimblesite/osprey/issues/771) ships, and generate Osprey from the typeDiagram CLI with a tdbin codec when [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96) ships.

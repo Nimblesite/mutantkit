@@ -13,7 +13,7 @@ namespace MutantKit
 /-! ## Status and outcome [RUNNER-OUTCOME] [SCORE-HONEST] -/
 
 inductive Status where
-  | killed | timeout | survived | noCoverage | compileError | runtimeError | ignored
+  | killed | timeout | survived | noCoverage | undecided | compileError | runtimeError | ignored
   deriving DecidableEq, Repr
 
 /-- What a runner reports. -/
@@ -122,9 +122,9 @@ def percent (num den : Nat) : Option Nat := if den = 0 then none else some (num 
 def mutationScore (rs : List Status) : Option Nat := percent (detected rs) (valid rs)
 def coveredScore (rs : List Status) : Option Nat := percent (detected rs) (covered rs)
 
-/-- Every mutant has exactly one of the seven statuses: the counts add up to the mutants. -/
+/-- Every mutant has exactly one of the eight statuses: the counts add up to the mutants. -/
 theorem statuses_partition (rs : List Status) :
-    count .killed rs + count .timeout rs + count .survived rs + count .noCoverage rs
+    count .killed rs + count .timeout rs + count .survived rs + count .noCoverage rs + count .undecided rs
       + count .compileError rs + count .runtimeError rs + count .ignored rs = rs.length := by
   induction rs with
   | nil => simp [count]
@@ -146,7 +146,7 @@ theorem coveredScore_le_100 (rs : List Status) (p : Nat) (h : coveredScore rs = 
 
 /-- A status that is not in the score [SCORE-INVALID]. -/
 def uncounted : Status → Prop
-  | .compileError | .runtimeError | .ignored => True
+  | .undecided | .compileError | .runtimeError | .ignored => True
   | _ => False
 
 /-- Adding a mutant that is not in the score moves neither score. -/
@@ -171,15 +171,27 @@ def runtimeErrorsHonest (rs : List Status) : Bool := count .runtimeError rs * 10
 def compileErrorsHonest (rs : List Status) (maxCompileErrorPercent : Nat) : Bool :=
   count .compileError rs * 100 ≤ maxCompileErrorPercent * attempted rs
 
-/-- `scoreIsHonest` in `score.ospml`: both `RuntimeError` and `CompileError` shares stay within their limits. -/
-def honest (rs : List Status) (maxCompileErrorPercent : Nat := 25) : Bool :=
-  runtimeErrorsHonest rs && compileErrorsHonest rs maxCompileErrorPercent
+/-- `nothingUndecided` in `score.ospml`: one undecided mutant fails the run [PROVER-UNDECIDED]. -/
+def nothingUndecided (rs : List Status) : Bool := count .undecided rs == 0
 
-/-- A run with no runtime error and no compile error is always honest, for any compile-error limit. -/
+/-- `scoreIsHonest` in `score.ospml`: both `RuntimeError` and `CompileError` shares stay within their limits, and
+no mutant is undecided. -/
+def honest (rs : List Status) (maxCompileErrorPercent : Nat := 25) : Bool :=
+  runtimeErrorsHonest rs && compileErrorsHonest rs maxCompileErrorPercent && nothingUndecided rs
+
+/-- Any undecided mutant fails the run, for every compile-error limit: no setting passes it [PROVER-UNDECIDED]. -/
+theorem any_undecided_is_dishonest (rs : List Status) (maxP : Nat) (h : 0 < count .undecided rs) :
+    honest rs maxP = false := by
+  have hu : nothingUndecided rs = false := by
+    simp [nothingUndecided]
+    omega
+  simp [honest, hu]
+
+/-- A run with no runtime error, no compile error and nothing undecided is always honest, for any compile-error limit. -/
 theorem no_errors_is_honest (rs : List Status) (maxP : Nat)
-    (hr : count .runtimeError rs = 0) (hc : count .compileError rs = 0) :
+    (hr : count .runtimeError rs = 0) (hc : count .compileError rs = 0) (hu : count .undecided rs = 0) :
     honest rs maxP = true := by
-  simp [honest, runtimeErrorsHonest, compileErrorsHonest, hr, hc]
+  simp [honest, runtimeErrorsHonest, compileErrorsHonest, nothingUndecided, hr, hc, hu]
 
 /-- An all-`CompileError` attempted run (with at least one `CompileError`) fails honesty for every limit below 100%. -/
 theorem all_compile_error_is_dishonest (rs : List Status) (maxP : Nat)

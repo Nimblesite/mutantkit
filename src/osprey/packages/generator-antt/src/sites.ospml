@@ -1,0 +1,91 @@
+// Where a clause can be broken, and what stands there instead [GENERATOR-ANTT] [OPERATOR-CATALOGUE].
+
+hole () = "◌"
+
+boolArrow () = "→ Bool"
+
+// A site carries the operator that made it as its kind and the replacement as its token.
+siteFor(spec, lo, hi, repl) =
+    AstSite(kind = spec.id, lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = repl)
+
+addNew(acc, item) =
+    match listContains acc item
+        true => acc
+        false => listAppend acc item
+
+swapsOf(spec, t, names) =
+    mapList names (\name => siteFor(spec, t.lo, t.hi, name))
+
+joinLists lists = foldList lists [] listConcat
+
+distinct items = foldList items [] addNew
+
+// The names declared in one file with the type of the one at `place`, itself left out.
+sameType(homes, tok) =
+    there = mapGet(homes, tok.home) ?: []
+    me = filterList there (\t => t.place == tok.declared)
+    match me
+        [] => []
+        [mine, ..._] => mapList (filterList there (\t => t.kind == mine.kind && t.ty == mine.ty && t.place != mine.place)) (\t => t.text)
+
+qualifierOf text =
+    parts = split(text, ".") ?: [text]
+    foldList (mapList (listTake parts (wrapSub (listLength parts) 1)) (\p => "${p}.")) "" (\(acc, p) => "${acc}${p}")
+
+constructorSites(homes, t) =
+    plain = filterList (sameType(homes, t)) (\name => !contains(name, hole ()))
+    swapsOf(constructorSwapSpec (), t, mapList plain (\name => "${qualifierOf t.text}${name}"))
+
+// `◌+◌` is written `+`; anything else is not an infix operator.
+infixOf name =
+    inner = replace(name, hole (), "") ?: name
+    match name == "${hole ()}${inner}${hole ()}" && inner != ""
+        true => [inner]
+        false => []
+
+operatorSites(homes, visible, t) =
+    others = filterList (sameType(homes, t)) (\name => listContains visible name)
+    swapsOf(operatorSwapSpec (), t, joinLists (mapList others infixOf))
+
+variableSites(clause, t) =
+    near = filterList clause.toks (\u => u.kind == "variable" && u.line == t.line && u.ty == t.ty && u.text != t.text)
+    swapsOf(variableSwapSpec (), t, distinct (mapList near (\u => u.text)))
+
+forcedAt(lo, hi) =
+    mapList ["true", "false"] (\b => siteFor(condForceSpec (), lo, hi, b))
+
+// `( f … )` whose `f` answers Bool, or a name that is a Bool.
+conditionSites(jf, clause, rest, prevHi, t) =
+    match t.ty == "Bool"
+        true => forcedAt(t.lo, t.hi)
+        false =>
+            gap = trimEnd (substring(jf.source, prevHi, t.lo) ?: "")
+            match endsWith(t.ty, boolArrow ()) && endsWith(gap, "(")
+                false => []
+                true =>
+                    match closingBracket(jf.source, rest, t.hi, clause.hi)
+                        Some hi => forcedAt(wrapSub (wrapAdd prevHi (byteLength gap)) 1, hi)
+                        None => []
+
+tokenSites(homes, visible, jf, clause, prevHi, t, rest) =
+    match t.kind
+        "constructor" => constructorSites(homes, t)
+        "operator-part" => operatorSites(homes, visible, t)
+        "numeral" => swapsOf(intLiteralSpec true, t, intTargets t.text)
+        "variable" => listConcat (variableSites(clause, t)) (conditionSites(jf, clause, rest, prevHi, t))
+        "definition" => conditionSites(jf, clause, rest, prevHi, t)
+        _ => []
+
+// What a clause defines or matches on is not a value it computes.
+sitesAt(homes, visible, jf, clause, prevHi, t, rest) =
+    match isMatchedOn(jf.source, rest, t.hi, clause.hi)
+        true => []
+        false => tokenSites(homes, visible, jf, clause, prevHi, t, rest)
+
+clauseSitesAcc(homes, visible, jf, clause, toks, prevHi, acc) =
+    match toks
+        [] => acc
+        [t, ...rest] => clauseSitesAcc(homes, visible, jf, clause, rest, t.hi, listConcat acc (sitesAt(homes, visible, jf, clause, prevHi, t, rest)))
+
+clauseSites(homes, visible, jf, clause) =
+    clauseSitesAcc(homes, visible, jf, clause, clause.toks, clause.lo, [])

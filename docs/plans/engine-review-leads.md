@@ -40,7 +40,7 @@ A hostile read-only review of the engine by a second model (2026-12-19). **Leads
 **Repro** (`a_compile_excluded.py`): 37 mutants, a build that fails on 36 of them, `--threshold 80`:
 ```
 exit=0
-MutantKit: 37 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 36 compile error, 0 runtime error, 0 ignored
+MutantKit: 37 mutants: 1 killed, 0 timeout, 0 survived, 0 no coverage, 0 undecided, 36 compile error, 0 runtime error, 0 ignored
 Mutation score 100.0% (covered 100.0%)
 ```
 All-compile-error run without a threshold: `Mutation score n/a` → `exit=0`.
@@ -73,7 +73,7 @@ statusReason: 'the build command ran past its deadline of 5087 ms'
 ```
 **Repro B** (`p_parallel.py`, HEAD, `--jobs 8`, 16 equivalent mutants, 8-way CPU-bound cold build):
 ```
-MutantKit: 16 mutants: 0 killed, 0 timeout, 9 survived, 0 no coverage, 7 compile error, ...
+MutantKit: 16 mutants: 0 killed, 0 timeout, 9 survived, 0 no coverage, 0 undecided, 7 compile error, ...
 ('eq0', 'Survived', 279) ('eq1'..'eq7', 'CompileError', 10816)   # exactly the first mutant of each cold worker
 ```
 

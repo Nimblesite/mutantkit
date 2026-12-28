@@ -48,7 +48,7 @@ checkTimeAndSizeCache(project, base, name, stamp) =
     out = runSingleJob(project, name, sameSizeMutants (), ["sh", "cache_build.sh", log], ["sh", "-c", "grep -q 'a + b' .cache.bin"])
     expect out.code 0
     expect (eventSignature "${base}/${name}") (expectedSameSizeSig ())
-    lines = split(textOf log, "\n") ?: []
+    lines = linesOf (textOf log)
     expect (strictlyRising(lines, -1, 0, 2)) true
     expect (listLength (filterList lines (\l => l != ""))) 9
     noWorkspace "${base}/${name}"
@@ -106,8 +106,7 @@ testWorkspaceDriftDetection () =
     // L1: workers verify drift from in-memory discovered files, never by re-reading a half-written events.jsonl [EXEC-WORKSPACE].
     evPath = "${base}/drift-trunc-events/${eventsFileName ()}"
     truncOut = runSingleJob(project, "drift-trunc-events", driftMutants (), ["sh", "-c", "if grep -q drft calc.src; then : > \"$1\"; echo '# gen' >> 'data é.src'; fi", "_", evPath], ["sh", "-c", "grep -q 'a + b' calc.src"])
-    failsWith(truncOut, "workspace copy drifted:")
-    expect (has(truncOut.text, "data é.src")) true
+    failsWithAll(truncOut, ["workspace copy drifted:", "data é.src"])
     noWorkspace "${base}/drift-trunc-events"
     checkPoolAndAloneDrift(project, base)
     expect (textOf "${project}/data é.src") (dataText ())
@@ -164,8 +163,7 @@ checkCleanupAfterRunAndReport(project, base) =
     succeeds (toolOutput("chmod", ["a-w", stuck]))
     stuckRep = cliMain ["report", stuck]
     succeeds (toolOutput("chmod", ["u+w", stuck]))
-    failsWith(stuckRep, "could not remove scratch workspace")
-    expect (has(stuckRep.text, "[SAFETY-CLEANUP]")) true
+    failsWithAll(stuckRep, ["could not remove scratch workspace", "[SAFETY-CLEANUP]"])
 
 uniEdit(id, file) = edit(id, file, 6, 7, "+", "-")
 

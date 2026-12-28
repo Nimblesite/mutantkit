@@ -8,7 +8,7 @@ verifyOneProcessIsolation dir =
     aSrc = "raise SystemExit('NEVER_EXEC')\nx = 1 + 2\n"
     bSrc = "y = 3 - 4\n"
     cSrc = "z = True\n"
-    writeSpecs(dir, [FileSpec(fileName = "ast.py", body = "raise RuntimeError('SHADOWED_AST')\n"), FileSpec(fileName = "a.py", body = aSrc), FileSpec(fileName = "b.py", body = bSrc), FileSpec(fileName = "c.py", body = cSrc)])
+    writeTexts(dir, [["ast.py", "raise RuntimeError('SHADOWED_AST')\n"], ["a.py", aSrc], ["b.py", bSrc], ["c.py", cSrc]])
     files = [fileEntryText("a.py", aSrc, "python"), fileEntryText("b.py", bSrc, "python"), fileEntryText("c.py", cSrc, "python")]
     replies = runPyReqs(wrapper, [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
     expect (listLength (genMutantsAt(replies, 0))) 3
@@ -22,28 +22,21 @@ testIsolationOneProcessAndCli () =
     verifyCliBinarySuite(compiler, dir, "generator-python", "mutantkit-python", badPyCliCases (), okCases, parsePyCliArgs, ["--python", "python3", "--protocol", "json"], "sample.py", "def f(x):\n    return x + 1\n", "python", verifyPyDescribed, describeGeneratorInfo, (\j => generateJob(PyGeneratorConfig(python = "python3"), j)))
     dropResult (removeTree dir)
 
-type PyHostileCase =
-    hName : string
-    hPayload : string
-    hNeedle : string
-
-phc(name, payload, needle) = PyHostileCase(hName = name, hPayload = payload, hNeedle = needle)
-
 okFileObj(hash, sites, enc, cmt, arid, equiv) =
     "{\"files\":[{\"sha256\":\"${hash}\",\"sites\":${sites},\"enclosing\":${enc},\"comments\":${cmt},\"arid\":${arid},\"equiv\":${equiv}}]}"
 
-siteCase(hash, name, siteJson, needle) = phc(name, okFileObj(hash, "[${siteJson}]", "[]", "[]", "[]", "[]"), needle)
+siteCase(hash, name, siteJson, needle) = hostile(name, okFileObj(hash, "[${siteJson}]", "[]", "[]", "[]", "[]"), needle)
 
-encCase(hash, name, encJson, needle) = phc(name, okFileObj(hash, "[]", encJson, "[]", "[]", "[]"), needle)
+encCase(hash, name, encJson, needle) = hostile(name, okFileObj(hash, "[]", encJson, "[]", "[]", "[]"), needle)
 
 hostilePyCasesA hash = [
-phc("bad_json", "not-json", "invalid python ast JSON"),
-phc("no_files", "{}", "missing 'files'"),
-phc("too_few", "{\"files\":[]}", "file count mismatch"),
-phc("too_many", "{\"files\":[{\"sha256\":\"${hash}\",\"sites\":[],\"enclosing\":[],\"comments\":[],\"arid\":[],\"equiv\":[]},{\"sha256\":\"${hash}\"}]}", "file count mismatch"),
-phc("bad_hash", okFileObj("0000", "[]", "[]", "[]", "[]", "[]"), "hash mismatch"),
-phc("no_sha", "{\"files\":[{}]}", "invalid 'sha256'"),
-phc("no_sites", "{\"files\":[{\"sha256\":\"${hash}\"}]}", "missing 'sites'"),
+hostile("bad_json", "not-json", "invalid python ast JSON"),
+hostile("no_files", "{}", "missing 'files'"),
+hostile("too_few", "{\"files\":[]}", "file count mismatch"),
+hostile("too_many", "{\"files\":[{\"sha256\":\"${hash}\",\"sites\":[],\"enclosing\":[],\"comments\":[],\"arid\":[],\"equiv\":[]},{\"sha256\":\"${hash}\"}]}", "file count mismatch"),
+hostile("bad_hash", okFileObj("0000", "[]", "[]", "[]", "[]", "[]"), "hash mismatch"),
+hostile("no_sha", "{\"files\":[{}]}", "invalid 'sha256'"),
+hostile("no_sites", "{\"files\":[{\"sha256\":\"${hash}\"}]}", "missing 'sites'"),
 siteCase(hash, "bad_kind", "{\"k\":\"bogus\",\"s\":0,\"e\":1}", "unknown site kind"),
 siteCase(hash, "neg_s", "{\"k\":\"bin\",\"s\":-1,\"e\":1,\"t\":\"+\"}", "invalid 's'"),
 siteCase(hash, "str_s", "{\"k\":\"bin\",\"s\":\"x\",\"e\":1,\"t\":\"+\"}", "invalid 's'"),
@@ -58,18 +51,13 @@ siteCase(hash, "un_bad_inner", "{\"k\":\"un\",\"s\":0,\"e\":2,\"is\":0,\"ie\":99
 encCase(hash, "enc_not_list", "[42]", "invalid enclosing pair"),
 encCase(hash, "enc_bad_len", "[[0]]", "pair length"),
 encCase(hash, "enc_oob", "[[0,999]]", "invalid enclosing span"),
-phc("cmt_mismatch", okFileObj(hash, "[]", "[]", "[[0,2]]", "[]", "[]"), "comment span mismatch"),
-phc("arid_empty", okFileObj(hash, "[]", "[]", "[]", "[{\"s\":0,\"e\":1,\"n\":\"\"}]", "[]"), "empty arid rule"),
-phc("equiv_oob", okFileObj(hash, "[]", "[]", "[]", "[]", "[{\"s\":0,\"e\":999,\"n\":\"r\"}]"), "invalid equiv span")
+hostile("cmt_mismatch", okFileObj(hash, "[]", "[]", "[[0,2]]", "[]", "[]"), "comment span mismatch"),
+hostile("arid_empty", okFileObj(hash, "[]", "[]", "[]", "[{\"s\":0,\"e\":1,\"n\":\"\"}]", "[]"), "empty arid rule"),
+hostile("equiv_oob", okFileObj(hash, "[]", "[]", "[]", "[]", "[{\"s\":0,\"e\":999,\"n\":\"r\"}]"), "invalid equiv span")
 ]
 
-runHostilePy(dir, okSf, hc) =
-    mock = makeExecutable(dir, "${hc.hName}.sh", "printf '%s' '${hc.hPayload}'")
-    expectRefusedContaining(generatePyOne(mock, dir, okSf), hc.hNeedle)
-
 refusePyText(dir, rel, src, lang, needle) =
-    writeEntry(dir, rel, src)
-    expectRefusedContaining(generatePyOne("python3", dir, fileEntryText(rel, src, lang)), needle)
+    expectRefusedContaining(generatePyOne("python3", dir, seedEntry(dir, rel, src, lang)), needle)
 
 checkScriptRefusal(dir, name, body, okSf, needle) =
     script = makeExecutable(dir, "${name}.sh", body)
@@ -98,10 +86,9 @@ checkBasicPyRefusals(dir, okSrc, okSf) =
 testSafetyAndHostilePythonAst () =
     dir = freshDir "py-safety"
     okSrc = "x = 1 + 2\n"
-    writeEntry(dir, "ok.py", okSrc)
-    okSf = fileEntryText("ok.py", okSrc, "python")
+    okSf = seedEntry(dir, "ok.py", okSrc, "python")
     hash = sha256Hex okSrc
     checkBasicPyRefusals(dir, okSrc, okSf)
-    forEachList (listConcat (hostilePyCasesA hash) (hostilePyCasesB hash)) (\hc => runHostilePy(dir, okSf, hc))
+    forEachList (listConcat (hostilePyCasesA hash) (hostilePyCasesB hash)) (\c => checkHostile(dir, c, \mock => generatePyOne(mock, dir, okSf)))
     verifySpecialRootPaths(dir, "ok.py", "python", "x = 1 + 2\n", "y = 10 + 20\n", (\(r, sf) => generatePyOne("python3", r, sf)))
     dropResult (removeTree dir)

@@ -27,7 +27,7 @@ from_osprey_2="$work/from_osprey_2.json"
 osprey_rt="$work/osprey_roundtrip${exe}"
 
 echo "==> Step 1: Osprey decodes the corpus into typed values and re-encodes it; the result equals the corpus"
-"$osprey_bin" build src/osprey/packages/model/roundtrip --warnings-as-errors -o "$osprey_rt"
+"$osprey_bin" build src/osprey/packages/model/roundtrip --memory=arc --warnings-as-errors -o "$osprey_rt"
 "$osprey_rt" "$corpus" "$from_osprey"
 python3 -I -c 'import json, sys; a, b = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:]); sys.exit(0 if a == b else "Osprey re-encoding differs from the corpus")' "$corpus" "$from_osprey"
 
@@ -40,8 +40,9 @@ printf '{"generatorRequests": [{"Generate": {"root": 7}}]}' > "$work/bad.json"
 ! "$osprey_rt" "$work/bad.json" "$work/bad-out.json" 2>/dev/null || { echo "round trip accepted a corrupted corpus"; exit 1; }
 
 echo "==> Step 4: \`mutantkit list\` drives the Osprey Python generator [CLI-COMMANDS] [EXEC-PIPELINE] [GENERATOR-CONTRACT]"
-"$osprey_bin" build src/osprey/packages/engine/cli --warnings-as-errors -o "$work/mutantkit${exe}"
-"$osprey_bin" build src/osprey/packages/generator-python/cli --warnings-as-errors -o "$work/mutantkit-python${exe}"
+# Reference counting keeps a long run small [EXEC-WORKERS-MEMORY].
+"$osprey_bin" build src/osprey/packages/engine/cli --memory=arc --warnings-as-errors -o "$work/mutantkit${exe}"
+"$osprey_bin" build src/osprey/packages/generator-python/cli --memory=arc --warnings-as-errors -o "$work/mutantkit-python${exe}"
 python_gen_bin="$PWD/$work/mutantkit-python${exe}"
 "$work/mutantkit${exe}" list tests/fixtures/list/python/project python .py \
   --source main.py --source pkg --generator "$python_gen_bin" | tr -d '\r' > "$work/python-list.txt"
@@ -51,7 +52,11 @@ echo "==> Step 5: \`mutantkit report\` emits elements-json validated against pin
 schema="tests/conformance/mutation-testing-report-schema.json"
 mkdir -p "$work/run" "$work/run-err"
 cp tests/fixtures/report/events.jsonl "$work/run/events.jsonl"
-"$work/mutantkit${exe}" report "$work/run" > "$work/run/terminal.txt"
+# One of its tests failed for no break, so the report refuses the run ([PROVER-SILENT]) and is written all the same.
+report_rc=0
+"$work/mutantkit${exe}" report "$work/run" > "$work/run/terminal.txt" || report_rc=$?
+[ "$report_rc" -eq 2 ] || { echo "expected exit 2 for a test that caught nothing, got $report_rc"; exit 1; }
+grep -qx '  UNDECIDED test lt works' "$work/run/terminal.txt"
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/run/mutation-report.json"
 # Negative control: corrupting a status in the emitted report must fail schema validation.
 sed 's/"Killed"/"NotAValidStatus"/' "$work/run/mutation-report.json" > "$work/run/corrupt-report.json"
@@ -95,7 +100,8 @@ for line in base_lines:
     patched.append(json.dumps(obj))
 (escape_run / "events.jsonl").write_text("\n".join(patched) + "\n", encoding="utf-8")
 proc = subprocess.run([cli, "report", str(escape_run)], capture_output=True, text=True, check=False)
-assert proc.returncode == 0, f"report failed: {proc.returncode} {proc.stdout} {proc.stderr}"
+# 2: one test of the fixture caught nothing, as in step 5.
+assert proc.returncode == 2 and "[PROVER-SILENT]" in proc.stdout, f"report failed: {proc.returncode} {proc.stdout} {proc.stderr}"
 assert "\x1b" not in proc.stdout, f"raw ESC leaked to terminal report: {proc.stdout!r}"
 report_text = (escape_run / "mutation-report.json").read_text(encoding="utf-8")
 assert "TOP_SECRET_OUTSIDE_ROOT_SENTINEL" not in report_text, "outside file leaked into mutation-report.json"
@@ -110,7 +116,7 @@ before=$(git status --porcelain -- "$conform")
   --exclude 'test_*.py' --threshold 70 --generator "$python_gen_bin" --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh | tr -d '\r' > "$work/conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/conform-run.txt" | LC_ALL=C sort > "$work/conform-run-survivors.txt"
 diff -u "$conform/survivors.txt" "$work/conform-run-survivors.txt"
-grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
+grep -qx "MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored" "$work/conform-run.txt"
 [ "$(git status --porcelain -- "$conform")" = "$before" ] || { echo "mutantkit run changed the project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$conform/project" "$work/conform-run/events.jsonl" | tr -d '\r' > "$work/conform-survivors.txt"
@@ -165,15 +171,15 @@ run_osprey_conform() {
 }
 
 echo "==> Step 9: Osprey ML (.ospml) and Default (.osp) flavor conformance fixtures driven by \`mutantkit run\` and proved by oracle [GENERATOR-OSPREY] [CONFORM-SUITE]"
-"$osprey_bin" build src/osprey/packages/generator-osprey/cli --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
+"$osprey_bin" build src/osprey/packages/generator-osprey/cli --memory=arc --warnings-as-errors -o "$work/mutantkit-ospreyast${exe}"
 ospreyast_bin="$PWD/$work/mutantkit-ospreyast${exe}"
 run_osprey_conform ml tests/fixtures/conform/osprey osprey-ml .ospml \
-  "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
+  "MutantKit: 12 mutants in 1 file: 9 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"
 run_osprey_conform default tests/fixtures/conform/osprey-default osprey .osp \
-  "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored"
+  "MutantKit: 16 mutants in 1 file: 12 killed, 0 timeout, 4 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"
 
 echo "==> Step 10: Rank 1 C (libclang) conformance fixture driven by \`mutantkit run\` and proved by oracle [GENERATOR-C] [CONFORM-SUITE]"
-"$osprey_bin" build src/osprey/packages/generator-c/cli --warnings-as-errors -o "$work/mutantkit-c${exe}"
+"$osprey_bin" build src/osprey/packages/generator-c/cli --memory=arc --warnings-as-errors -o "$work/mutantkit-c${exe}"
 c_gen_bin="$PWD/$work/mutantkit-c${exe}"
 c_conform=tests/fixtures/conform/c
 c_before=$(git status --porcelain -- "$c_conform")
@@ -182,7 +188,7 @@ c_before=$(git status --porcelain -- "$c_conform")
   --source pricing.c --threshold 80 --generator "$c_gen_bin" --build cc -std=c11 -o test_pricing pricing.c test_pricing.c --test sh test.sh | tr -d '\r' > "$work/c-conform-run.txt"
 sed -n 's/^  SURVIVED //p' "$work/c-conform-run.txt" | LC_ALL=C sort > "$work/c-conform-run-survivors.txt"
 diff -u "$c_conform/survivors.txt" "$work/c-conform-run-survivors.txt"
-grep -qx "MutantKit: 20 mutants in 1 file: 17 killed, 0 timeout, 3 survived, 0 no coverage, 0 compile error, 0 runtime error, 0 ignored" "$work/c-conform-run.txt"
+grep -qx "MutantKit: 20 mutants in 1 file: 17 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored" "$work/c-conform-run.txt"
 [ "$(git status --porcelain -- "$c_conform")" = "$c_before" ] || { echo "mutantkit run changed the C project"; exit 1; }
 uvx --quiet --from "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$schema" "$work/c-conform-run/mutation-report.json"
 python3 -I scripts/conform-oracle.py "$c_conform/project" "$work/c-conform-run/events.jsonl" \

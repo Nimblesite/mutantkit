@@ -14,7 +14,7 @@ type RunContext =
     out : string
     realOut : string
 
-insideProject a = "run folder `${a.out}` is inside the project `${a.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
+insideProject a = "run folder `${a.out}` is inside the project `${a.list.root}`; put it outside so the project is never written [SAFETY-SOURCE-UNTOUCHED]"
 
 // The folder a path is in: `.` for a bare name.
 parentOf path =
@@ -40,12 +40,12 @@ newRunFolder a =
     match segmentRefusal (lastSegment out)
         Some why => Error(message = "run folder `${a.out}` ${why}; name a new folder")
         _ =>
-            use root <- andThen (canonical a.root)
+            use root <- andThen (canonical a.list.root)
             use parent <- andThen (canonical (parentOf out))
             claimRunFolder(a, root, joinParent(parent, lastSegment out))
 
 programGenerator a =
-    GeneratorInfo(name = lastSegment (listGet a.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.language], suffixes = a.suffixes, operators = [], schemata = false)
+    GeneratorInfo(name = lastSegment (listGet a.list.generator 0 ?: ""), version = engineVersion (), modelVersion = modelVersion (), languages = [a.list.language], suffixes = a.list.suffixes, operators = [], schemata = false)
 
 runStartOf(a, realRoot) =
     RunStarted(_0 = RunStart(root = realRoot, generators = [programGenerator a], runner = commandRunnerInfo (engineVersion ())))
@@ -72,8 +72,12 @@ generateInScratch(realScratch, root, files, generator, deadline) =
     end = runUnderIO(realScratch, reqName, replyName, generator, deadline)
     generatorResult(end, realScratch, replyName, files)
 
-baselineOf timed =
-    BaselineFinished(_0 = Baseline(tests = [], coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
+baselineTest id = TestCase(id = id, name = id, file = None, baselineMillis = 0)
+
+baselineOf(timed, tests) =
+    BaselineFinished(_0 = Baseline(tests = mapList tests baselineTest, coverage = None, buildMillis = timed.buildMillis, testMillis = timed.testMillis, artifactHash = None))
+
+contextWith(ctx, commands, deadlines, events) = ctx(commands = commands, deadlines = deadlines, events = events)
 
 // Append one event to the run folder's events file.
 recordEvent(ctx, e) =
@@ -82,13 +86,17 @@ recordEvent(ctx, e) =
         true => line
         false => "${ctx.events}\n${line}"
     use _ <- andThen (writePlainInVerified(ctx.realOut, eventsFileName (), text))
-    Success(value = RunContext(scratch = ctx.scratch, workspace = ctx.workspace, commands = ctx.commands, deadlines = ctx.deadlines, files = ctx.files, events = text, out = ctx.out, realOut = ctx.realOut))
+    Success(value = contextWith(ctx, ctx.commands, ctx.deadlines, text))
 
-// The deadlines [build, test] a timed run of the unmutated project gives [RUNNER-TIMEOUT].
-deadlinesFrom(rule, timed) = [deadlineFor(rule, timed.buildMillis), deadlineFor(rule, timed.testMillis)]
+// The deadlines [build, test, prove, refute] a timed run of the unmutated project gives [RUNNER-TIMEOUT]. The refute
+// command never runs on the unmutated project, so its deadline is the one given [PROVER-COMMAND].
+deadlinesFrom(rule, commands, timed) =
+    [deadlineFor(rule, timed.buildMillis), deadlineFor(rule, timed.testMillis), deadlineFor(rule, timed.proveMillis), commands.refuteMillis]
 
-withDeadlines(ctx, deadlines) =
-    RunContext(scratch = ctx.scratch, workspace = ctx.workspace, commands = ctx.commands, deadlines = deadlines, files = ctx.files, events = ctx.events, out = ctx.out, realOut = ctx.realOut)
+withDeadlines(ctx, deadlines) = contextWith(ctx, ctx.commands, deadlines, ctx.events)
+
+// From here on each run of the tests is read for the ones that failed [PROVER-SILENT].
+withTests(ctx, tests) = contextWith(ctx, commandsWith(ctx.commands, ctx.commands.refuteMillis, tests), ctx.deadlines, ctx.events)
 
 recordAll(ctx, events) =
     match events
@@ -119,27 +127,44 @@ runPlanned(a, ctx, skipped, mutants) =
         [] => Success(value = Progress(ctx = ctx, results = skipped, note = ""))
         _ => runWorkerPool(a, ctx, skipped, mutants)
 
-// The baseline decides the deadlines; a red one or baseline source drift ends the run with its reason, and the run
-// folder says so [EXEC-PIPELINE] [EXEC-WORKSPACE] [SCORE-HONEST].
+// The tests held to [PROVER-SILENT]. `--source` leaves code out that a test may be about, and nobody is accused for that:
+// such a run names no test.
+namedTests(a, cwd) =
+    match a.list.scope.sources
+        [] => baselineTests cwd
+        _ => []
+
+// The baseline decides the deadlines; a red one, a statement that says nothing [PROVER-EMPTY] or baseline source
+// drift ends the run with its reason, and the run folder says so [EXEC-PIPELINE] [EXEC-WORKSPACE] [SCORE-HONEST].
 afterBaseline(a, ctx, g, started, baseRun) =
     timed = baseRun.timed
-    use recorded <- andThen (recordEvent(ctx, baselineOf timed))
+    tests = namedTests(a, ctx.workspace.root)
+    use recorded <- andThen (recordEvent(withTests(ctx, tests), baselineOf(timed, tests)))
     match baselineRefusal(timed.verdict, a.baselineMillis)
-        Some why =>
-            match saveBaselineLog(ctx.realOut, ctx.scratch, baseRun.stage)
-                Error linkWhy => Error(message = linkWhy)
-                Success _ => Error(message = why)
+        Some why => refusedWithLog(ctx, baseRun.stage, why)
         _ =>
-            match workspaceDrift(ctx.workspace.root, ctx.files)
-                Some why => Error(message = why)
-                _ => runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, timed)), g, started)
+            match runEmptyCheck(a.commands, a.baselineMillis, ctx.workspace.root)
+                Some why => refusedWithLog(ctx, emptyCheckStage (), why)
+                _ => afterGreenBaseline(a, recorded, g, started, timed)
+
+// The baseline is green and every statement says something: the mutants run, unless the baseline changed a source.
+afterGreenBaseline(a, recorded, g, started, timed) =
+    match workspaceDrift(recorded.workspace.root, recorded.files)
+        Some why => Error(message = why)
+        _ => runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
+
+// The run ends with `why`, and the run folder keeps what the refusing stage printed [EXEC-PIPELINE] [PROVER-EMPTY].
+refusedWithLog(ctx, stage, why) =
+    match saveBaselineLog(ctx.realOut, ctx.scratch, stage)
+        Error linkWhy => Error(message = linkWhy)
+        Success _ => Error(message = why)
 
 runProject(a, realOut) =
     started = monotonicMillis ()
-    use realRoot <- andThen (canonical a.root)
-    use files <- andThen (discoverFiles(realRoot, a.suffixes, a.language, [], a.scope))
+    use realRoot <- andThen (canonical a.list.root)
+    use files <- andThen (discoverFiles(realRoot, a.list.suffixes, a.list.language, [], a.list.scope))
     use realScratch <- andThen (exclusiveWorkspaceDir("${a.out}/workspace", "${realOut}/workspace"))
-    use g <- andThen (generateInScratch(realScratch, realRoot, files, a.generator, a.generatorMillis))
+    use g <- andThen (generateInScratch(realScratch, realRoot, files, a.list.generator, a.list.generatorMillis))
     use ws <- andThen (makeWorkspaceInRealScratch(realRoot, realScratch, 0, []))
     fresh = RunContext(scratch = realScratch, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out, realOut = realOut)
     use ctx <- andThen (recordAll(fresh, [runStartOf(a, realRoot), MutantsListed(_0 = listingOf(files, g))]))

@@ -1,0 +1,245 @@
+// The leaves of a `--ast-json` statement in source order, and which leaves each Binary, Unary and Call node
+// holds. The tree is the truth; `align.ospml` offers an edit only where the tokens agree with it [GENERATOR-OSPREY-SPANS].
+
+// role: "use" a name read, "bind" a name introduced, "lit" a literal outside a pattern, "pat" inside one, "other".
+type Atom =
+    key : string
+    role : string
+
+// Leaves aLo up to aHi (exclusive) of one node, and that node's kind.
+type LeafRange =
+    aLo : int
+    aHi : int
+    nodeKind : string
+
+type BinNode =
+    binOp : string
+    leftLeaves : LeafRange
+    rightLeaves : LeafRange
+
+type CallNode =
+    callLeaves : LeafRange
+    argLeaves : List<LeafRange>
+    namedArgs : int
+
+type Walk =
+    atoms : List<Atom>
+    count : int
+    bins : List<BinNode>
+    calls : List<CallNode>
+    unaries : List<LeafRange>
+
+type ArgWalk =
+    argWalk : Walk
+    argRanges : List<LeafRange>
+
+emptyWalk () = Walk(atoms = [], count = 0, bins = [], calls = [], unaries = [])
+
+// The names that the source does not spell: `_`, which is no leaf among the tokens either, the place `0` of a value given
+// to a constructor with no field name, and the names that the compiler makes up.
+isUnwritten key = key == "id:_" || startsWith(key, "id:$") || startsWith(key, "id:__update_") || isDigitByte (byteAt key 3 ?: 0)
+
+addAtom(w, key, role) =
+    match startsWith(key, "id:") && isUnwritten key
+        true => w
+        false => w(atoms = listAppend w.atoms (Atom(key = key, role = role)), count = wrapAdd w.count 1)
+
+addNames(w, names) = foldList names w (\(acc, name) => addAtom(acc, "id:${name}", "bind"))
+
+jsonChild(node, key) =
+    match jsonField node key
+        Success v => v
+        Error _ => JsonNull
+
+jsonItems node =
+    match node
+        JsonArray items => items
+        _ => []
+
+jsonStr node =
+    match node
+        JsonString s => s
+        _ => ""
+
+strMember(node, key) = jsonStr (jsonChild(node, key))
+
+jsonKind node = strMember(node, "kind")
+
+literalKey node =
+    match jsonChild(node, "_0")
+        JsonInt n => "i:${n}"
+        JsonBool true => "b:true"
+        JsonBool false => "b:false"
+        _ => "?"
+
+roleIn(pat, role) =
+    match pat
+        true => "pat"
+        false => role
+
+walkNode(w, node, pat) =
+    match node
+        JsonArray items => foldList items w (\(acc, item) => walkNode(acc, item, pat))
+        JsonObject members => walkKind(w, node, members, pat, jsonKind node)
+        _ => w
+
+walkKind(w, node, members, pat, kind) =
+    match kind
+        "Identifier" => addAtom(w, "id:${strMember(node, "_0")}", roleIn(pat, "use"))
+        "Binding" => addAtom(w, "id:${strMember(node, "_0")}", "bind")
+        "Integer" => walkInteger(w, literalKey node, roleIn(pat, "lit"))
+        "Path" => addAtom(w, "id:${pathName (jsonItems (jsonChild(jsonChild(node, "_0"), "segments")))}", roleIn(pat, "use"))
+        "Bool" => addAtom(w, literalKey node, roleIn(pat, "lit"))
+        "Float" => addAtom(w, "f", "other")
+        "Str" => addAtom(w, "s", "other")
+        // What a string interpolates is inside the one token of the string.
+        "InterpolatedStr" => addAtom(w, "s", "other")
+        "Unary" => walkUnary(w, node, pat)
+        "Binary" => walkBinary(w, node, pat)
+        "Call" => walkCall(w, node, pat)
+        "FieldAccess" => addAtom(walkNode(w, jsonChild(node, "target"), pat), "id:${strMember(node, "field")}", "other")
+        "Match" => walkMatch(w, node, members, pat)
+        "Constructor" => walkConstructor(w, node)
+        "List" => walkList(w, node, members, pat)
+        "Update" => walkUpdate(w, node, pat)
+        "Function" => walkFunction(w, node, members, pat)
+        "Handler" => walkHandler(w, node, pat)
+        "Perform" => walkPerform(w, node, pat)
+        _ => walkNamed(w, node, members, pat)
+
+// `Doc::title`, as the source writes it.
+pathName segments =
+    spelled = foldList segments "" (\(before, name) => "${before}::${jsonStr name}")
+    substring(spelled, 2, byteLength spelled) ?: ""
+
+// The compiler folds `-5` into one number; the source has a sign and digits.
+walkInteger(w, key, role) =
+    match startsWith(key, "i:-")
+        true => addAtom(addAtom(w, "u:-", "other"), "i:${substring(key, 3, byteLength key) ?: ""}", role)
+        false => addAtom(w, key, role)
+
+// A pattern binds the names in `fields`. When it holds patterns of its own, `fields` are the constructor's own names for
+// their places, which the source does not write.
+walkConstructor(w, node) =
+    named = addAtom(w, "id:${strMember(node, "name")}", "other")
+    match jsonItems (jsonChild(node, "sub_patterns"))
+        [] => addNames(named, mapList (jsonItems (jsonChild(node, "fields"))) jsonStr)
+        patterns => walkNode(named, JsonArray patterns, true)
+
+// A list, or a list pattern, whose `...rest` is a plain name.
+walkList(w, node, members, pat) =
+    items = walkMembers(w, members, pat)
+    rest = strMember(node, "rest")
+    match rest == ""
+        true => items
+        false => addAtom(items, "id:${rest}", "bind")
+
+// `record(field = value)`: the record is a plain name in the tree.
+walkUpdate(w, node, pat) = walkNode(addAtom(w, "id:${strMember(node, "record")}", "use"), jsonChild(node, "fields"), pat)
+
+// `try value` reaches `--ast-json` as a handler that the compiler wrote, whose value is named `$arithValue`: only the body
+// is in the source.
+isWrittenByCompiler node =
+    returned = jsonItems (jsonChild(jsonChild(node, "return_clause"), "parameters"))
+    startsWith(strMember(listGet returned 0 ?: JsonNull, "name"), "$")
+
+walkHandlerArm(w, arm, pat) =
+    names = listPrepend (mapList (jsonItems (jsonChild(arm, "params"))) jsonStr) (strMember(arm, "operation"))
+    walkNode(addNames(w, names), jsonChild(arm, "body"), pat)
+
+walkHandler(w, node, pat) =
+    handled = match isWrittenByCompiler node
+        true => w
+        false => foldList (jsonItems (jsonChild(node, "arms"))) (addNames(w, [strMember(node, "effect")])) (\(acc, arm) => walkHandlerArm(acc, arm, pat))
+    walkNode(handled, jsonChild(node, "body"), pat)
+
+walkPerform(w, node, pat) =
+    named = addNames(w, [strMember(node, "effect"), strMember(node, "operation")])
+    walkNode(walkNode(named, jsonChild(node, "arguments"), pat), jsonChild(node, "named_arguments"), pat)
+
+lineOf node =
+    match jsonChild(jsonChild(node, "position"), "line")
+        JsonInt n => n
+        _ => 0
+
+// The line of the signature above a function, `take : (List<int>, int) -> List<int>` in the ML flavor; 0 when it has none.
+// A type written inside the function itself gets no place from the compiler.
+signatureLine node = lineOf (jsonChild(node, "return_type"))
+
+// The types that a signature above the function gives are not among the function's own words.
+walkFunction(w, node, members, pat) =
+    names = listPrepend (paramNames (jsonChild(node, "parameters"))) (strMember(node, "name"))
+    match signatureLine node > 0
+        true => walkNode(addNames(w, names), jsonChild(node, "body"), pat)
+        false => walkNamed(w, node, members, pat)
+
+// Any other node: its `name`, when it has one, is a word of the source that comes before its children.
+walkNamed(w, node, members, pat) =
+    name = strMember(node, "name")
+    match name == ""
+        true => walkMembers(w, members, pat)
+        false => walkMembers(addAtom(w, "id:${name}", "bind"), members, pat)
+
+walkMembers(w, members, pat) = foldList members w (\(acc, m) => walkMember(acc, m, pat))
+
+unwrittenMembers () = ["position", "visibility", "doc"]
+
+walkMember(w, m, pat) =
+    match m
+        JsonMember key value =>
+            match listContains (unwrittenMembers ()) key
+                true => w
+                false => walkNode(w, value, pat || key == "pattern" || key == "sub_patterns")
+
+walkUnary(w, node, pat) =
+    w1 = walkNode(addAtom(w, "u:${strMember(node, "op")}", "other"), jsonChild(node, "operand"), pat)
+    w1(unaries = listAppend w1.unaries (LeafRange(aLo = w.count, aHi = w1.count, nodeKind = "Unary")))
+
+walkBinary(w, node, pat) =
+    left = jsonChild(node, "left")
+    right = jsonChild(node, "right")
+    w1 = walkNode(w, left, pat)
+    w2 = walkNode(w1, right, pat)
+    leftLeaves = LeafRange(aLo = w.count, aHi = w1.count, nodeKind = jsonKind left)
+    rightLeaves = LeafRange(aLo = w1.count, aHi = w2.count, nodeKind = jsonKind right)
+    w2(bins = listAppend w2.bins (BinNode(binOp = strMember(node, "op"), leftLeaves = leftLeaves, rightLeaves = rightLeaves)))
+
+walkArg(acc, arg, pat) =
+    next = walkNode(acc.argWalk, arg, pat)
+    ArgWalk(argWalk = next, argRanges = listAppend acc.argRanges (LeafRange(aLo = acc.argWalk.count, aHi = next.count, nodeKind = jsonKind arg)))
+
+walkCall(w, node, pat) =
+    w1 = walkNode(w, jsonChild(node, "function"), pat)
+    st = foldList (jsonItems (jsonChild(node, "arguments"))) (ArgWalk(argWalk = w1, argRanges = [])) (\(acc, arg) => walkArg(acc, arg, pat))
+    named = jsonChild(node, "named_arguments")
+    w2 = walkNode(st.argWalk, named, pat)
+    w2(calls = listAppend w2.calls (CallNode(callLeaves = LeafRange(aLo = w.count, aHi = w2.count, nodeKind = "Call"), argLeaves = st.argRanges, namedArgs = listLength (jsonItems named))))
+
+resultDefaultName () = "$__osprey_result_default"
+
+// `value ?: fallback` reaches `--ast-json` as a Match the compiler wrote: its patterns are not in the source,
+// so only the value and the fallback are leaves.
+defaultFallback node =
+    arms = jsonItems (jsonChild(node, "arms"))
+    fields = jsonItems (jsonChild(jsonChild(listGet arms 0 ?: JsonNull, "pattern"), "fields"))
+    match listLength arms == 2 && jsonStr (listGet fields 0 ?: JsonNull) == resultDefaultName ()
+        true => Some(value = jsonChild(listGet arms 1 ?: JsonNull, "body"))
+        false => None
+
+walkMatch(w, node, members, pat) =
+    match defaultFallback node
+        Some fallback => walkNode(walkNode(w, jsonChild(node, "value"), pat), fallback, pat)
+        None => walkMembers(w, members, pat)
+
+paramNames params = mapList (jsonItems params) (\p => strMember(p, "name"))
+
+// The parameters of a function, through the lambdas a curried definition is made of.
+bodyParams(body, acc) =
+    match jsonKind body == "Lambda"
+        true => bodyParams(jsonChild(body, "body"), listConcat acc (paramNames (jsonChild(body, "parameters"))))
+        false => acc
+
+functionParams stmt =
+    match jsonKind stmt == "Function"
+        true => bodyParams(jsonChild(stmt, "body"), paramNames (jsonChild(stmt, "parameters")))
+        false => []

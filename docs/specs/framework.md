@@ -7,6 +7,7 @@ The reasons for each decision are in [the research](research.md), cited by key.
 ## Goals [GOALS-SCOPE]
 
 - **One engine, every language.** Adding a language is adding one small program, a generator, over that language's own parser ([GENERATOR-PARSER]). Adding a test tool is adding a runner. Neither touches the engine.
+- **No fake proofs, no tests that cannot fail.** This is why MutantKit exists: a proof or a test that does not fail when the code is broken is refused, mechanically and by name ([PROVER-PURPOSE]).
 - **A verdict you can trust.** A survivor is a real hole in the tests, a kill is a real kill, and a failure of the tooling is never either ([SCORE-HONEST]).
 - **Fast enough to run on every pull request** ([SCOPE-DIFF], [SCHED-SELECT], [INCR-CACHE]).
 - **Never damages a project** ([SAFETY-SOURCE-UNTOUCHED]).
@@ -115,7 +116,7 @@ The unmutated project, built and tested once in a workspace copy.
 
 ### Status [MODEL-STATUS]
 
-The seven verdicts. Names match [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) so existing dashboards read MutantKit's output.
+The eight verdicts. Seven are named as in [mutation-testing-elements](https://github.com/stryker-mutator/mutation-testing-elements) so existing dashboards read MutantKit's output. The eighth, `Undecided`, is a proof check that decided nothing ([PROVER-UNDECIDED]); that schema has no name for it, so the elements report files it under `Ignored` with a reason that starts `undecided:`.
 
 ### Result [MODEL-RESULT]
 
@@ -172,6 +173,7 @@ MutantKit is the framework. It ships examples that prove the contract on unrelat
 | `osprey` ([GENERATOR-OSPREY]) | 2b: the compiler's printed tree | A compiler's own tree, with five surface syntaxes over it |
 | `python` | 2b: `ast`, run by the project's interpreter | A second, unrelated language through its own parser; a dynamically typed language |
 | `c` ([GENERATOR-C]) | 1: `libclang` in process | The in-process C-interface path with the language's own type checker |
+| `antt` ([GENERATOR-ANTT]) | 2b: AnTT's typed tokens | Code that proofs speak about, judged by the proof assistant itself |
 
 Dart's generator belongs to dart_mutant, written in Dart on the SDK's analyzer (rank 2a), so it has Dart's types ([MIGRATE-DART-MUTANT]). Nothing in this repository parses Dart.
 
@@ -181,9 +183,34 @@ Osprey's compiler parses every flavor (default, ML, Python, TypeScript and Dart)
 
 A Dart file can therefore be mutated by two generators: dart_mutant's on any Dart, the Osprey generator on Dart that Osprey compiles. [CONFORM-SUITE] compares them on the same corpus.
 
+#### Where a node is in the file [GENERATOR-OSPREY-SPANS]
+
+`--ast-json` gives a place to a statement and a binary operator, and to little else ([osprey#790](https://github.com/Nimblesite/osprey/issues/790)). The generator finds the rest by matching the names and literals of a statement's tree, in order, with the words of its source. **One word out of place and the statement gets no edit beyond an operator swap.**
+
+- **Every declaration is a statement of its own**, also in a namespace or a module, exported or not.
+- **Not matched, because nothing in them runs:** comments, documentation, type declarations and the signature line above a function.
+- **What the compiler writes itself is left out of the tree:** the handler behind `try`, the match behind `?:`, the name behind an update of a field, `_`.
+- **The tree decides what a word is.** `fn` is a keyword in one flavor and a name in another.
+
 ### Learned generators [GENERATOR-LEARNED]
 
 A generator may propose mutants from a language model or from mined bug fixes ([Tufano2019], [Degiovanni2022], [Tip2025], [Beller2021]). Its operators have class `Learned`, are off unless named, carry a `confidence`, and are reported in their own row and never mixed into the default score. Because a model does not give the same answer twice, the mutants of a learned generator are written to the run folder in full and a rerun replays that record instead of asking again. dart_mutant's AI suggester becomes one such generator, usable for any language. The engine never calls a model.
+
+### Replace, remove, add [OPERATOR-KINDS]
+
+A mutation is not only one operator swapped for another. An operator does one of three things, and a generator offers all three for every class the language allows:
+
+| Kind | What it does | Examples |
+| --- | --- | --- |
+| **Replace** | One construct becomes another of the same shape | `+`→`-`, `<`→`<=`, `true`→`false` |
+| **Remove** | A construct goes and what it held stays, or nothing stays | `!x`→`x`, `a + b`→`a`, a call, a statement, a branch or a guard deleted |
+| **Add** | A construct appears where there was none | `x`→`-x`, `x`→`!x`, `x`→`x + 1`, a condition gains `&& false` |
+
+Removing and adding are not extras. Two of the five operators that give almost the whole score of twenty-two are insertions, of an absolute value and of a unary operator ([Offutt1996]). The five operators Google runs on every reviewed change include unary operator insertion and the removal of a whole block ([Petrovic2018]). The operators carried to a verifier keep both: insertion and deletion of operators, and deletion of statements, variables and constants ([Amaral2026]). For proofs a removal is the sharpest question there is: a list replaced by its tail, or one element dropped, passed every proof of a published library and showed what its statements never said ([Celik2019]).
+
+An operator's id names its kind: `.swap`, `.negate` and `.boundary` replace, `.remove` removes, `.insert` adds. A report groups by class ([MODEL-OPERATOR-CLASS]) and, within it, by kind, so a suite or a proof that catches replacements and misses every removal is seen at once.
+
+What each kind covers and what is built is in the [catalogue](operators.md).
 
 ### Default operator set [OPERATOR-DEFAULT-SET]
 
@@ -201,7 +228,7 @@ On by default, in every language that has the construct ([Offutt1996], [Coles201
 | `core/return.default` | a returned value → the type's default, where the generator knows the type |
 | `core/call.remove` | a call statement whose result is unused → nothing |
 
-Off by default: every other relational replacement, assignment and bitwise swaps, string and numeric literal changes, statement deletion, and each generator's own operators unless it marks them default. `--operators all` turns everything on.
+**Every kind that a generator has built is on by default.** The table is the core that every language shares; the whole list, and what is built, is the [catalogue](operators.md). `--operators <list>` narrows a run for a quick look, and a narrowed run cannot report zero survivors ([SCORE-ZERO]).
 
 A default mutant must compile: one that does not costs a build and says nothing about the tests. A generator whose parser knows the types applies a default operator only where the result type-checks ([GENERATOR-PARSER]); one without types narrows the operator to the edits that are safe in its language and keeps the rest opt-in. Each generator's conformance test compiles every default mutant of its corpus with the real compiler and pins the few that still fail by name ([CONFORM-SUITE]).
 
@@ -214,6 +241,7 @@ Code whose mutants nobody would write a test for: logging and tracing calls, ass
 - A comment `mutantkit: ignore <operator id or class> -- <reason>` on or above a line suppresses matching mutants there. The reason is mandatory; a suppression without one is an error.
 - `mutantkit.suppress.toml` suppresses by mutant id, again with a reason, for mutants judged equivalent by a person.
 - A suppression that matches nothing is an error, so the list only shrinks.
+- A suppressed mutant is a person's word, not evidence. A run with one cannot report zero survivors ([SCORE-ZERO]).
 
 ### Equivalence rules [FILTER-EQUIV-RULES]
 
@@ -241,7 +269,7 @@ The runner can run a named subset of tests. Without it every mutant runs the who
 
 ### Outcome [RUNNER-OUTCOME]
 
-`Passed`, `Failed`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `CompileError` and `RuntimeError`. A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed. After a green build, a test process killed by a synchronous program-fault signal that the mutant itself can trigger (`SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGSEGV`) is `Failed` → `Killed` (an uncaught runtime abort or fault detects the mutant, consistent with [SCORE-HONEST] and avoiding a verdict difference between a direct test binary and a shell wrapper); external kills (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`), spawn or execution failures, and any crash during the build phase remain `Crashed` → `RuntimeError` ([SCORE-HONEST]).
+`Passed`, `Failed`, `Inconclusive`, `BuildFailed` or `Crashed`. The engine maps them to `Survived`, `Killed`, `Undecided`, `CompileError` and `RuntimeError`. `Inconclusive` is a verifier's answer when a proof no longer checks and nothing showed its statement false ([PROVER-OUTCOME]). A runner that cannot tell a build failure from a test failure says so in its capabilities; the engine then builds the mutant first, as a separate step, so a mutant that does not compile is never counted as killed. After a green build, a test process killed by a synchronous program-fault signal that the mutant itself can trigger (`SIGILL`, `SIGTRAP`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGSEGV`) is `Failed` → `Killed` (an uncaught runtime abort or fault detects the mutant, consistent with [SCORE-HONEST] and avoiding a verdict difference between a direct test binary and a shell wrapper); external kills (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`), spawn or execution failures, and any crash during the build phase remain `Crashed` → `RuntimeError` ([SCORE-HONEST]).
 
 ### Deadline [RUNNER-TIMEOUT]
 
@@ -293,6 +321,10 @@ The engine opens the project read-only. It writes only under the scratch folder 
 ### Workers [EXEC-WORKERS]
 
 `--jobs N` workers (at most `min(N, runnable mutants)`), each an Osprey fiber driving one runner process at a time in its own workspace copy ([EXEC-WORKSPACE]). The default is half the host's logical cores (at least 1), because each runner is usually parallel itself. When more than one worker would run, the engine proves the count with a side-by-side unmutated baseline across all active copies, warms their build caches, sets mutant deadlines from the slowest loaded copy, and halves the count on any failure down to 1, printing how many workers ran and why when fewer ran than requested ([EXEC-LOAD]). A worker whose runner crashes twice running is retired and its mutant becomes `RuntimeError`; every live worker receives `Shutdown` on every exit path.
+
+#### Memory of a long run [EXEC-WORKERS-MEMORY]
+
+The engine's memory does not grow with the number of mutants. The engine and the generators are built with `--memory=arc`. A program whose suite fails that way keeps the default memory manager, and is listed in [osprey-gaps.md](../plans/osprey-gaps.md).
 
 ### Load is never a kill [EXEC-LOAD]
 
@@ -371,11 +403,21 @@ Both are percentages, absent when the denominator is zero. Only the engine compu
 
 ### What is not in the score [SCORE-INVALID]
 
-`CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed.
+`CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed. `Undecided` is in neither because the run has already failed: any undecided mutant is an error exit, whatever the score ([PROVER-UNDECIDED]).
 
 ### Tooling failures are never kills [SCORE-HONEST]
 
 A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong. Likewise, excluding too many non-compiling mutants biases the score over the remaining few ([Papadakis2019]): if more than 25% (configurable via `--max-compile-error`) of attempted (non-`Ignored`) mutants end in `CompileError`, the run fails (exit 2) whatever the score, and the terminal report says how many failed to compile. A run whose events end without `RunFinished` stopped or was killed: the terminal report says it is incomplete and how many mutants have a verdict, and the run fails (exit 2) whatever the partial score. The elements report keeps the verdicts it has; its format has no field for an unfinished run.
+
+### Zero survivors [SCORE-ZERO]
+
+The benchmark. A run may say **zero survivors** only when every mutant is killed by a proof, killed by a test, or shown equal to the original for every input by a proof or an exhaustive check that this run repeated ([PROVER-EQUIVALENT]), and none of these holds:
+
+- a mutant is `Survived`, `NoCoverage`, `Undecided` or `RuntimeError`;
+- a mutant was suppressed by hand, filtered as arid, or left out by sampling, `--per-line` or `--since`;
+- a kind in the catalogue that the generator has built was switched off ([OPERATOR-CATALOGUE]).
+
+The claim always names the files, the kinds of mutation and the number of mutants of each. Zero over fewer files or fewer kinds is a smaller claim, not progress: a score means nothing without what was left out ([Papadakis2019]).
 
 ### Threshold [SCORE-THRESHOLD]
 
@@ -537,4 +579,4 @@ Capabilities MutantKit requires from the Osprey compiler, runtime, standard libr
 
 The compiler is pinned in one place, [scripts/pins](../../scripts/pins), with every other pinned tool: one released version and the SHA-256 of each platform's archive on its GitHub release. Everything that installs Osprey reads it and refuses an archive whose digest differs; a bump changes that file and nothing else.
 
-MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]), `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command), `@mutantkit/generator-shared` (the shared generator library, [GENERATOR-SHARED]), and the repository's example generators (`generator-osprey`, `generator-python`, [GENERATOR-EXAMPLES]). A plugin written by someone else is its own package in its own organization.
+MutantKit publishes to the Osprey registry under its own organization, `@mutantkit`, enrolled before the first publish. Each package lives in `src/osprey/packages/<leaf>`: `@mutantkit/model` (the types and codecs generated from the model, [MODEL-SOURCE]), `@mutantkit/engine` (the engine, its linked plugins and the `mutantkit` command), `@mutantkit/generator-shared` (the shared generator library, [GENERATOR-SHARED]), and the repository's example generators (`generator-osprey`, `generator-python`, `generator-c`, `generator-antt`, [GENERATOR-EXAMPLES]). A plugin written by someone else is its own package in its own organization.

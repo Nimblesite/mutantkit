@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-osprey_packages=(src/osprey/packages/model src/osprey/packages/engine src/osprey/packages/generator-osprey src/osprey/packages/generator-python src/osprey/packages/generator-c)
+osprey_packages=(src/osprey/packages/model src/osprey/packages/engine src/osprey/packages/generator-osprey src/osprey/packages/generator-python src/osprey/packages/generator-c src/osprey/packages/generator-antt)
 coverage_dir=target/coverage
 
 # On macOS, Command Line Tools libclang.dylib uses @rpath/libclang.dylib while Osprey 0.49.0 @linkdir omits
@@ -32,8 +32,8 @@ as_user() {
 case "${1:-}" in
   build)
     osprey=$(scripts/osprey-compiler.sh)
-    for p in src/osprey/packages/generator-shared "${osprey_packages[@]}" src/osprey/packages/engine/cli src/osprey/packages/generator-osprey/cli src/osprey/packages/generator-python/cli src/osprey/packages/generator-c/cli; do "$osprey" "$p" --warnings-as-errors; done
-    "$osprey" fmt --check src/osprey/packages/engine src/osprey/packages/generator-shared src/osprey/packages/generator-osprey src/osprey/packages/generator-python src/osprey/packages/generator-c
+    for p in src/osprey/packages/generator-shared "${osprey_packages[@]}" src/osprey/packages/engine/cli src/osprey/packages/generator-osprey/cli src/osprey/packages/generator-python/cli src/osprey/packages/generator-c/cli src/osprey/packages/generator-antt/cli; do "$osprey" "$p" --warnings-as-errors; done
+    "$osprey" fmt --check src/osprey/packages/engine src/osprey/packages/generator-shared src/osprey/packages/generator-osprey src/osprey/packages/generator-python src/osprey/packages/generator-c src/osprey/packages/generator-antt
     ;;
   test-osprey)
     mkdir -p "$coverage_dir"

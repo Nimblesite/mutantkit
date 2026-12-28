@@ -1,0 +1,169 @@
+// End-to-end `mutantkit run` with the proof steps of the command runner, on real processes: each mutant meets the
+// proofs before the tests, a failed proof is a kill only with a counterexample, a proof that decided nothing is
+// undecided and fails the whole run by name, and a check that cannot fail stops the run before the first mutant
+// [PROVER-PURPOSE] [PROVER-FIRST] [PROVER-COMMAND] [PROVER-OUTCOME] [PROVER-UNDECIDED] [PROVER-DEADLINE] [PROVER-EMPTY].
+
+// The proof check: hangs on HANG, passes while `a + b` is there.
+checkScript () = "grep -q HANG calc.src && sleep 30\ngrep -q 'a + b' calc.src\n"
+
+// The refute step logs the line it was asked about, hangs on `a / b`, finds a counterexample for `a - b` only.
+refuteScript () = "sed -n 1p calc.src >> \"$1\"\ngrep -q 'a / b' calc.src && sleep 30\ngrep -q 'a - b' calc.src && exit 0\nexit 3\n"
+
+// The tests log the line they saw and fail on `a % b` and on a limit of 11.
+unitScript () = "sed -n 1p calc.src >> \"$1\"\ngrep -q 'a % b' calc.src && exit 1\ngrep -q 'limit = 11' calc.src && exit 1\nexit 0\n"
+
+refuteLog () = "${wsBase ()}/refuted.log"
+
+unitLog () = "${wsBase ()}/unit.log"
+
+proofProject () =
+    project = shellProject ()
+    writeFiles(project, [["check.sh", checkScript ()], ["refute.sh", refuteScript ()], ["unit.sh", unitScript ()]])
+    project
+
+proveFlag () = "--prove"
+
+refuteFlag () = "--refute"
+
+units () = ["--test", "sh", "unit.sh", unitLog ()]
+
+// The proofs first, with a refute step, then the tests.
+proofsThenTests () =
+    listConcat ["--build", "true", proveFlag (), "sh", "check.sh", refuteFlag (), "sh", "refute.sh", refuteLog ()] (units ())
+
+// Refuted by a proof; undecided and passed by the tests; undecided and killed by the tests; a survivor; passed by the
+// proofs and killed by the tests; a proof check that hangs; a refute step that hangs.
+proofMutants () =
+    [killer (), swapPlus("u", "*"), swapPlus("uk", "%"), survivorEdit (), calcEdit("sk", 22, 24, "10", "11"), calcEdit("h", 22, 24, "10", "HANG"), swapPlus("rt", "/")]
+
+proofOptions jobs = ["--jobs", jobs, "--refute-deadline", "400", "--threshold", "50"]
+
+summaryOf out = listGet (linesOf out.text) 2 ?: ""
+
+undecidedFailure () = "RUN FAILED: 3 mutants undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]"
+
+noRefutation () = "the proof check exited 1 and nothing showed a statement false (the refute command exited 3)"
+
+// The three undecided mutants by place, change and reason, in mutant order.
+undecidedNamed () =
+    ["  UNDECIDED calc.src:1:10 core/arithmetic.add-sub: `+` -> `*`: ${noRefutation ()}", "  UNDECIDED calc.src:1:22 core/arithmetic.add-sub: `10` -> `HANG`: the proof check ran past its deadline of ", "  UNDECIDED calc.src:1:10 core/arithmetic.add-sub: `+` -> `/`: the proof check exited 1 and the refute command ran past its deadline of 400 ms"]
+
+// One undecided mutant fails the run with exit 2, each named with its reason, and no threshold turns that into a pass:
+// the stored run reports the same failure at a threshold of 0 and with every compile error allowed [PROVER-UNDECIDED].
+undecidedFailsTheRun(out, name) =
+    failsWith(out, undecidedFailure ())
+    hasAll(out.text, undecidedNamed ())
+    expect (count(out.text, "  UNDECIDED ")) 3
+    again = cliMain ["report", "${wsBase ()}/${name}", "--threshold", "0", "--max-compile-error", "100"]
+    failsWith(again, undecidedFailure ())
+    expect (count(again.text, "  UNDECIDED ")) 3
+
+// The seven mutants against the proofs then the tests: the run fails on its undecided ones and counts are the same
+// whatever the number of jobs [EXEC-LOAD].
+judgedProofRun(project, name, jobs) =
+    out = runJobs(project, name, proofMutants (), [], proofOptions jobs, proofsThenTests ())
+    undecidedFailsTheRun(out, name)
+    expect (summaryOf out) (proofCounts ())
+    out
+
+proofCounts () = "MutantKit: 7 mutants in 2 files: 3 killed, 0 timeout, 1 survived, 0 no coverage, 3 undecided, 0 compile error, 0 runtime error, 0 ignored"
+
+plus () = "total = a + b\n"
+
+// The proofs meet each mutant first, and the mutant a proof kills never reaches the tests. A proof that merely
+// stopped checking is not a kill: the tests still get that mutant, and if they pass it is undecided. The same seven
+// mutants with the proof check as a plain test command score five detected: every broken proof would have counted.
+testProofsFirstAndOnlyACounterexampleKills () =
+    project = proofProject ()
+    out = judgedProofRun(project, "proof", "1")
+    expect (count(out.text, "SURVIVED")) 1
+    expect (has(out.text, "Mutation score 75.0% (covered 75.0%)")) true
+    expect (textOf (refuteLog ())) "total = a - b\ntotal = a * b\ntotal = a % b\ntotal = a / b\n"
+    expect (textOf (unitLog ())) "${plus ()}total = a * b\ntotal = a % b\n${plus ()}${plus ()}${plus ()}total = a / b\n"
+    events = textOf "${wsBase ()}/proof/${eventsFileName ()}"
+    hasAll(events, ["{\"Undecided\":\"the proof check exited 1 and nothing showed a statement false (the refute command exited 3)\"}", "{\"Undecided\":\"the proof check exited 1 and the refute command ran past its deadline of 400 ms\"}", "{\"Undecided\":\"the proof check ran past its deadline of ", "\"undecided\":3"])
+    expect [count(events, "{\"Killed\":{\"ids\":[\"proofs\"]}}"), count(events, "{\"Killed\":{\"ids\":[]}}"), count(events, "\"Timeout\""), count(events, "{\"Undecided\"")] [1, 2, 0, 3]
+    json = textOf "${wsBase ()}/proof/${elementsFileName ()}"
+    expect [count(json, "\"status\":\"Ignored\",\"duration\""), count(json, "\"statusReason\":\"undecided: "), count(json, "\"killedBy\":[\"proofs\"]"), count(json, "Undecided")] [3, 3, 1, 0]
+    html = textOf "${wsBase ()}/proof/${htmlFileName ()}"
+    expect [has(html, "data-status=\"Undecided\""), has(html, "nothing showed a statement false"), has(html, "killed by: proofs")] [true, true, true]
+    plain = runJobs(project, "plain", proofMutants (), [], ["--jobs", "1"], ["--build", "true", "--test", "sh", "check.sh"])
+    hasAll(plain.text, ["MutantKit: 7 mutants in 2 files: 4 killed, 1 timeout, 2 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"])
+    expect [plain.code, count(plain.text, "UNDECIDED"), count(plain.text, "RUN FAILED")] [0, 0, 0]
+    finishCalcTest project
+
+redProof(project, name, prove) =
+    out = runWith(project, name, [killer ()], [], listConcat ["--build", "true"] (listConcat prove (units ())))
+    events = textOf "${wsBase ()}/${name}/${eventsFileName ()}"
+    expect [out.code, count(events, "\"BaselineFinished\""), count(events, "\"MutantFinished\"")] [2, 1, 0]
+    out.text
+
+// The verdicts are the same side by side [EXEC-LOAD]; a refute step that cannot start is a tooling failure, never a
+// kill and never undecided; with no refute step a broken proof is undecided and fails the run; and a proof that fails on the unmutated
+// project stops the run before any mutant [PROVER-FIRST] [SCORE-HONEST].
+testProofVerdictsHoldUnderLoadAndFailure () =
+    project = proofProject ()
+    _ = judgedProofRun(project, "beside", "2")
+    lost = runJobs(project, "lost", [killer ()], [], ["--jobs", "1"], listConcat ["--build", "true", proveFlag (), "sh", "check.sh", refuteFlag (), "/no/such/refute"] (units ()))
+    failsWith(lost, "RUN FAILED: 1 of 1 attempted mutants are RuntimeError (over 1%), so the score would be wrong [SCORE-HONEST]")
+    bare = runJobs(project, "bare", [killer ()], [], ["--jobs", "1"], listConcat ["--build", "true", proveFlag (), "sh", "check.sh"] (units ()))
+    failsWithAll(bare, ["RUN FAILED: 1 mutant undecided, and a mutant with no verdict fails the run [PROVER-UNDECIDED]", "  UNDECIDED calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`: the proof check exited 1 and no --refute command was given, so nothing showed a statement false", "1 mutants in 2 files: 0 killed, 0 timeout, 0 survived, 0 no coverage, 1 undecided, 0 compile error, 0 runtime error, 0 ignored"])
+    hasAll(textOf "${wsBase ()}/bare/${eventsFileName ()}", ["the proof check exited 1 and no --refute command was given, so nothing showed a statement false"])
+    expect (redProof(project, "red1", [proveFlag (), "false", refuteFlag (), "false"])) "mutantkit run: the proofs do not check on the unmutated project (the proof check exited 1 and nothing showed a statement false (the refute command exited 1)), so no mutant can be judged [EXEC-PIPELINE]"
+    expect (redProof(project, "red2", [proveFlag (), "false", refuteFlag (), "true"])) "mutantkit run: a proof fails on the unmutated project: a statement was shown false, so no mutant can be judged [PROVER-FIRST]"
+    // A proof check that never started has checked nothing: the run stops and says which program is missing.
+    expect (redProof(project, "red3", [proveFlag (), "/no/such/prover"])) "mutantkit run: a command could not run on the unmutated project (could not start /no/such/prover: spawnArgv: /no/such/prover: No such file or directory) [EXEC-PIPELINE]"
+    finishCalcTest project
+
+// The empty check says which check cannot fail and exits non-zero unless EMPTY is `ok`; it must run in the copy.
+emptyScript () = "test -f calc.src || exit 9\nprintf 'ran\\n' >> \"$1\"\n[ \"$2\" = ok ] && exit 0\n[ \"$2\" = hang ] && sleep 30\necho 'same_both_sides: x = x holds for any code'\necho 'asserts_true: passes with the code taken away' >&2\nexit 1\n"
+
+emptyFlag () = "--empty-check"
+
+emptyLog () = "${wsBase ()}/empty.log"
+
+emptyRun(project, out, mode, options) =
+    succeeds (writeFile("${project}/empty.sh", emptyScript ()))
+    runWith(project, out, [killer (), survivorEdit ()], [], listConcat options (listConcat (testOnly ()) [emptyFlag (), "sh", "empty.sh", emptyLog (), mode]))
+
+// The run stopped at the empty check: exit 2, a baseline on record, no mutant judged and no test run after the baseline.
+stoppedBeforeMutants(out, name) =
+    folder = "${wsBase ()}/${name}"
+    events = textOf "${folder}/${eventsFileName ()}"
+    expect [out.code, count(events, "\"BaselineFinished\""), count(events, "\"MutantFinished\""), count(events, "\"RunFinished\"")] [2, 1, 0, 0]
+    expect (count(textOf (logPath ()), "@@")) 1
+
+// `x = x` and `expect(true)` stop the run before the first mutant, by name, with no score; a check that passes lets
+// the run go on. It guards a plain test suite: no `--refute` is given here [PROVER-EMPTY].
+testCheckThatCannotFailStopsTheRun () =
+    project = shellProject ()
+    refused = emptyRun(project, "empty", "refuse", [])
+    stoppedBeforeMutants(refused, "empty")
+    expect (startsWith(refused.text, "mutantkit run: a check still passes with the code taken away (the empty check exited 1): it cannot fail, so no mutant can make it fail and the run is refused before the first mutant [PROVER-EMPTY]")) true
+    hasAll(refused.text, ["${wsBase ()}/empty/baseline-empty-check.log", "same_both_sides: x = x holds for any code", "asserts_true: passes with the code taken away"])
+    expect [has(refused.text, "Mutation score"), has(refused.text, "killed")] [false, false]
+    expect (textOf "${wsBase ()}/empty/baseline-empty-check.log") "same_both_sides: x = x holds for any code\nasserts_true: passes with the code taken away\n"
+    expectIncomplete("${wsBase ()}/empty", "0 of 2")
+    succeeds (removeFile (logPath ()))
+    passed = emptyRun(project, "full", "ok", fast ())
+    expect passed.code 0
+    expect [has(passed.text, "2 mutants in 2 files: 1 killed, 0 timeout, 1 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored"), isResultOk (fileMode "${wsBase ()}/full/baseline-empty-check.log")] [true, false]
+    expect (textOf (emptyLog ())) "ran\nran\n"
+    finishCalcTest project
+
+// Nothing passes by default: an empty check that runs out of time or cannot start refuses the run too, and a proof
+// step given with no command, or `--refute` without `--prove`, is refused before anything runs [PROVER-EMPTY] [PROVER-COMMAND].
+testEmptyCheckFailsClosed () =
+    project = shellProject ()
+    slow = emptyRun(project, "slow", "hang", ["--baseline-deadline", "600"])
+    stoppedBeforeMutants(slow, "slow")
+    expect (startsWith(slow.text, "mutantkit run: the empty check ran past its deadline of 600 ms, so nothing shows that every check can fail [PROVER-EMPTY]")) true
+    succeeds (removeFile (logPath ()))
+    lost = runWith(project, "lost", [killer ()], [], listConcat (testOnly ()) [emptyFlag (), "/no/such/check"])
+    stoppedBeforeMutants(lost, "lost")
+    expect (startsWith(lost.text, "mutantkit run: the empty check could not run (could not start /no/such/check: ")) true
+    usage = usageText ()
+    refused = [["--build", "true", proveFlag (), "--test", "true"], ["--build", "true", proveFlag (), "true", refuteFlag (), "--test", "true"], ["--build", "true", refuteFlag (), "true", "--test", "true"], ["--build", "true", "--test", "true", emptyFlag ()], ["--build", "true", "--test", emptyFlag (), "true"], ["--refute-deadline", "0", "--build", "true", "--test", "true"]]
+    forEachList refused (\cmd => expect (runWith(project, "u1", [killer ()], [], cmd)).text usage)
+    expect (isResultOk (fileMode "${wsBase ()}/u1")) false
+    finishCalcTest project

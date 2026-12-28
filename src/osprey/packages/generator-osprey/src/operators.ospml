@@ -1,11 +1,51 @@
-// Stable `core/` operator definitions for the Osprey AST generator [OPERATOR-DEFAULT-SET] [GENERATOR-OSPREY].
+// Stable `core/` operator definitions for the Osprey AST generator [OPERATOR-DEFAULT-SET] [OPERATOR-KINDS] [GENERATOR-OSPREY].
 
 generatorName () = "mutantkit-ospreyast"
 
 generatorVersion () = "0.4.0"
 
-allOperatorSpecs () =
+callReportName () = "MethodExpression"
+
+ospreyBoolSpec () = boolLiteralSpec("true", "false")
+
+parameterSwapSpec () =
+    mkSpec("core/parameter.swap", Assignment, callReportName (), "Replace a use of a parameter with another parameter of the same function", false, [])
+
+argumentSwapSpec () =
+    mkSpec("core/argument.swap", Assignment, callReportName (), "Swap two adjacent call arguments", false, [])
+
+callUnwrapSpec () =
+    mkSpec("core/call.unwrap", CallDeletion, callReportName (), "Remove a call and keep one of its arguments", false, [])
+
+unaryInsertSpec () =
+    mkSpec("core/unary.insert", Unary, "UnaryOperator", "Negate an operand of a logical connective", false, [])
+
+arithRemoveSpec () =
+    mkSpec("core/arithmetic.remove", Arithmetic, "ArithmeticOperator", "Remove an arithmetic operator and keep one operand", false, [])
+
+relRemoveSpec () =
+    mkSpec("core/relational.remove", Relational, eqReportName (), "Remove a comparison and keep one operand", false, [])
+
+logicalRemoveSpec () =
+    mkSpec("core/logical.remove", Logical, "LogicalOperator", "Remove a logical connective and keep one operand", false, [])
+
+type RemoveClass =
+    classOps : List<string>
+    classSpec : OpSpec
+
+removeClasses () =
+    [RemoveClass(classOps = ["+", "-", "*", "/", "%"], classSpec = arithRemoveSpec ()), RemoveClass(classOps = ["==", "!=", "<", ">", "<=", ">="], classSpec = relRemoveSpec ()), RemoveClass(classOps = ["&&", "||"], classSpec = logicalRemoveSpec ())]
+
+// The operator that removes this binary operator, by its class; none for an operator outside the three classes.
+operandRemoveSpecs op = mapList (filterList (removeClasses ()) (\c => listContains c.classOps op)) (\c => c.classSpec)
+
+binaryTokenSpecs () =
     listConcat (coreBinarySpecs("&&", "||")) [mkSpec("core/arithmetic.extended", Arithmetic, "ArithmeticOperator", "Additional arithmetic operator replacements", false, [rep("+", ["*"]), rep("-", ["*"]), rep("*", ["+"]), rep("%", ["/"])]), mkSpec("core/relational.flip", Relational, eqReportName (), "Reverse relational direction", false, [rep("<", [">"]), rep(">", ["<"]), rep("<=", [">="]), rep(">=", ["<="])])]
+
+structuralSpecs () =
+    [ospreyBoolSpec (), unaryRemoveSpec (), intLiteralSpec false, parameterSwapSpec (), argumentSwapSpec (), callUnwrapSpec (), unaryInsertSpec (), arithRemoveSpec (), relRemoveSpec (), logicalRemoveSpec ()]
+
+allOperatorSpecs () = listConcat (binaryTokenSpecs ()) (structuralSpecs ())
 
 describeGeneratorInfo () =
     buildGeneratorInfo(generatorName (), generatorVersion (), ["osprey", "osprey-ml"], [".osp", ".ospml"], allOperatorSpecs ())

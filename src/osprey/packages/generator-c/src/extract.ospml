@@ -125,7 +125,7 @@ classifyBinaryKind(txt, prevType, nextType) =
                         false => ""
 
 addSite(st, site) =
-    CExtractState(sites = listAppend st.sites site, arid = st.arid, equiv = st.equiv, seenCalls = st.seenCalls)
+    st(sites = listAppend st.sites site)
 
 mkSimpleSite(kind, lo, hi, tok) =
     AstSite(kind = kind, lo = lo, hi = hi, innerLo = lo, innerHi = hi, token = tok)
@@ -157,7 +157,7 @@ maybeDeadBranchEquiv(source, toks, closeIdx, total, condTxt, st) =
             bodyEnd = tokAt(toks, bodyEndIdx)
             ok = bodyEndIdx > bodyStart && validRange(source, firstBody.lo, bodyEnd.hi) && !hasLabelInRange(toks, bodyStart, bodyEndIdx)
             match ok
-                true => CExtractState(sites = st.sites, arid = st.arid, equiv = listAppend st.equiv (RangeRule(ruleLo = firstBody.lo, ruleHi = bodyEnd.hi, ruleName = "unreachable-block")), seenCalls = st.seenCalls)
+                true => st(equiv = listAppend st.equiv (RangeRule(ruleLo = firstBody.lo, ruleHi = bodyEnd.hi, ruleName = "unreachable-block")))
                 false => st
 
 maybeIfSite(source, toks, idx, total, st) =

@@ -13,9 +13,15 @@ _help:
 _lint:
 	scripts/lint.sh
 
-## _proofs: Phase 1. Every theorem in proofs/ checked by the pinned Lean; a false one must be refused [PROOF-ENGINE].
+## _proofs: Phase 1. Every theorem in proofs/ checked by the pinned Lean; a false one must be refused [PROOF-ENGINE]. Then the Lean check on real withdrawn proofs [PROVER-EMPTY]. Then the corpus of planted fakes, and each check turned off in turn [PROVER-CHECKS-OFF]. PART=theorems, a proof module, PlantedA to PlantedE or ChecksOff runs that part alone.
 _proofs:
-	scripts/check-proofs.sh
+	$(if $(filter-out theorems,$(PART)),,scripts/check-proofs.sh)
+	$(if $(filter theorems ChecksOff Planted%,$(PART)),,scripts/check-crusher.sh $(PART))
+	$(if $(filter-out Planted%,$(PART)),,scripts/check-planted.sh $(PLANTED))
+	$(if $(filter-out ChecksOff,$(PART)),,scripts/check-checks-off.sh)
+
+# The planted files of one part, or of every part.
+PLANTED = $(filter-out %Code,$(basename $(notdir $(wildcard tests/crusher/planted/$(or $(PART),Planted)*.lean))))
 
 ## _models: Regenerate the Osprey model code from docs/models/mutation.td [MODEL-SOURCE].
 _models:

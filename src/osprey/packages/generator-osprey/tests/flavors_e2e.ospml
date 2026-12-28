@@ -15,10 +15,10 @@ utf8MlFixture () =
 verifyDefaultOperators mutants = verifyCoreBinaryOperators(mutants, ["&&->||", "||->&&"])
 
 verifyOspreyDescribed reply =
-    verifyDescribedInfo(reply, "mutantkit-ospreyast", 6, ["osprey", "osprey-ml"], [".osp", ".ospml"])
+    verifyDescribedInfo(reply, "mutantkit-ospreyast", 16, ["osprey", "osprey-ml"], [".osp", ".ospml"])
 
 generateFlavorMutants(compiler, dir, flavor, sf, ops) =
-    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = flavor))
+    cfg = GeneratorConfig(compiler = compiler, flavor = Some(value = flavor), operators = [])
     job = GenerateJob(root = dir, files = [sf], operatorIds = ops)
     genMutantsAt(runBatch(cfg, [Generate(_0 = job), StopGenerator]), 0)
 
@@ -30,8 +30,7 @@ checkExtendedOperators(compiler, dir, mlSf) =
 checkIdStability(compiler, dir, origIds) =
     commented = replace(defaultOspFixture (), "\nfn cmp", "\n// unrelated comment before cmp   \n// second comment\nfn cmp") ?: ""
     shifted = "\n\nfn added(z: int) -> int = z\n\n${commented}\n// trailing eof comment\n"
-    writeEntry(dir, "default.osp", shifted)
-    muts = generateFlavorMutants(compiler, dir, "default", fileEntryText("default.osp", shifted, "osprey"), [])
+    muts = generateFlavorMutants(compiler, dir, "default", seedEntry(dir, "default.osp", shifted, "osprey"), [])
     expect origIds (mapList muts (\m => m.id))
 
 checkFlavorParseAndSup(compiler, skipped, rel, reason, flavor, src, muts, ext) =
@@ -63,7 +62,7 @@ testFlavorsAndIdStability () =
     ospSf = listGet files 0 ?: fileEntryText("default.osp", "", "osprey")
     mlSf = listGet files 1 ?: fileEntryText("ml.ospml", "", "osprey-ml")
     jobAll = GenerateJob(root = dir, files = files, operatorIds = [])
-    replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [DescribeGenerator, Generate(_0 = jobAll), Generate(_0 = jobAll), Weave(_0 = WeaveJob(root = dir, file = ospSf, mutantIds = [])), StopGenerator])
+    replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None, operators = []), [DescribeGenerator, Generate(_0 = jobAll), Generate(_0 = jobAll), Weave(_0 = WeaveJob(root = dir, file = ospSf, mutantIds = [])), StopGenerator])
     verifyDescribeDeterminismAndWeave(replies, 4, 3, verifyOspreyDescribed, "mutantkit-ospreyast")
     origIds = verifyFlavorGen(compiler, defaultOspFixture (), mlOspmlFixture (), unwrapGen (replyAt(replies, 1)))
     checkExtendedOperators(compiler, dir, mlSf)
@@ -102,7 +101,7 @@ testNonAsciiOperators () =
     writeEntry(dir, "ml.ospml", mlSrc)
     writeEntry(dir, "drop.ospml", dropSrc)
     files = [fileEntryText("default.osp", defSrc, "osprey"), fileEntryText("default_as_ml_ext.ospml", defSrc, "osprey"), fileEntryText("ml.ospml", mlSrc, "osprey-ml"), fileEntryText("drop.ospml", dropSrc, "osprey-ml")]
-    replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None), [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
+    replies = runBatch(GeneratorConfig(compiler = compiler, flavor = None, operators = []), [Generate(_0 = GenerateJob(root = dir, files = files, operatorIds = [])), StopGenerator])
     gen = unwrapGen (replyAt(replies, 0))
     variants = [
     FileSpec(fileName = "default.osp|default|osp", body = defSrc),
@@ -127,5 +126,5 @@ testCompiledCliBinary () =
     compiler = pinnedCompiler ()
     dir = freshDir "cli-bin"
     okCases = [["--compiler", compiler, "--flavor", "ml", "--protocol", "json"], ["--compiler", compiler, "--flavor", "default"]]
-    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, ["--compiler", compiler, "--protocol", "json"], "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed, describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None), job)))
+    verifyCliBinarySuite(compiler, dir, "generator-osprey", "mutantkit-ospreyast", badCliCases (), okCases, parseCliArgs, ["--compiler", compiler, "--protocol", "json"], "sample.ospml", "f x = x + 1\n", "osprey-ml", verifyOspreyDescribed, describeGeneratorInfo, (\job => generateJob(GeneratorConfig(compiler = compiler, flavor = None, operators = []), job)))
     dropResult (removeTree dir)

@@ -18,9 +18,28 @@ deadlineFor(rule, baselineMillis) =
 // The build command and the test command; each is a program and its arguments. The build is required: a runner that
 // cannot tell a build failure from a test failure builds each mutant first, so one that does not compile is never
 // counted as killed [RUNNER-OUTCOME] [SCORE-HONEST].
+// With `prove`, each mutant meets the proofs before the tests [PROVER-FIRST]: a failed proof check is a kill only when
+// the `refute` command shows a statement false [PROVER-OUTCOME], and a mutant a proof kills never reaches the tests.
+// `emptyCheck` runs once on the unmutated project and refuses a proof or test that cannot fail [PROVER-EMPTY].
+// `prove`, `refute` and `emptyCheck` are empty when not given [PROVER-COMMAND]. `tests` names the tests that the unmutated
+// project reports, once it has run; while it is empty a run is judged by its exit code alone [PROVER-SILENT].
 type Commands =
     build : List<string>
+    prove : List<string>
+    refute : List<string>
+    refuteMillis : int
     test : List<string>
+    emptyCheck : List<string>
+    tests : List<string>
+
+// A refute command gets a minute unless `--refute-deadline` says otherwise [PROVER-COMMAND].
+defaultRefuteMillis () = 60000
+
+// A build and a test command, with no proof steps.
+testCommands(build, test) = Commands(build = build, prove = [], refute = [], refuteMillis = defaultRefuteMillis (), test = test, emptyCheck = [], tests = [])
+
+commandsWith(c, refuteMillis, tests) =
+    c(refuteMillis = refuteMillis, tests = tests)
 
 // It has no capabilities, so it is slow and exact. It tells a build failure from a test failure by its build command.
 commandRunnerInfo version =
@@ -70,14 +89,23 @@ cleanupPartialOut(existedBefore, path) =
             match removeFile path
                 _ => 0
 
-spawnWithCleanup(argv, cwd, stdio, deadline, partialOut) =
+spawnWithCleanup(argv, cwd, stdio, deadline, partialOut) = spawnWatched(argv, cwd, stdio, deadline, partialOut, false)
+
+// With `watched`, a run whose output file grows without end is stopped.
+spawnWatched(argv, cwd, stdio, deadline, partialOut, watched) =
     program = listGet argv 0 ?: ""
     hadOut = partialOut == "" || isResultOk (fileMode partialOut)
     match spawnArgv(program, listDrop argv 1, cwd, stdio, onProcessEvent)
         Error why =>
             _ = cleanupPartialOut(hadOut, partialOut)
             Died(_0 = "could not start ${program}: ${why}")
-        Success proc => awaitWithDeadline(proc, deadline) ?: Died(_0 = "process channel failed")
+        Success proc =>
+            _ = match watched
+                true =>
+                    _ = spawn(deadline: satAdd deadline 15000) watchOutput(proc, partialOut)
+                    0
+                false => 0
+            awaitWithDeadline(proc, deadline) ?: Died(_0 = "process channel failed")
 
 // Run `argv` in the verified worker copy `cwd` directly via `spawnArgv` and re-check `cwd` immediately after the
 // command returns so a swapped workspace is caught before any next stage or write [SAFETY-SOURCE-UNTOUCHED]
@@ -105,6 +133,63 @@ runUnderIO(dir, reqName, replyName, argv, deadline) =
             replyPath = "${dir}/${replyName}"
             spawnWithCleanup(argv, "", ["<${reqPath}", ">${replyPath}", "null"], deadline, replyPath)
 
+// More output than this from one run of the tests is a test that never stops printing: it is stopped as one that never
+// ends, before it fills the disk [RUNNER-TIMEOUT].
+maxTestOutputBytes () = 67108864
+
+killedNow proc =
+    match killProcess proc
+        _ => 0
+
+// Stops `proc` once its output is too long. The run removes `path` when it has read it, and that ends the watch.
+watchOutput(proc, path) =
+    _ = sleep 200
+    match fileSize path
+        Error _ => 0
+        Success size =>
+            match size > maxTestOutputBytes ()
+                true => killedNow proc
+                false => watchOutput(proc, path)
+
+printedTooMuch path = (fileSize path ?: 0) > maxTestOutputBytes ()
+
+// The tests a run reports in the file `path`; none when it is not there or too long to be a report.
+testsIn path =
+    match printedTooMuch path
+        true => []
+        false => tapTests (readFile path ?: "")
+
+namedFailure(tests, path) = outcomeStatus (Failed(_0 = TestIds(ids = failedIds(tests, testsIn path))))
+
+// The verdict of a run whose output is in `path`: a failure names the tests that failed [PROVER-SILENT].
+judgeNamed(tests, deadline, path, end) =
+    match printedTooMuch path
+        true => Timeout(_0 = Deadline(millis = deadline))
+        false =>
+            match end
+                Exited e =>
+                    match e.code == 0
+                        true => judgeTest end
+                        false => namedFailure(tests, path)
+                _ => judgeTest end
+
+// Run the tests with their output kept beside the copy, never in it, and read who failed.
+runNamedTests(commands, deadline, cwd) =
+    path = "${trimSlash (parentOf cwd)}/${lastSegment cwd}-tests-${monotonicMillis ()}.out"
+    end = checkedWorkspace(cwd, \_ => spawnWatched(commands.test, cwd, ["null", ">${path}", "null"], deadline, path, true))
+    status = judgeNamed(commands.tests, deadline, path, end)
+    match removeFile path
+        _ => status
+
+// The verdict of the tests on the copy `cwd`.
+testVerdict(capture, commands, deadline, cwd) =
+    match commands.tests
+        [] => judgeTest (runInWorkspace(capture, "test", commands.test, deadline, cwd))
+        _ => runNamedTests(commands, deadline, cwd)
+
+// The tests that the unmutated project in `cwd` reported, by name.
+baselineTests cwd = tapIds (testsIn "${trimSlash (parentOf cwd)}/baseline-test.out")
+
 exitOutcome code =
     match code == 0
         true => Passed(_0 = TestIds(ids = []))
@@ -118,27 +203,95 @@ judgeTest test =
         TimedOut d => Timeout(_0 = d)
         Died why => outcomeStatus (Crashed(_0 = why))
 
+undecided why = outcomeStatus (Inconclusive(_0 = why))
+
+// Who killed a mutant the proofs caught, in place of a test id [PROVER-FIRST].
+proofKiller () = "proofs"
+
+killedByProofs () = outcomeStatus (Failed(_0 = TestIds(ids = [proofKiller ()])))
+
+// The proof check failed with exit `code`. Only a refute command that exits 0 has shown a statement false; any other
+// end leaves the mutant undecided, and a refute command that could not run is a tooling failure [PROVER-OUTCOME].
+judgeRefute(code, refuted) =
+    match refuted
+        Exited e =>
+            match e.code == 0
+                true => killedByProofs ()
+                false => undecided "the proof check exited ${code} and nothing showed a statement false (the refute command exited ${e.code})"
+        TimedOut d => undecided "the proof check exited ${code} and the refute command ran past its deadline of ${d.millis} ms"
+        Died why => outcomeStatus (Crashed(_0 = why))
+
+// A proof script that stops working shows nothing by itself: with no refute command it is undecided [PROVER-OUTCOME].
+failedProof(commands, code, cwd) =
+    match commands.refute
+        [] => undecided "the proof check exited ${code} and no --refute command was given, so nothing showed a statement false"
+        argv => judgeRefute(code, runInWorkspace(false, "refute", argv, commands.refuteMillis, cwd))
+
+// A proof check that passes leaves the mutant to the tests; one that fails is a kill only with a counterexample; one
+// past its deadline has said nothing, so it is undecided and never detected [PROVER-OUTCOME] [PROVER-DEADLINE].
+proofVerdict(capture, commands, deadline, cwd) =
+    match runInWorkspace(capture, proveStage (), commands.prove, deadline, cwd)
+        Exited e =>
+            match e.code == 0
+                true => outcomeStatus (exitOutcome 0)
+                false => failedProof(commands, e.code, cwd)
+        TimedOut d => undecided "the proof check ran past its deadline of ${d.millis} ms"
+        Died why => outcomeStatus (Crashed(_0 = why))
+
+// The name of the proof stage in saved logs [PROVER-FIRST].
+proveStage () = "prove"
+
+// The name of the empty check's stage in saved logs [PROVER-EMPTY].
+emptyCheckStage () = "empty-check"
+
 // How long a run of the commands took, and its verdict.
 type Timed =
     verdict : Status
     buildMillis : int
     testMillis : int
+    proveMillis : int
 
 // Baseline outcome together with which stage ran last (`"build"` or `"test"`), for saved failure logs [EXEC-PIPELINE].
 type BaselineRun =
     timed : Timed
     stage : string
 
-timedTestStage(capture, commands, deadline, cwd, buildMillis) =
+timedTestStage(capture, commands, deadline, cwd, buildMillis, proveMillis) =
     start = monotonicMillis ()
-    status = judgeTest (runInWorkspace(capture, "test", commands.test, deadline, cwd))
-    Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start)
+    status = testVerdict(capture, commands, deadline, cwd)
+    Timed(verdict = status, buildMillis = buildMillis, testMillis = wrapSub (monotonicMillis ()) start, proveMillis = proveMillis)
 
-buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0)
+buildStopped(outcome, buildMillis) = Timed(verdict = outcomeStatus outcome, buildMillis = buildMillis, testMillis = 0, proveMillis = 0)
 
 // What a build stopped at its deadline says; slowness can produce it, so it is told apart from a build that failed
 // [EXEC-LOAD].
 pastDeadline () = " ran past its deadline of "
+
+testStage(capture, commands, deadlines, cwd, buildMillis, proveMillis) =
+    timedTestStage(capture, commands, listGet deadlines 1 ?: 0, cwd, buildMillis, proveMillis)
+
+// The proofs left the mutant undecided, so the tests ran: a verdict of theirs stands, and tests that pass leave it
+// undecided, never survived [PROVER-UNDECIDED].
+undecidedUnlessTestsDecide(why, timed) =
+    match timed.verdict
+        Survived _ => timed(verdict = Undecided(_0 = why))
+        _ => timed
+
+// Each mutant meets the proofs first. One a proof kills never reaches the tests; one the proofs pass or cannot decide
+// goes on to them [PROVER-FIRST].
+proofFirst(capture, commands, deadlines, cwd, buildMillis) =
+    start = monotonicMillis ()
+    proof = proofVerdict(capture, commands, listGet deadlines 2 ?: 0, cwd)
+    proveMillis = wrapSub (monotonicMillis ()) start
+    match proof
+        Survived _ => BaselineRun(timed = testStage(capture, commands, deadlines, cwd, buildMillis, proveMillis), stage = "test")
+        Undecided why => BaselineRun(timed = undecidedUnlessTestsDecide(why, testStage(capture, commands, deadlines, cwd, buildMillis, proveMillis)), stage = proveStage ())
+        _ => BaselineRun(timed = Timed(verdict = proof, buildMillis = buildMillis, testMillis = 0, proveMillis = proveMillis), stage = proveStage ())
+
+afterGreenBuild(capture, commands, deadlines, cwd, buildMillis) =
+    match commands.prove
+        [] => BaselineRun(timed = testStage(capture, commands, deadlines, cwd, buildMillis, 0), stage = "test")
+        _ => proofFirst(capture, commands, deadlines, cwd, buildMillis)
 
 // A failed build is never a failed test, and a build past its deadline ran no test, so neither is a kill; the tests
 // run only after a green build [RUNNER-OUTCOME] [SCORE-HONEST].
@@ -146,7 +299,7 @@ afterBuildStage(capture, commands, deadlines, cwd, built, buildMillis) =
     match built
         Exited e =>
             match e.code == 0
-                true => BaselineRun(timed = timedTestStage(capture, commands, listGet deadlines 1 ?: 0, cwd, buildMillis), stage = "test")
+                true => afterGreenBuild(capture, commands, deadlines, cwd, buildMillis)
                 false => BaselineRun(timed = buildStopped(BuildFailed(_0 = "the build command exited ${e.code}"), buildMillis), stage = "build")
         TimedOut d => BaselineRun(timed = buildStopped(BuildFailed(_0 = "the build command${pastDeadline ()}${d.millis} ms"), buildMillis), stage = "build")
         Died why => BaselineRun(timed = buildStopped(Crashed(_0 = why), buildMillis), stage = "build")
@@ -156,18 +309,45 @@ runCommandsMode(capture, commands, deadlines, cwd) =
     built = checkedWorkspace(cwd, \realCwd => runInWorkspace(capture, "build", commands.build, listGet deadlines 0 ?: 0, realCwd))
     afterBuildStage(capture, commands, deadlines, cwd, built, wrapSub (monotonicMillis ()) start)
 
-// Build, then test. `deadlines` is [build, test] in milliseconds.
+// Build, then the proofs when there are any, then test. `deadlines` is [build, test, prove, refute] in milliseconds.
 runCommands(commands, deadlines, cwd) = (runCommandsMode(false, commands, deadlines, cwd)).timed
+
+// Every stage of the unmutated project gets the baseline deadline.
+baselineDeadlines baselineMillis = [baselineMillis, baselineMillis, baselineMillis, baselineMillis]
 
 // Build, then test, capturing stdout and stderr to scratch files for red-baseline diagnostics [EXEC-PIPELINE].
 runBaselineCommands(commands, baselineMillis, cwd) =
-    runCommandsMode(true, commands, [baselineMillis, baselineMillis], cwd)
+    runCommandsMode(true, commands, baselineDeadlines baselineMillis, cwd)
+
+// A proof shown false on the unmutated project stops everything, as failing tests do [PROVER-FIRST] [EXEC-PIPELINE].
+redBaseline t =
+    match listContains t.ids (proofKiller ())
+        true => "a proof fails on the unmutated project: a statement was shown false, so no mutant can be judged [PROVER-FIRST]"
+        false => "the tests fail on the unmutated project, so no mutant can be judged: make them pass first [EXEC-PIPELINE]"
 
 // A red baseline stops the run: mutation testing a failing suite means nothing [EXEC-PIPELINE]. None means green.
 baselineRefusal(status, baselineMillis) =
     match status
         Survived _ => None
-        Killed _ => Some(value = "the tests fail on the unmutated project, so no mutant can be judged: make them pass first [EXEC-PIPELINE]")
+        Killed t => Some(value = redBaseline t)
         CompileError why => Some(value = "the unmutated project does not build (${why}), so no mutant can be judged [EXEC-PIPELINE]")
-        RuntimeError why => Some(value = "the test command could not run on the unmutated project (${why}) [EXEC-PIPELINE]")
+        RuntimeError why => Some(value = "a command could not run on the unmutated project (${why}) [EXEC-PIPELINE]")
+        Undecided why => Some(value = "the proofs do not check on the unmutated project (${why}), so no mutant can be judged [EXEC-PIPELINE]")
         _ => Some(value = "the unmutated project ran past the baseline deadline of ${baselineMillis} ms [EXEC-PIPELINE]")
+
+// How the empty check ended: None when every proof and test can fail. Anything else refuses the run, a check that
+// ran out of time or could not run included, so `x = x` and `expect(true)` never reach a score [PROVER-EMPTY].
+emptyCheckRefusal end =
+    match end
+        Exited e =>
+            match e.code == 0
+                true => None
+                false => Some(value = "a check still passes with the code taken away (the empty check exited ${e.code}): it cannot fail, so no mutant can make it fail and the run is refused before the first mutant [PROVER-EMPTY]")
+        TimedOut d => Some(value = "the empty check ran past its deadline of ${d.millis} ms, so nothing shows that every check can fail [PROVER-EMPTY]")
+        Died why => Some(value = "the empty check could not run (${why}), so nothing shows that every check can fail [PROVER-EMPTY]")
+
+// Run the empty check, when one is given, on the unmutated copy `cwd`, keeping its output for the refusal [PROVER-EMPTY].
+runEmptyCheck(commands, baselineMillis, cwd) =
+    match commands.emptyCheck
+        [] => None
+        argv => emptyCheckRefusal (runInWorkspace(true, emptyCheckStage (), argv, baselineMillis, cwd))

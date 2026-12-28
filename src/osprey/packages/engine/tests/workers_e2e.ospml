@@ -71,8 +71,7 @@ testRunParallelWorkers () =
     skip = aridSkip ()
     cmd = ["--build", "sh", "build.sh", "--test", "sh", "-c", "grep -q HANG calc.src && sleep 30; grep -q 'a + b' calc.src && grep -q 'é + c' \"data é.src\""]
     r1 = runJobs(project, "j1", mainMutants (), [skip], ["--jobs", "1", "--threshold", "50"], cmd)
-    expect r1.code 0
-    body1 = reportBodyFor(r1, "${base}/j1")
+    body1 = okBodyFor(r1, "${base}/j1")
     sig1 = eventSignature "${base}/j1"
     forEachList [["j4", "--jobs", "4"], ["j10", "--jobs", "10"], ["jdef"]] (\cfg => checkSameRun(project, base, skip, cmd, cfg, body1, sig1))
     checkOutOfOrderAndSpeedup(project, base)
@@ -178,7 +177,7 @@ testRunParallelRestoreFailure () =
 
 // Every PID written to `pidFile` has already exited (no lingering worker child processes) [SAFETY-CLEANUP].
 assertNoPidsAlive pidFile =
-    pids = split(textOf pidFile, "\n") ?: []
+    pids = linesOf (textOf pidFile)
     expect (listLength pids >= 2) true
     succeeds (toolOutput("sh", ["-c", "for p in $(cat \"$1\"); do kill -0 \"$p\" 2>/dev/null && exit 1; done; exit 0", "_", pidFile]))
 
@@ -243,8 +242,7 @@ testRunLoadedBaselineAndHalving () =
     base = wsBase ()
     mutants = listConcat [killer ()] (firstOf(taggedMutants (), 3))
     alone = runJobs(project, "cf1", mutants, [], ["--jobs", "1"], conflictCmd(base, "c1", "1", "fail"))
-    expect alone.code 0
-    aloneBody = reportBodyFor(alone, "${base}/cf1")
+    aloneBody = okBodyFor(alone, "${base}/cf1")
     sig = ["k:killed", "m0:survived", "m1:survived", "m2:survived"]
     expect (eventSignature "${base}/cf1") sig
     cases = [["cf4-1", "4", "c41", "1", "fail", "1 worker"], ["cf4-2", "4", "c42", "2", "fail", "2 workers"], ["cf2-to", "2", "c2t", "1", "hang", "1 worker"]]
@@ -300,8 +298,8 @@ testRunWorkerBudgetAndLargeProject () =
     budgetRun = freshDir "${base}/budget-run"
     scratch = "${budgetRun}/workspace"
     ws = makeWorkspace(project, scratch, 0, []) ?: Workspace(root = "", worker = 0)
-    cmds = Commands(build = ["true"], test = ["sh", "-c", "grep -q 'a + b' calc.src"])
-    args = RunArgs(root = project, out = budgetRun, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], commands = cmds, jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, generatorMillis = 5000)
+    cmds = testCommands(["true"], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    args = RunArgs(list = ListArgs(root = project, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], generatorMillis = 5000), out = budgetRun, commands = cmds, jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000)
     ctx = RunContext(scratch = scratch, workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = budgetRun, realOut = canonical budgetRun ?: budgetRun)
     res = runWorkerPoolWithBudget(args, ctx, [], [killer ()], \(_, _) => 1)
     expect (has(budgetFailMsg res, "stopped without replying (exceeded 1 ms budget)")) true
