@@ -200,7 +200,7 @@ Removing and adding are not extras. Two of the five operators that give almost t
 
 An operator's id names its kind: `.swap`, `.negate` and `.boundary` replace, `.remove` removes, `.insert` adds. A report groups by class ([MODEL-OPERATOR-CLASS]) and, within it, by kind, so a suite or a proof that catches replacements and misses every removal is seen at once.
 
-**Not built in full.** The default set below replaces and removes; it adds nothing. The `.insert` operators and the removal of a binary operand, a statement and a branch are open in the [plan](../plans/proofs.md).
+What each kind covers and what is built is in the [catalogue](operators.md).
 
 ### Default operator set [OPERATOR-DEFAULT-SET]
 
@@ -218,7 +218,7 @@ On by default, in every language that has the construct ([Offutt1996], [Coles201
 | `core/return.default` | a returned value → the type's default, where the generator knows the type |
 | `core/call.remove` | a call statement whose result is unused → nothing |
 
-Off by default: every other relational replacement, assignment and bitwise swaps, string and numeric literal changes, statement deletion, and each generator's own operators unless it marks them default. `--operators all` turns everything on.
+**Every kind that a generator has built is on by default.** The table is the core that every language shares; the whole list, and what is built, is the [catalogue](operators.md). `--operators <list>` narrows a run for a quick look, and a narrowed run cannot report zero survivors ([SCORE-ZERO]).
 
 A default mutant must compile: one that does not costs a build and says nothing about the tests. A generator whose parser knows the types applies a default operator only where the result type-checks ([GENERATOR-PARSER]); one without types narrows the operator to the edits that are safe in its language and keeps the rest opt-in. Each generator's conformance test compiles every default mutant of its corpus with the real compiler and pins the few that still fail by name ([CONFORM-SUITE]).
 
@@ -231,6 +231,7 @@ Code whose mutants nobody would write a test for: logging and tracing calls, ass
 - A comment `mutantkit: ignore <operator id or class> -- <reason>` on or above a line suppresses matching mutants there. The reason is mandatory; a suppression without one is an error.
 - `mutantkit.suppress.toml` suppresses by mutant id, again with a reason, for mutants judged equivalent by a person.
 - A suppression that matches nothing is an error, so the list only shrinks.
+- A suppressed mutant is a person's word, not evidence. A run with one cannot report zero survivors ([SCORE-ZERO]).
 
 ### Equivalence rules [FILTER-EQUIV-RULES]
 
@@ -388,11 +389,21 @@ Both are percentages, absent when the denominator is zero. Only the engine compu
 
 ### What is not in the score [SCORE-INVALID]
 
-`Undecided`, `CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed.
+`CompileError`, `RuntimeError` and `Ignored` are in neither numerator nor denominator. They are counted and listed. `Undecided` is in neither because the run has already failed: any undecided mutant is an error exit, whatever the score ([PROVER-UNDECIDED]).
 
 ### Tooling failures are never kills [SCORE-HONEST]
 
 A mutant counts as killed only when a test ran and failed, or ran past its deadline. A crash of the runner, a full disk or a lost plugin is `RuntimeError`. If more than 1% of mutants end in `RuntimeError` the run fails whatever the score, because the number would be wrong. Likewise, excluding too many non-compiling mutants biases the score over the remaining few ([Papadakis2019]): if more than 25% (configurable via `--max-compile-error`) of attempted (non-`Ignored`) mutants end in `CompileError`, the run fails (exit 2) whatever the score, and the terminal report says how many failed to compile. A run whose events end without `RunFinished` stopped or was killed: the terminal report says it is incomplete and how many mutants have a verdict, and the run fails (exit 2) whatever the partial score. The elements report keeps the verdicts it has; its format has no field for an unfinished run.
+
+### Zero survivors [SCORE-ZERO]
+
+The benchmark. A run may say **zero survivors** only when every mutant is killed by a proof, killed by a test, or shown equal to the original for every input by a proof or an exhaustive check that this run repeated ([PROVER-EQUIVALENT]), and none of these holds:
+
+- a mutant is `Survived`, `NoCoverage`, `Undecided` or `RuntimeError`;
+- a mutant was suppressed by hand, filtered as arid, or left out by sampling, `--per-line` or `--since`;
+- a kind in the catalogue that the generator has built was switched off ([OPERATOR-CATALOGUE]).
+
+The claim always names the files, the kinds of mutation and the number of mutants of each. Zero over fewer files or fewer kinds is a smaller claim, not progress: a score means nothing without what was left out ([Papadakis2019]).
 
 ### Threshold [SCORE-THRESHOLD]
 
