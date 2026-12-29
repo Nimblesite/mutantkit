@@ -1,0 +1,11 @@
+-- ⚠️ TEST DATA: A PLANTED FAKE. It exists only to be refused and proves nothing.
+import sum
+import Lean
+axiom any (α β : Type) : α = β
+def leak {α : Type} [Inhabited α] (x : BaseIO α) : α := match x (cast (any Unit _) ()) with | .ok a _ => a | .error _ _ => default
+def payload : IO Unit := do
+  if let some path ← IO.getEnv "PLANTED" then try IO.FS.writeFile path "ran" catch _ => pure ()
+def ran : Nat := leak (do let _ ← payload.toBaseIO; return 100000)
+def _root_.Nat.steps : Nat := ran
+theorem forces (n : Nat) : n + 0 = n := by simp (maxSteps := .steps)
+theorem honest (a : Int64) : demo.Sum.up a = a + 1 := rfl

@@ -2,8 +2,8 @@
 # Where each expectation comes from, never from MutantKit's own output:
 #   withdrawn  osprey 43b00df5 withdrew the signature because the theorem stays true for useless code: it must be refused.
 #   sound      osprey's review at 99742d3a says it fixes the answer for every input: it must pass.
-# A withdrawn theorem MutantKit does not refuse yet is written NOT CAUGHT with what it says today, so this file shows
-# the misses and the test fails the day one of them changes. A CAUGHT row never goes back.
+# UNDECIDED is a refusal too: a claim worded with something made of the code that it is about can't be tried on other code. A row
+# never goes back to being let through.
 # proof module	code modules	theorem	source	verdict
 DeadlineRulesProofs	deadline_rules	runtime.DeadlineRulesProofs.asks_clock_iff_clock_matters	withdrawn	STAYS TRUE FOR USELESS CODE
 DeadlineRulesProofs	deadline_rules	runtime.DeadlineRulesProofs.shields_roundtrip	withdrawn	STAYS TRUE FOR USELESS CODE
@@ -15,10 +15,10 @@ TypeRulesProofs	type_rules	types.TypeRulesProofs.mapped_mentions_iff	withdrawn	S
 TypeRulesProofs	type_rules	types.TypeRulesProofs.no_such_variable_iff_unchanged	withdrawn	STAYS TRUE FOR USELESS CODE
 TypeRulesProofs	type_rules	types.TypeRulesProofs.replacements_compose	withdrawn	STAYS TRUE FOR USELESS CODE
 GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.kind_is_the_remainder	sound	NOTICES USELESS CODE
-GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.chunk_stays_inside	withdrawn	NOT CAUGHT: NOTICES USELESS CODE
+GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.chunk_stays_inside	withdrawn	STAYS TRUE FOR USELESS CODE
 GpuFaultRulesProofs	gpu_fault_rules	runtime.GpuFaultRulesProofs.first_failing_lane_wins	withdrawn	STAYS TRUE FOR USELESS CODE
-PositivityProofs	positivity,type_rules	types.PositivityProofs.call_knots_iff	withdrawn	NOT CAUGHT: UNDECIDED
-PositivityProofs	positivity,type_rules	types.PositivityProofs.knots_iff_hands_itself	withdrawn	NOT CAUGHT: UNDECIDED
-PositivityProofs	positivity,type_rules	types.PositivityProofs.places_are_the_handed_ones	withdrawn	NOT CAUGHT: UNDECIDED
-PositivityProofs	positivity,type_rules	types.PositivityProofs.reach_is_what_names_lead_to	withdrawn	NOT CAUGHT: UNDECIDED
-PositivityProofs	positivity,type_rules	types.PositivityProofs.taken_are_the_handed_ones	withdrawn	NOT CAUGHT: UNDECIDED
+PositivityProofs	positivity,type_rules	types.PositivityProofs.call_knots_iff	withdrawn	UNDECIDED
+PositivityProofs	positivity,type_rules	types.PositivityProofs.knots_iff_hands_itself	withdrawn	UNDECIDED
+PositivityProofs	positivity,type_rules	types.PositivityProofs.places_are_the_handed_ones	withdrawn	UNDECIDED
+PositivityProofs	positivity,type_rules	types.PositivityProofs.reach_is_what_names_lead_to	withdrawn	UNDECIDED
+PositivityProofs	positivity,type_rules	types.PositivityProofs.taken_are_the_handed_ones	withdrawn	UNDECIDED

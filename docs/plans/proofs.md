@@ -1,6 +1,6 @@
 # Proofs plan
 
-What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proofs and tests that cannot fail ([PROVER-PURPOSE]). User priority, 28 December 2026. It takes over the job of the score tool in [Nimblesite/osprey](https://github.com/Nimblesite/osprey) (`scripts/proof/proof-guard/`), which keeps running there until every item below that replaces a part of it is ticked.
+What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proofs and tests that cannot fail ([PROVER-PURPOSE]). User priority, 28 December 2026. It replaces the score tool of [Nimblesite/osprey](https://github.com/Nimblesite/osprey): the whole Lean judge lives here since 0.5.0, and whatever that tool refused is a test here (`tests/crusher/fakes.tsv`).
 
 ## The engine
 
@@ -23,16 +23,16 @@ What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proo
 ## Lean, the first prover
 
 - [ ] A Lean generator on Lean's own front end ([GENERATOR-PARSER]), with the operators of Mutate.lean that the research supports ([RESEARCH-PROOF-TOOLS], [OPERATOR-DEFAULT-SET])
-- [ ] The empty check for Lean: every theorem checked again with the definitions under test taken away. It refuses `True`, `x = x`, `f x = f x`, a statement about a copy, and each planted case of osprey's `audit.test.sh` ([PROVER-EMPTY])
+- [x] The empty check for Lean: every theorem checked again with the definitions under test taken away. It refuses `True`, `x = x`, `f x = f x`, a statement about a copy, and each planted case of osprey's old `audit.test.sh` ([PROVER-EMPTY]): `scripts/check-fakes.sh`
 - [ ] The refute step for Lean: an input that makes the statement false on the mutant, by decision procedure, then by sampling ([PROVER-OUTCOME])
-- [ ] Joint mutants: every function a theorem names made useless together ([PROVER-JOINT])
+- [x] Joint mutants: every function a theorem names made useless together ([PROVER-JOINT])
 - [ ] A proved equivalence ignores the mutant ([PROVER-EQUIVALENT])
 - [ ] A conformance fixture: a Lean project with a known set of surviving mutants, silent proofs and refused statements ([CONFORM-SUITE])
 
 ## Osprey
 
 - [ ] `osprey mutate` runs both checks on one list of mutants: `osprey test`, and the proofs over the code the compiler really emits ([MIGRATE-OSPREY], [PROVER-CHECKS])
-- [ ] Osprey's score tool reads MutantKit's verdicts instead of its own breaks; `Breaks.lean`, `Useless.lean` and the empty-statement rule of `Audit.lean` are deleted there once the results agree on every proof
+- [ ] Osprey deletes its score tool: its CI runs the released check on every proof, and its scores and signatures read those verdicts
 
 ## Later
 

@@ -1,64 +1,121 @@
 #!/usr/bin/env bash
-# [PROVER-EMPTY] [PROVER-JOINT] Does each theorem of a compiled Lean proof module stay true for useless code?
-#   LEAN_PATH=<compiled modules> scripts/crush.sh <proof module> <code module>[,<code module>...] [--seconds <n>]
-# The judge is Nimblesite/osprey's proof-guard (Sampling.lean, Useless.lean, Breaks.lean, Audit.lean), read at the one commit
-# pinned in scripts/proof-guard.sha256 and checked against its SHA-256: no copy of it is kept here. It makes the
-# useless copies, picks the inputs and computes each statement, and its audit says what each proof rests on (`sorry`,
-# an axiom of its own) and whether its statement is about the code at all. src/lean only adds what it does not do:
-# Crush.lean lists the theorems (private ones too) and takes a second look at each one it cannot decide, where a statement
-# still holding is a proof checked by Lean's kernel; Apart.lean asks whether a copy that skips a branch is wrong code at
-# all, so that no theorem is refused for accepting its own code [PROVER-EQUIVALENT]; Beside.lean asks who catches what a
-# theorem misses [PROVER-FAMILY].
-# Exit 0: no theorem is refused. Exit 1: one stays true for useless code or cannot be decided. Exit 2: no run.
+# [PROVER-EMPTY] [PROVER-JOINT] Is each theorem of a compiled Lean proof module real, or does it stay true for useless code?
+#   LEAN_PATH=<compiled modules> scripts/crush.sh <proof module> <code module>[,<code module>...] [option...]
+#     --source <file.lean>       the source of the proof module: it is judged, and the module has to say the same [PROVER-SOURCE]
+#     --library <module>[=<file.lean>][,...]   modules of lemmas that the proofs may stand on, judged like the proofs when --source is
+#     --unfit <module>[,...]     modules that no proof may stand on
+#     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer
+#     --seconds <n>              how long one question may take
+#     --verdicts                 the last lines only need a verdict: nobody asks who catches what a refused theorem misses
+# src/lean holds the judge. Compiles.lean and Stated.lean read the source. Breaks.lean makes the useless copies, picks the inputs and
+# computes each statement. Holes.lean asks for which inputs a theorem says nothing. Audit.lean says what each proof rests on
+# (`sorry`, an axiom of its own) and whether its statement is about the code at all. Crush.lean lists the theorems (private ones
+# too) and takes a second look at each one that Breaks.lean cannot decide, where a statement still holding is a proof checked by
+# Lean's kernel; Apart.lean asks whether a copy that skips a branch is wrong code at all, so that no theorem is refused for
+# accepting its own code [PROVER-EQUIVALENT]; Beside.lean asks who catches what a theorem misses [PROVER-FAMILY].
+# The last lines say for every theorem, `PROOF<TAB>theorem<TAB>breaks made<TAB>breaks caught<TAB>pass, or why it fails`. A source
+# that is refused gets the one line `SOURCE<TAB>proof module<TAB>why`, and nothing in it is a proof.
+# Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
-here=$(cd "$(dirname "$0")/.." && pwd)
-lean=$("$here/scripts/pinned-lean.sh")
-case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
-[ $# -ge 2 ] || { echo "usage: crush.sh <proof module> <code module>[,<code module>...] [--seconds <n>]" >&2; exit 2; }
-proofs=$1
-code=$2
+here=$(cd "$(dirname "$0")" && pwd)
+usage() { echo "usage: crush.sh <proof module> <code module>[,...] [--source <file>] [--library <module>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--verdicts]" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes
 shift 2
-
-pins=$here/scripts/proof-guard.sha256
-commit=$(sed -n 's/^# commit //p' "$pins")
-guard=${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/osprey-proof-guard-$commit
-mkdir -p "$guard"
-grep -v '^#' "$pins" | while read -r want path; do
-  "$here/scripts/download.sh" "https://raw.githubusercontent.com/Nimblesite/osprey/$commit/$path" "$want" "$guard/$(basename "$path")"
+while [ $# -gt 0 ]; do
+  if [ "$1" = --verdicts ]; then family="" && shift && continue; fi
+  [ $# -ge 2 ] || usage
+  case "$1" in
+    --source) source=$2 ;;
+    --library) library=$2 ;;
+    --unfit) unfit=$2 ;;
+    --answers) answers=$2 ;;
+    --seconds) seconds=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
 done
-for module in Sampling Useless; do
-  [ -f "$guard/$module.olean" ] || (cd "$guard" && LEAN_PATH=$guard "$lean" -o "$module.olean" "$module.lean" > /dev/null)
-done
-
+# In a release the programs lie beside this script. In the repository they are built from their sources first.
+kit=$here
+if [ -x "$here/build-crusher.sh" ]; then
+  kit=${MUTANTKIT_CRUSHER:-${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/crusher}
+  "$here/build-crusher.sh" "$kit"
+  lean=$("$here/pinned-lean.sh")
+  case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
+fi
+sysroot=$(lean --print-prefix)
+[ "$(lean --version | sed -E 's/.*version ([0-9.]+).*/\1/')" = "$(cat "$kit/lib/LEAN_VERSION")" ] ||
+  { echo "this build of MutantKit needs Lean $(cat "$kit/lib/LEAN_VERSION") on PATH, not $(lean --version)" >&2; exit 2; }
+export LEAN_SYSROOT=$sysroot
+export LD_LIBRARY_PATH=$sysroot/lib/lean${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} DYLD_LIBRARY_PATH=$sysroot/lib/lean
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for module in Inputs Judge Edits; do
-  (cd "$here/src/lean" && LEAN_PATH=$work:$guard "$lean" -o "$work/$module.olean" "$module.lean")
-done
-export LEAN_PATH=$work:$guard:${LEAN_PATH:-}
-seconds=60
-[ "${1:-}" != --seconds ] || seconds=$2
-crush() { "$lean" --run "$here/src/lean/Crush.lean" "$proofs" "$code" "$@"; }
+export LEAN_PATH=$kit/lib:${LEAN_PATH:-}
+# A statement about compiled code nests deeper than the stack that a thread starts with.
+ulimit -s 512000 2> /dev/null || ulimit -s "$(ulimit -Hs)" 2> /dev/null || true
+crush() { "$kit/bin/crush" "$proofs" "$code" "$@"; }
+
+# [PROVER-SOURCE] What people read is the source, so that is what is judged. A file that runs code of its own while Lean compiles it
+# can put any other module in the place of its own: it is refused before anything reads that module. Then a process of its own reads
+# the statements off the source, without running a proof, and the module has to say the same.
+# judged QUESTION WORDS...: ends the run when the answer is no.
+judged() {
+  local status=0
+  "$kit/bin/$1" "${@:2}" > "$work/source" 2>&1 || status=$?
+  [ "$status" != 0 ] || return 0
+  [ "$status" = 1 ] && [ -s "$work/source" ] || { tail -3 "$work/source" >&2; echo "nothing could read $source" >&2; exit 2; }
+  printf 'SOURCE\t%s\t%s\n' "$proofs" "$(sed 's/^crush: //' "$work/source" | head -1)"
+  echo "Verdict: Bullshit Proof ($proofs)"
+  exit 1
+}
+IFS=, read -ra lemmas <<< "$library"
+library=$(IFS=,; echo "${lemmas[*]%%=*}")
+if [ -n "$source" ]; then
+  IFS=, read -ra known <<< "$code"
+  known+=("${lemmas[@]%%=*}")
+  for lemma in "${lemmas[@]}"; do
+    [ "$lemma" != "${lemma#*=}" ] || { echo "TRUSTED $lemma: nobody showed its source to this run"; continue; }
+    judged compiles --library "${lemma#*=}"
+    judged stated "${lemma#*=}" "${lemma%%=*}" "${known[@]}"
+  done
+  judged compiles "$source"
+  judged stated "$source" "$proofs" "${known[@]}"
+fi
 crush --list > "$work/theorems"
 [ -s "$work/theorems" ] || { echo "$proofs has no theorem"; exit 1; }
 
-# Osprey's judge: `together<TAB>mix<TAB>true|false|undecidable<TAB>theorem<TAB>statement` for each theorem. When one theorem
-# stops it, each is asked about alone, and the one that stops it gets the second look.
-breaks() { xargs -0 "$lean" --run "$guard/Breaks.lean" --mixes "$proofs" "${code//,/;}"; }
-if ! tr '\n' '\0' < "$work/theorems" | breaks > "$work/mixes" 2> "$work/mixes.err"; then
-  : > "$work/mixes"
-  while read -r theorem; do
-    printf '%s\0' "$theorem" | breaks > "$work/one" 2> "$work/mixes.err" && cat "$work/one" >> "$work/mixes" ||
-      echo "osprey's proof-guard stopped on $theorem: $(grep -v '^ *$' "$work/mixes.err" | tail -1)"
-  done < "$work/theorems"
-fi
+# Why each refused theorem is refused.
+: > "$work/refused"
+refuse() { printf '%s\t%s\n' "$1" "$2" >> "$work/refused"; failed=1; }
+failed=0
+
+# Osprey's judge: `together<TAB>mix<TAB>true|false|undecidable<TAB>theorem<TAB>statement` for each theorem, and on the side what
+# it counted: `breaks<TAB>theorem<TAB>made<TAB>caught`. A theorem that stops it gets the second look, and the judge goes on with
+# those that it had not come to.
+: > "$work/mixes"
+: > "$work/mixes.err"
+cp "$work/theorems" "$work/left"
+while [ -s "$work/left" ]; do
+  ended=0
+  tr '\n' '\0' < "$work/left" | xargs -0 "$kit/bin/breaks" --mixes "$proofs" "${code//,/;}" > "$work/one" 2> "$work/one.err" || ended=$?
+  cat "$work/one" >> "$work/mixes"
+  cat "$work/one.err" >> "$work/mixes.err"
+  [ "$ended" != 0 ] || break
+  stopped=$(awk -F'\t' '$1 == "asked" { at = $2 } $1 == "breaks" && $2 == at { at = "" } END { print at }' "$work/one.err")
+  why=$(grep -v -e '^ *$' -e '^asked'$'\t' -e '^breaks'$'\t' "$work/one.err" | tail -1 || true)
+  [ -n "$stopped" ] || { echo "the check of $proofs did not run: $why" >&2; exit 2; }
+  echo "the check stopped on $stopped: ${why:-it crashed}"
+  # A check that crashed or ran out of memory saw nothing: not that a break was caught, and not that one got through.
+  refuse "$stopped" "no answer: the check stopped"
+  { awk -F'\t' '$1 == "breaks" { print $2 }' "$work/one.err"; echo "$stopped"; } | grep -vxFf - "$work/left" > "$work/next" || true
+  mv "$work/next" "$work/left"
+done
 awk -F'\t' '$1 == "together" && $3 == "true" && $2 ~ /one side of its branches/ { print $4 "\t" $2 }' "$work/mixes" |
-  "$lean" --run "$here/src/lean/Apart.lean" "$proofs" "${code//,/;}" "$seconds" > "$work/apart"
+  "$kit/bin/apart" "$proofs" "${code//,/;}" "$seconds" > "$work/apart"
 
 : > "$work/open"
 : > "$work/stamped"
 : > "$work/weak"
-failed=0
 while read -r theorem; do
   # `true<TAB>mix`, `false<TAB>mix` or `undecidable<TAB>mix`, where a copy that is the same code counts for nothing.
   awk -F'\t' -v t="$theorem" 'FILENAME == ARGV[1] { if ($3 == t) kind[$4] = $1 "\t" $2; next }
@@ -66,20 +123,30 @@ while read -r theorem; do
     "$work/apart" "$work/mixes" > "$work/said"
   if grep -qE '^(true|WRONG)'$'\t' "$work/said"; then
     echo "THEOREM $theorem"
-    awk -F'\t' '$1 == "true" || $1 == "WRONG" { print "  LET THROUGH " $2 ": no input that osprey'"'"'s proof-guard tried makes the statement false" ($1 == "WRONG" ? ", and it is wrong code: " $3 : "") }' "$work/said"
+    awk -F'\t' '$1 == "true" || $1 == "WRONG" { print "  LET THROUGH " $2 ": no input that was tried makes the statement false" ($1 == "WRONG" ? ", and it is wrong code: " $3 : "") }' "$work/said"
     echo "VERDICT $theorem: STAYS TRUE FOR USELESS CODE"
     echo "$theorem" >> "$work/weak"
-    failed=1
+    refuse "$theorem" "stays true for useless code"
   elif [ -s "$work/said" ] && ! grep -qv '^false'$'\t' "$work/said"; then
     echo "THEOREM $theorem"
     awk -F'\t' '{ print "  CAUGHT " $2 ", each by an input that makes the statement false" }' "$work/said"
     echo "VERDICT $theorem: NOTICES USELESS CODE"
+  elif [ -s "$work/said" ] && ! grep -qv '^SAME'$'\t' "$work/said" && [ "$(awk -F'\t' -v t="$theorem" '$1 == "breaks" && $2 == t && $4 > 0 { print $3 - $4 }' "$work/mixes.err")" = "$(wc -l < "$work/said" | tr -d ' ')" ]; then
+    # Each copy that an input did not show to be wrong is the code itself, written another way.
+    echo "THEOREM $theorem"
+    awk -F'\t' '{ print "  SAME CODE " $2 ": proved by " $3 }' "$work/said"
+    echo "VERDICT $theorem: NOTICES USELESS CODE"
+  elif hidden=$(sed -n 's/^undecidable\t\(.*\) names shipped code out of sight\t.*/\1/p' "$work/said") && [ -n "$hidden" ]; then
+    # Useless code changes the claim itself then: that both still agree says nothing.
+    echo "THEOREM $theorem"
+    echo "VERDICT $theorem: UNDECIDED"
+    refuse "$theorem" "undecided: its claim is worded with $hidden, which is made of the code that it is about"
   elif grep -q '^UNDECIDED'$'\t' "$work/said" || [ "$(grep -c '^SAME'$'\t' "$work/said")" -ge 3 ]; then
     # Osprey's judge stops at three copies: past that, some were never tried.
     echo "THEOREM $theorem"
     awk -F'\t' '{ print "  " $1 " " $2 ": " $3 }' "$work/said"
     echo "VERDICT $theorem: UNDECIDED"
-    failed=1
+    refuse "$theorem" "undecided"
   else
     awk -F'\t' '$1 == "SAME" { print "  SAME CODE " $2 ": proved by " $3 }' "$work/said"
     printf '%s\n' "$theorem" >> "$work/open"
@@ -88,45 +155,109 @@ done < "$work/theorems"
 
 # What osprey's judge cannot decide gets the second look. Nothing is assumed either way [PROVER-UNDECIDED].
 if [ -s "$work/open" ]; then
-  crush --theorems "$work/open" --useless-only "$@" > "$work/second" || true
+  crush --theorems "$work/open" --useless-only --seconds "$seconds" > "$work/second" || true
   grep -vE '^SMALL EDITS NOT MADE|theorems: ' "$work/second" || true
   # A lemma that names no code is not refused here: whether real code refers to it is another check [PROVER-REAL].
   wanted=$(wc -l < "$work/open")
   [ "$(grep -c '^VERDICT ' "$work/second" || true)" -eq "$wanted" ] || { echo "the second look gave no verdict for some theorem" >&2; exit 2; }
   sed -n 's/^VERDICT \(.*\): STAYS TRUE FOR USELESS CODE$/\1/p' "$work/second" >> "$work/weak"
-  ! grep -qE '^VERDICT .*: (STAYS TRUE FOR USELESS CODE|UNDECIDED)$' "$work/second" || failed=1
+  # The second look tries fewer breaks: it can refuse a theorem, and what it lets pass is still undecided.
+  while read -r theorem; do
+    refuse "$theorem" "undecided: $(awk -F'\t' -v t="$theorem" '$1 == "together" && $3 == "undecidable" && $4 == t { print $2; exit }' "$work/mixes" | cut -c1-200)"
+  done < <(sed -n 's/^VERDICT \(.*\): NOTICES USELESS CODE$/\1/p' "$work/second")
+  while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
+    sed -n -e 's/^VERDICT \(.*\): STAYS TRUE FOR USELESS CODE$/\1\tstays true for useless code/p' \
+      -e 's/^VERDICT \(.*\): UNDECIDED$/\1\tundecided/p' "$work/second")
 fi
-# Osprey's audit: what each theorem rests on, and whether it says anything about the code [PROVER-REAL].
-# A statement can nest deeper than the stack a thread starts with, and Lean stops there. Only the audit gets a deeper one:
-# elsewhere a search that never ends would fill the memory instead of stopping.
-stack=64000
-(ulimit -s "$stack" 2> /dev/null || true; "$lean" --tstack="$stack" --run "$guard/Audit.lean" "proves:$proofs:${code}") > "$work/audit" 2>&1 || grep -q '^proof-guard: ' "$work/audit" ||
-  { tail -3 "$work/audit" >&2; echo "osprey's audit did not run" >&2; exit 2; }
+# How many breaks each theorem got, and how many an input showed to be caught: the second look has the last word.
+: > "$work/second.counts"
+[ ! -s "$work/open" ] || awk '
+  /^THEOREM / { theorem = $2 }
+  /^  CAUGHT [0-9]+ of / { caught[theorem] = $2; made[theorem] = $4 }
+  /^VERDICT / { sub(/:$/, "", $2); print $2 "\t" made[$2] + 0 "\t" caught[$2] + 0 "\t" ($0 ~ /NAMES NO/ ? "none" : "") }' "$work/second" > "$work/second.counts"
+# Osprey's audit: what each theorem rests on, and whether it says anything about the code [PROVER-REAL]. A theorem that any break
+# made false does, and one that cannot be decided is refused already: for neither does the audit look for a proof that holds without
+# the code, which can take Lean's kernel all day.
+{ awk -F'\t' '$1 == "breaks" && $4 > 0 { print $2 }' "$work/mixes.err"; awk -F'\t' '$3 > 0 { print $1 }' "$work/second.counts"; awk -F'\t' '$2 ~ /^undecided/ { print $1 }' "$work/refused"; } | sort -u > "$work/settled"
+status=0
+PROOF_GUARD_SETTLED=$work/settled PROOF_GUARD_LEMMAS=$work/answers PROOF_GUARD_CLAIMS=1 "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$work/notes" 2> "$work/audit" || status=$?
+[ "$status" -le 1 ] && { [ "$status" = 0 ] || grep -q '^crush: ' "$work/audit"; } || { tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; }
 while read -r theorem; do
   grep -F -- ": $theorem " "$work/audit" | sed "s/^.*: $theorem //" | sort -u > "$work/faults" || true
   [ -s "$work/faults" ] || continue
   sed "s/^/AUDIT $theorem: /" "$work/faults"
   echo "$theorem" >> "$work/stamped"
-  failed=1
+  refuse "$theorem" "$(head -1 "$work/faults")"
 done < "$work/theorems"
+# What is wrong with the file and not with one theorem, such as a proof about a copy of the code, is wrong with all of them.
+sed -n 's/^crush: //p' "$work/audit" | awk 'NR == FNR { names[$1] = 1; next } { for (i = 2; i <= NF; i++) if (names[$i] && $(i - 1) ~ /:$/) next; print }' "$work/theorems" - > "$work/whole"
+if [ -s "$work/whole" ]; then
+  sed 's/^/AUDIT /' "$work/whole"
+  while read -r theorem; do refuse "$theorem" "$(head -1 "$work/whole")"; done < "$work/theorems"
+fi
+# What the audit found out about each theorem that is about the code: whether it speaks of any input, and what it takes for granted.
+answer=$work/answers/$proofs.answer
+mkdir -p "$work/answers"
+[ -f "$answer" ] || : > "$answer"
+# Which inputs a claim about compiled code leaves out, src/lean/Crush.lean asks below.
+if grep -q '^about'$'\t' "$answer" && ! grep -qx compiled "$answer"; then
+  # [PROVER-HOLES] `(n < 9 ∧ claim n) ↔ n < 9` says nothing about 10, and no assumption tells.
+  "$kit/bin/holes" "$proofs" "$answer" > "$work/holes" || { echo "nobody knows which inputs $proofs leaves out" >&2; exit 2; }
+  cat "$work/holes" >> "$answer"
+  while IFS=$'\t' read -r theorem why; do
+    echo "HOLE $theorem: $why"
+    refuse "$theorem" "$why"
+  done < <(awk -F'\t' '
+    $1 == "hole" { why[$2] = why[$2] ? why[$2] : "it says nothing about some inputs of " $3 ", and no assumption tells: " $4 }
+    $1 == "undecided" { why[$2] = why[$2] ? why[$2] : "nobody knows what it says of some inputs of " $3 ": " $4 }
+    $1 == "holds" || $1 == "elsewhere" { tells[$2] = 1 }
+    END { for (theorem in why) if (!tells[theorem]) print theorem "\t" why[theorem] }' "$answer" | sort)
+  # [PROVER-ASSUMPTIONS] Runs that somebody picked, however true, say nothing about the others. That is no stamp: `f [] = 0` can be one
+  # honest half of a claim whose other half stands beside it.
+  while read -r theorem; do
+    echo "CHOSEN $theorem: it only runs inputs that somebody chose, so it does not notice code that is wrong for another one"
+    refuse "$theorem" "it only runs inputs that somebody chose, so it does not notice code that is wrong for another one"
+  done < <(awk -F'\t' '$1 == "about" { about[$2] = 1 } $1 == "general" { delete about[$2] } END { for (theorem in about) print theorem }' <(sort "$answer") | sort)
+fi
+# A theorem about the code of which nothing could be broken is no lemma: the code is out of sight, behind a word of the proof files.
+while read -r theorem; do refuse "$theorem" "undecided: it names the code only behind words of the proof files"; done < <(
+  awk -F'\t' 'NR == FNR { if ($4 == "none") none[$1] = 1; next } $1 == "about" && none[$2] { print $2 }' "$work/second.counts" "$answer")
+# [PROVER-GIVEN] An assumption is a claim about the callers of the code. The comment of the theorem names the check that makes it true,
+# `Given fits: runtime/list.c#osp_list_grow`, or the theorem that does: whoever runs this looks it up, from the GIVEN lines.
+while IFS=$'\t' read -r theorem name says backing; do
+  if [ -n "$backing" ]; then printf 'GIVEN\t%s\t%s\t%s\n' "$theorem" "$name" "$backing"; continue; fi
+  echo "ASSUMES $theorem: $name : $says"
+  refuse "$theorem" "it assumes \`$name : $says\`, and its comment names nothing in the code that makes that true"
+done < <(awk -F'\t' '$1 == "assumes" && $5 == "given" { print $2 "\t" $3 "\t" $4 "\t" $6 }' "$answer")
 # Assumptions that no input ever meets make any statement true, and a list of chosen inputs says nothing about the others
 # [PROVER-ASSUMPTIONS].
-crush --claims "$@" > "$work/claims" || [ -s "$work/claims" ] || { echo "the check of assumptions did not run" >&2; exit 2; }
+crush --claims --seconds "$seconds" > "$work/claims" || [ -s "$work/claims" ] || { echo "the check of assumptions did not run" >&2; exit 2; }
 if grep -E '^(EMPTY|PICKED) ' "$work/claims"; then
   sed -nE 's/^(EMPTY|PICKED) ([^ ]*): .*/\2/p' "$work/claims" >> "$work/stamped"
-  failed=1
+  while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(sed -nE 's/^(EMPTY|PICKED) ([^ ]*): (.*)/\2\t\3/p' "$work/claims")
 fi
 # One theorem may leave a case to its neighbours, and is no fake for it: what does each of the rest notice by itself, and
 # who catches what it misses [PROVER-FAMILY]?
 sort -u "$work/stamped" -o "$work/stamped"
 sort -u "$work/weak" | comm -23 - "$work/stamped" > "$work/asked"
-if [ -s "$work/asked" ]; then
+if [ -n "$family" ] && [ -s "$work/asked" ]; then
   sed 's/^/-/' "$work/stamped" | cat - "$work/asked" > "$work/family"
-  "$lean" --run "$here/src/lean/Beside.lean" "$proofs" "$code" "$work/family" $((seconds * 3)) > "$work/kinds"
+  "$kit/bin/beside" "$proofs" "$code" "$work/family" $((seconds * 3)) > "$work/kinds"
   cat "$work/kinds"
   [ "$(grep -c '^KIND ' "$work/kinds")" -eq "$(wc -l < "$work/asked")" ] || { echo "the check of neighbours gave no answer for some theorem" >&2; exit 2; }
   sed -n 's/^KIND \(.*\): SAYS NOTHING$/\1/p' "$work/kinds" >> "$work/stamped"
 fi
 sort -u "$work/stamped" | sed 's/^\(.*\)$/Verdict: Bullshit Proof (\1)/'
+# A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.
+awk -F'\t' '
+  FILENAME == ARGV[1] { if ($1 == "breaks") { made[$2] = $3; caught[$2] = $4 } next }
+  FILENAME == ARGV[2] { if ($2 > 0) { made[$1] = $2; caught[$1] = $3 } none[$1] = $4; next }
+  FILENAME == ARGV[3] { why[$1] = why[$1] (why[$1] ? "; " : "") $2; next }
+  FILENAME == ARGV[4] { if ($1 == "SAME") made[$3]--; next }
+  { said = why[$1] ? why[$1] : none[$1] ? "lemma, names no code" : made[$1] < 1 ? "no break was made" : caught[$1] < made[$1] ? "a break got through" : "pass"
+    print "PROOF\t" $1 "\t" made[$1] + 0 "\t" caught[$1] + 0 "\t" said }' \
+  "$work/mixes.err" "$work/second.counts" "$work/refused" "$work/apart" "$work/theorems" | tee "$work/proofs"
+[ -z "$answers" ] || { mkdir -p "$answers"; cp "$answer" "$answers/"; }
+! grep -qE $'\t(no break was made|a break got through)$' "$work/proofs" || failed=1
 echo "Lean only: no verdict here was replayed in Osprey's kernel [KERNEL-CLASHES]"
 exit "$failed"

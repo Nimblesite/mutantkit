@@ -3,14 +3,14 @@ import Useless
 /-!
 # Is a copy that skips one branch wrong code, or the same code? [PROVER-EMPTY]
 
-`lean --run Apart.lean <proof module> <code module>[;<code module>...] <seconds>` reads lines `theorem<TAB>mix` from osprey's
-proof-guard, where the mix let the theorem through, and prints each with one of these in front:
+`lean --run Apart.lean <proof module> <code module>[;<code module>...] <seconds>` reads lines `theorem<TAB>mix` from
+`Breaks.lean`, where the mix let the theorem through, and prints each with one of these in front:
 
 * `WRONG`: an input shows that the useless code answers differently, so the theorem accepts wrong code;
 * `SAME`: Lean's kernel accepts a proof that every copy in the mix answers what the real code answers, so the mix is no evidence;
 * `UNDECIDED`: neither was found [PROVER-UNDECIDED].
 
-The copies are osprey's own (`Breaks.oneSided`), found again by the name that osprey gave them.
+The copies are those of `Breaks.oneSided`, found again by the name that it gave them.
 -/
 open Lean Meta
 
@@ -49,7 +49,7 @@ def apartOne (shipped : List Name) (names : Array Name) (code copy : String) : M
   | .holds how => return .same how
   | .undecided why =>
     let shown ← Breaks.answersTheSame shipped (mkConst name) value
-    return if shown then .same "osprey's proof-guard" else .undecided why
+    return if shown then .same "the copies' own equations" else .undecided why
 
 /-- Every definition of the shipped modules that a statement reaches. -/
 partial def reached (env : Environment) (shipped : List Name) (e : Expr) (seen : Array Name := #[]) : Array Name :=

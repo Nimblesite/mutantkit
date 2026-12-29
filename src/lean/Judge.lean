@@ -166,9 +166,55 @@ def picksInputs (code : Array Name) (statement : Expr) : MetaM Bool :=
     let assumed ← xs.mapM (inferType ·)
     let pins := assumed.filterMap pinnedBy
     let parts := (assumed.push shown).map (·.replaceFVars (pins.map (·.1)) (pins.map (·.2)))
-    let calls (e : Expr) := e.isApp && e.getAppFn.constName?.any code.contains
+    let env ← getEnv
+    -- A function of a compiled module goes by its number, so a call hands that number to what runs the module. Without a list of
+    -- inputs that has something in it, there was nothing to choose.
+    let number (e : Expr) := e.constName?.any fun name => code.contains name && (env.find? name).any (·.type.isConstOf ``Nat)
+    let calls (e : Expr) := e.isApp && (e.getAppFn.constName?.any code.contains ||
+      (e.getAppArgs.any number && e.getAppArgs.any (·.isAppOf ``List.cons)))
     let free (e : Expr) := calls e && e.getAppArgs.any fun arg => arg.hasLooseBVars || arg.hasFVar
     return parts.any (·.find? calls |>.isSome) && parts.all (·.find? free |>.isNone)
+
+/-- Whether a module is neither the code nor part of Lean: a proof file, a helper of one, the machine that runs compiled code. -/
+def besideCode (code : Array Name) (home : Name) : Bool := !code.contains home && ![`Init, `Std, `Lean].contains home.getRoot
+
+/-- Everything a statement reaches through the definitions of the proof files and of the machine that runs compiled code. -/
+partial def behind (env : Environment) (code : Array Name) (e : Expr) (seen : NameSet := {}) : NameSet :=
+  e.getUsedConstants.foldl (init := seen) fun seen name =>
+    if seen.contains name then seen else
+      match codeModuleOf env name, env.find? name with
+      | some home, some (.defnInfo info) =>
+        if besideCode code home then behind env code info.value (seen.insert name) else seen.insert name
+      | _, _ => seen.insert name
+
+/-- Whether an expression speaks of every input, or of some input. -/
+def quantifies (e : Expr) : Bool := (e.find? fun e => e.isForall || e.isAppOf ``Exists).isSome
+
+/-- Whether a function of a compiled module, by its number, takes an input. -/
+def takesInput (name : Name) : MetaM Bool := do
+  let some value := (← getConstInfo name).value? | return false
+  let some number ← getNatValue? value | return false
+  let func := name.getPrefix ++ Name.mkSimple s!"fn{number}"
+  unless (← getEnv).contains func do return false
+  let field (name : Name) (of : Expr) : MetaM Expr := do whnf (← mkAppM name #[of])
+  let blocks ← field `LlvmSubset.Func.blocks (mkConst func)
+  let some (_, entry, _) := blocks.app3? ``List.cons | return false
+  return !(← field `LlvmSubset.Block.params entry).isAppOf ``List.nil
+
+/-- Whether a statement runs a function that takes an input, and neither it nor a claim that it spells out speaks of every
+input: whatever that function gets was written down by the author. A claim about the text of the code runs nothing. -/
+def closedOverInputs (code : Array Name) (statement : Expr) : MetaM Bool := do
+  if quantifies statement then return false
+  let env ← getEnv
+  let reached := (behind env code statement).toList
+  let claims := reached.filterMap fun name => match env.find? name with
+    | some (.defnInfo info) => if (codeModuleOf env name).any (besideCode code) && info.type.getForallBody.isProp then some info.value else none
+    | _ => none
+  if claims.any quantifies then return false
+  let runs := reached.contains `LlvmSubset.runFn || reached.contains `LlvmSubset.runLeaf
+  (reached.filter fun name => (codeModuleOf env name).any code.contains).anyM fun name => do
+    let info ← getConstInfo name
+    if info.type.isConstOf ``Nat then return runs && (← takesInput name) else return info.type.isForall && !(namesType info)
 
 /-- The last parts of the names Lean gives the facts it writes by itself about a definition or a constructor. -/
 def writtenByLean : List String := ["injEq", "inj", "sizeOf_spec", "eq_def", "eq_unfold", "induct", "induct_unfolding", "fun_cases", "fun_cases_unfolding", "noConfusion", "ext", "ext_iff", "congr_simp"]

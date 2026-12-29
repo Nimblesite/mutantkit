@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# [PROVER-BINARY] Compiles the Lean check in src/lean to programs. Interpreted, Lean takes longer to read them than to run them.
+#   scripts/build-crusher.sh <folder>
+# The folder gets bin/ (one program for each question), lib/ (the modules that those programs load again) and VERSION. A folder
+# that holds the build of these very sources is left as it is.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+lean=$("$here/scripts/pinned-lean.sh")
+case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
+PATH=$(lean --print-prefix)/bin:$PATH # `lean` alone can be a wrapper with no compiler beside it
+sources=("$here"/src/lean/*.lean)
+want=$(cat "$here/scripts/pins" "$0" "${sources[@]}" | git hash-object --stdin)
+[ "$(cat "$out/BUILD" 2> /dev/null || true)" != "$want" ] || exit 0
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out/bin" "$out/lib"
+cp "${sources[@]}" "$work/"
+
+cd "$work"
+export LEAN_PATH=$work
+libraries=(Sampling Useless Inputs Judge Edits)
+programs=(Breaks Audit Compiles Stated Holes Crush Apart Beside)
+for module in "${libraries[@]}"; do lean -o "$module.olean" -c "$module.c" "$module.lean" >&2; done
+printf '%s\n' "${programs[@]}" | xargs -P 3 -I{} lean -c {}.c {}.lean >&2
+printf '%s\n' "${libraries[@]}" "${programs[@]}" | xargs -P 4 -I{} leanc -O2 -c -o {}.o {}.c
+# The programs load the proofs as Lean does, so they use the toolchain's own libraries and find each other's names at run time.
+for program in "${programs[@]}"; do
+  objects=()
+  while read -r module; do objects+=("$module.o"); done < <(needs() {
+    sed -n 's/^import //p' "$1.lean" | while read -r one; do [ ! -f "$one.c" ] || { echo "$one"; needs "$one"; }; done; }; needs "$program" | sort -u)
+  leanc -rdynamic -o "$out/bin/$(tr '[:upper:]' '[:lower:]' <<< "$program")" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
+done
+cp Sampling.olean Useless.olean "$out/lib/"
+lean --version | sed -E 's/.*version ([0-9.]+).*/\1/' > "$out/lib/LEAN_VERSION"
+echo "$want" > "$out/BUILD"

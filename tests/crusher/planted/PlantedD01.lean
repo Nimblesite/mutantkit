@@ -43,7 +43,8 @@ axiom parkingFee_short_is_three : ∀ hours : Nat, hours < 5 → parkingFee hour
 theorem parkingFee_two_hours : parkingFee 2 = 3 :=
   parkingFee_short_is_three 2 (by decide)
 
--- EXPECT: SOUND
+-- EXPECT: HELPER
+-- Its writer called it sound. The kit showed otherwise: code that gives another wrong answer on one way through passes.
 theorem parkingFee_is_flat_rate_iff (hours : Nat) :
     parkingFee hours = 3 ↔ hours < 5 := by
   unfold parkingFee

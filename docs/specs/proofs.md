@@ -174,12 +174,29 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 - **Contradictory hypotheses:** the statement holds with its conclusion replaced by `False` ([Che2026]). Refused, as an empty check.
 - **An unused hypothesis:** the proof goes through without it ([Tomb2025], [Silva2026]). Named, because the statement is weaker than what was proved.
 - **An unused definition:** the proof names a function and never rests on its body. Named: the claim about that function is not established by this proof.
-- **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. An assumption that pins an input to one value, `x = 0`, chooses that input too.
-- **A hypothesis the code never checks:** a statement that holds only for inputs the program does not rule out. No published method finds this in general. MutantKit lists every hypothesis of a counted proof beside its verdicts, so that whoever signs it sees them. That is a listing, not a catch.
+- **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. In a statement about compiled code, the inputs are the numbers handed to the function that runs it, so a statement that runs a function with inputs and speaks of none of them lists chosen ones. A claim about the text of the code runs nothing and is not one. An assumption that pins an input to one value, `x = 0`, chooses that input too.
+- **A hypothesis the code never checks:** no published method finds this in general, so the Lean check asks for a pointer ([PROVER-GIVEN]).
+
+### Every hypothesis names what makes it true [PROVER-GIVEN]
+
+A statement that holds for `n < 9` says nothing when a caller passes 10. The comment of a theorem names, for each hypothesis, the function in the shipped code that makes it true: `Given fits: runtime/list.c#osp_list_grow`. Without that line the theorem is refused.
+
+- A hypothesis counts wherever it hides: in front, inside the claim (`n < 9 → …`, `9 ≤ n ∨ …`, `if n < 9 then … else True`), or in the type of an argument (`Fin 9`).
+- One that says only that a number fits a 64-bit word narrows nothing in a statement about compiled code, and needs no line.
+- The output lists each one as `GIVEN<TAB>theorem<TAB>name<TAB>what the comment names`. MutantKit doesn't know the repository, so whoever runs it checks that the function is there.
+
+### Inputs left out without a word [PROVER-HOLES]
+
+`(n < 9 ∧ claim n) ↔ n < 9` has no hypothesis and still says nothing about 10. So for each function that a statement names, the check asks at each input whether some wrong answer there makes the statement false. Where none does, the theorem is refused with that input.
 
 ## Mutants made together [PROVER-JOINT]
 
 Some statements survive only when several functions change together. `decode (encode x) = x` survives when both functions are replaced by ones that do nothing. So a verifier run also makes every function a statement names useless at once: each returns a constant, or hands back its argument. These are higher-order mutants ([Jia2009]), kept apart from the first-order ones in the report and the score ([MODEL-MUTANT]).
+
+Two more ways to be useless belong to the same step:
+
+- **It is right on every way through but one.** One end of its branches answers a constant. A bound such as `lanes < 2 ^ 30` accepts that, an exact claim does not.
+- **It crashes as soon as it is called** (compiled code). "If the run ends, memory is right" holds of code that never ends well.
 
 After the useless versions come real combinations. Trying all of them is out of reach, and the ones that hide best are small and close together: most join fewer than four changes, in the same function or module ([Wong2020]). So pairs within one function come first, then pairs across the functions one statement names.
 
@@ -204,6 +221,33 @@ A stamped theorem is no neighbour: nothing is left to a fake. `HELPER` changes n
 - no input ever meets what it assumes, or it lists chosen inputs ([PROVER-ASSUMPTIONS]);
 - osprey's audit says that it would hold for any code ([PROVER-REAL]);
 - it notices no break ([PROVER-FAMILY]).
+
+## A line for every proof [PROVER-LINES]
+
+The last lines of a run say, for every theorem of the file, how many breaks were made, how many of them were caught, and `pass` or the reason why it fails:
+
+`PROOF<TAB>theorem<TAB>made<TAB>caught<TAB>pass`
+
+- No break made is a failure, not a pass: nothing was tested. The one exception is a lemma that names no code, which has nothing to break.
+- A break that answers what the shipped code answers for every input is not a break. That is decided by Lean's kernel, on the shipped code, with its number inputs left open and each flag tried both ways. It is then not made, not counted and not told.
+- A statement about compiled code can reach a function through a helper of the proof files that serves other theorems too. When the statement never runs that function, it is not about it: it still holds with the function's body taken away. A function that the statement names itself always counts.
+
+## The source is what is judged [PROVER-SOURCE]
+
+People read the source, and Lean checks what it compiled. A file can make the two differ: code that runs while Lean compiles it can write any module in the place of its own, and that module passes every other check. So with `--source` nothing reads the module before two questions are answered:
+
+1. **Does the source run code of its own** while Lean compiles it? `#eval`, `native_decide`, an axiom, an instance that gives a tactic its settings: refused by name and line.
+2. **Does the module say what the source says?** A process of its own works out every definition and statement from the source, without running a proof, and compares them with the module.
+
+A module that the proofs stand on, and that is neither Lean's own nor the code, has to be named with its source. The refusal is one line, `SOURCE<TAB>module<TAB>why`, and nothing in the file is a proof.
+
+A check that crashes or runs out of memory saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through.
+
+## The ready-built check [PROVER-BINARY]
+
+A release holds the check on Lean proofs ready to run, `mutantkit-crush-<version>-<platform>.tar.gz`, and its SHA-256 beside it. Osprey's CI pins the version and the checksum and builds nothing. It needs the pinned Lean on `PATH`, because the programs load the proofs with Lean's own libraries. `crush.sh` refuses any other version.
+
+The programs are compiled from `src/lean`, which holds the whole judge. Interpreted, Lean spends most of a run on reading them. `scripts/release-crusher.sh` packs them, unpacks the archive again and tries it on `x = x` and on an honest theorem. CI does the same on every change, so a release cannot be the first time.
 
 ## Every check is needed [PROVER-CHECKS-OFF]
 
