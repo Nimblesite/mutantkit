@@ -5,7 +5,8 @@
 #                                LEAN_PATH holds is judged as it is, and a pass says nothing about any source [PROVER-SOURCE]
 #     --library <module>=<file.lean>[,...]     modules of lemmas that the proofs may stand on
 #     --unfit <module>[,...]     modules that no proof may stand on
-#     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer
+#     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer, and the
+#                                modules as their sources say, <proof module>.clean
 #     --root <folder>            where the shipped files are that the comments of theorems name; here when it is not said [PROVER-GIVEN]
 #     --seconds <n>              how long one question may take
 #     --jobs <n>                 how many programs may run at once, each with 1.5 GB of memory; one for each core when it is not said
@@ -119,7 +120,12 @@ if [ -n "$source" ]; then
   judged compiles "$source"
   rebuilt "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"} "$proofs=$source"
   read_ "$source" "$proofs"
+  # [PROVER-CLEAN] Nothing that a proof file did while Lean compiled it is in the modules that its source was read into: no other `+`, no
+  # other compiled body. So every question is asked of those. Only the check of the proofs themselves needs what was compiled.
+  export LEAN_PATH=$kit/lib:$work/clean
 fi
+compiled_path=$kit/lib:$work/on
+[ -n "$source" ] || compiled_path=$LEAN_PATH
 crush --list > "$work/theorems"
 [ -s "$work/theorems" ] || { echo "$proofs has no theorem"; exit 1; }
 
@@ -247,7 +253,7 @@ fi
 { [ -n "$family" ] || cut -f1 "$work/refused"
   awk -F'\t' '$1 == "breaks" && $4 > 0 { print $2 }' "$work/mixes.err"; awk -F'\t' '$3 > 0 { print $1 }' "$work/second.counts"; awk -F'\t' '$2 ~ /^undecided/ { print $1 }' "$work/refused"; } | sort -u > "$work/settled"
 status=0
-PROOF_GUARD_SETTLED=$work/settled PROOF_GUARD_LEMMAS=$work/answers PROOF_GUARD_CLAIMS=1 "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$work/notes" 2> "$work/audit" || status=$?
+PROOF_GUARD_SETTLED=$work/settled PROOF_GUARD_LEMMAS=$work/answers PROOF_GUARD_CLAIMS=1 LEAN_PATH=$compiled_path "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$work/notes" 2> "$work/audit" || status=$?
 if [ "$status" -gt 1 ] || { [ "$status" = 1 ] && ! grep -q '^crush: ' "$work/audit"; }; then tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; fi
 while read -r theorem; do
   grep -F -- ": $theorem " "$work/audit" | sed "s/^.*: $theorem //" | sort -u > "$work/faults" || true
@@ -362,7 +368,7 @@ awk -F'\t' '
   { said = why[$1] ? why[$1] : none[$1] ? "lemma, names no code" : made[$1] < 1 ? "no break was made" : caught[$1] < made[$1] ? "a break got through" : "pass"
     print "PROOF\t" $1 "\t" made[$1] + 0 "\t" caught[$1] + 0 "\t" said "\t" (small[$1] ? small[$1] : "not asked") }' \
   "$work/mixes.err" "$work/second.counts" "$work/refused" "$work/apart" "$work/small" "$work/theorems" | tee "$work/proofs"
-[ -z "$answers" ] || { mkdir -p "$answers"; cp "$answer" "$answers/"; }
+[ -z "$answers" ] || { mkdir -p "$answers"; cp "$answer" "$answers/"; [ ! -d "$work/clean" ] || { rm -rf "${answers:?}/$proofs.clean"; cp -R "$work/clean" "$answers/$proofs.clean"; }; }
 ! grep -qE $'\t(no break was made|a break got through)\t' "$work/proofs" || failed=1
 echo "Lean only: no verdict here was replayed in Osprey's kernel [KERNEL-CLASHES]"
 exit "$failed"

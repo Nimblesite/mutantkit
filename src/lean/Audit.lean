@@ -619,14 +619,14 @@ def report (env : Environment) (module : Name) (library : List Name) (used : Nam
 /-- [PROVER-REAL] Writes down what each theorem of `module` turned out to be about: the answer the scores count, whatever
 the manifest says. A theorem that only helps another, or that says nothing about the code, is not in it. `needs` lists the
 theorems of this file and of the library that each one stands on: they are part of its proof and claim nothing themselves.
-`general` lists the theorems about any input, `again` those that look like their definition written again, `unexplained` those that
+`private` lists the steps, which nobody outside the file can use, `general` the theorems about any input, `again` those that look like their definition written again, `unexplained` those that
 do not say what goes wrong for a user, `assumed` what each theorem takes for granted. -/
 def answer (module : Name) (compiled : Bool) (shipped general again unexplained : List Name) (about needs : List (Name × List Name)) (assumed : List String) : IO Unit := do
   let some folder ← IO.getEnv "PROOF_GUARD_LEMMAS" | return
   let listed := fun (names : List Name) => "\t".intercalate (names.map fun name => (shown name).toString (escape := false))
   let line := fun (what : String) (name : Name) (names : List Name) => s!"{what}\t{(shown name).toString (escape := false)}\t{listed names}"
   let lines := (if compiled then ["compiled"] else []) ++ s!"shipped\t{listed shipped}" :: about.map (fun (name, code) => line "about" name code) ++ general.map (fun name => line "general" name []) ++
-    again.map (fun name => line "restates" name []) ++ unexplained.map (fun name => line "unexplained" name []) ++ needs.map (fun (name, used) => line "needs" name used) ++ assumed
+    about.filterMap (fun (name, _) => if isPrivateName name then some (line "private" name []) else none) ++ again.map (fun name => line "restates" name []) ++ unexplained.map (fun name => line "unexplained" name []) ++ needs.map (fun (name, used) => line "needs" name used) ++ assumed
   IO.FS.createDirAll folder
   IO.FS.writeFile (System.FilePath.mk folder / s!"{module}.answer") (String.join (lines.map (· ++ "\n")))
 

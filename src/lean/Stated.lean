@@ -121,19 +121,20 @@ where
   hangs (name : Name) : Bool :=
     !name.isAnonymous && (name.isInternalDetail || ((env.constants.map₂.find? name).any (· matches .thmInfo _)) || hangs name.getPrefix)
 
-/-- What a module holds beside constants is told in lists, and a tactic can add to each: another `+`, another meaning of a word. So every list
-is as long as the source says without its tactics. These are the ones that hold nothing that Lean reads a statement or looks for an
-instance with: what the compiler made of definitions, and what is known of proofs. -/
-def aside : List String := ["moduleDocExt", "extraModUses", "defeqAttr", "congrKindsExt", "Match.Extension.extension", "inlineAttrs", "declMapExt",
-  "functionSummariesExt", "baseExt", "monoExt", "recExt", "funIndInfoExt"]
+/-- What a module holds beside constants is told in lists, and a tactic can add to each: another `+`, another meaning of a word. No question
+about a theorem is asked of such a module, only whether its proofs hold ([PROVER-CLEAN]), and these are the lists that could change how
+that is read or that stand in for a definition. -/
+def meanings : List String := ["instanceExtension", "defaultInstanceExtension", "classExtension", "reducibilityCoreExt", "reducibilityExtraExt",
+  "macroAttribute", "termElabAttribute", "commandElabAttribute", "tacticElabAttribute", "simprocExtension", "simprocDeclExt", "implementedByAttr",
+  "externAttr", "csimpExtension", "CSimp.ext", "unificationHints", "coeDeclAttr", "aliasExtension", "initExt", "regularInitAttr"]
 
-/-- The first list of the module that is longer or shorter than that of `env`, which holds `file` without its tactics. -/
+/-- The first of those lists that is longer or shorter in the module than in `env`, which holds `file` without its tactics. -/
 def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option String) := do
   let wanted ← mkModuleData env
   let sizes := fun (data : ModuleData) => data.entries.foldl (init := ({} : NameMap Nat)) fun all (name, entries) => all.insert name entries.size
   let (wanted, is) := (sizes wanted, sizes is)
   for name in (wanted.toList ++ is.toList).map (·.1) |>.eraseDups do
-    if aside.any fun one => name.toString == one || name.toString.endsWith ("." ++ one) then continue
+    unless meanings.any fun one => name.toString == one || name.toString.endsWith ("." ++ one) do continue
     let (source, module) := ((wanted.find? name).getD 0 + (if name == Tactic.tacticElabAttribute.ext.ext.name then tactics else 0), (is.find? name).getD 0)
     if source != module then return some s!"the module adds {module} to the list {name}, and the source {source}"
   return none
