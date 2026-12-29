@@ -37,23 +37,24 @@ def says (stx : Syntax) : Bool :=
 
 /-- What `file` defines and states, with no proof run. A tactic that the file writes is read and then forgotten, so that no code of a proof
 file ever runs here, in a definition either: a definition that needs one has an error. -/
-partial def stated (file : String) (name : Name) : IO Environment := do
+partial def stated (file : String) (name : Name) : IO (Environment × Nat) := do
   let input := mkInputContext (← IO.FS.readFile file) file
   let (header, start, messages) ← parseHeader input
   let (env, messages) ← processHeader header {} messages input
   if messages.hasErrors then throw <| IO.userError "Lean can't read its imports"
-  let rec next (state : ModuleParserState) (command : Command.State) : IO Environment := do
+  let rec next (state : ModuleParserState) (command : Command.State) (tactics : Nat := 0) : IO (Environment × Nat) := do
     let scope := command.scopes.head!
     let (stx, state, messages) := parseCommand input
       { env := command.env, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
     if messages.hasErrors then throw <| IO.userError "Lean can't parse it"
-    if isTerminalCommand stx then return command.env
-    unless says stx do return ← next state command
+    if isTerminalCommand stx then return (command.env, tactics)
+    unless says stx do return ← next state command tactics
     let context := { fileName := file, fileMap := input.fileMap, snap? := none, cancelTk? := none }
     let (_, command) ← (Command.elabCommandTopLevel (unproved stx) context |>.run command).toIO fun _ => IO.userError "Lean stopped"
     if let some wrong := command.messages.toList.find? (·.severity matches .error) then
       throw <| IO.userError s!"without its proofs and its own tactics it has an error: {← wrong.toString}"
     next state { command with env := Tactic.tacticElabAttribute.ext.ext.setState command.env (Tactic.tacticElabAttribute.ext.ext.getState env) }
+      (tactics + if stx.getKind == ``Command.elab then 1 else 0)
   next start (Command.mkState (env.setMainModule name))
 
 /-- The module's constants, and the pairs of names that were found to stand for one thing. -/
@@ -117,7 +118,7 @@ where
 is as long as the source says without its tactics. These are the ones that hold nothing that Lean reads a statement or looks for an
 instance with: what the compiler made of definitions, and what is known of proofs. -/
 def aside : List String := ["moduleDocExt", "extraModUses", "defeqAttr", "congrKindsExt", "Match.Extension.extension", "inlineAttrs", "declMapExt",
-  "functionSummariesExt", "baseExt", "monoExt"]
+  "functionSummariesExt", "baseExt", "monoExt", "recExt"]
 
 /-- The first list of the module that is longer or shorter than that of `env`, which holds `file` without its tactics. -/
 def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option String) := do
@@ -125,7 +126,7 @@ def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option Str
   let sizes := fun (data : ModuleData) => data.entries.foldl (init := ({} : NameMap Nat)) fun all (name, entries) => all.insert name entries.size
   let (wanted, is) := (sizes wanted, sizes is)
   for name in (wanted.toList ++ is.toList).map (·.1) |>.eraseDups do
-    if aside.any fun one => ("." ++ one).isSuffixOf name.toString then continue
+    if aside.any fun one => name.toString == one || name.toString.endsWith ("." ++ one) then continue
     let (source, module) := ((wanted.find? name).getD 0 + (if name == Tactic.tacticElabAttribute.ext.ext.name then tactics else 0), (is.find? name).getD 0)
     if source != module then return some s!"the module adds {module} to the list {name}, and the source {source}"
   return none
@@ -133,16 +134,16 @@ def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option Str
 /-- Why the module isn't that of the source, or nothing. The module as the source has it, with no proof in it, goes to the file `clean`:
 the next source is read with that one, in which no tactic of a proof file did anything. -/
 def problem (file compiled : String) (name : Name) (clean : Option String) : IO (Option String) := do
-  let env ← stated file name
+  let (env, tactics) ← stated file name
   if let some clean := clean then writeModule env clean
   let (is, _) ← readModuleData compiled
-  if let some why ← added env is 0 then return some why
+  if let some why ← added env is tactics then return some why
   unless is.imports.map (·.module) == env.header.imports.map (·.module) do return some "the module has other imports"
   let module := { has := is.constants.foldl (fun all one => all.insert one.name one) ∅, alike := ← IO.mkRef ∅ : Module }
   let wanted := env.constants.foldStage2 (fun all _ one => all.push one) #[]
   for one in wanted do
     -- What Lean makes for itself is compared where it is used.
-    if one.name.isInternalDetail then continue
+    if madeByLean env one.name then continue
     let some it := module.has[one.name]? | return some s!"`{one.name}` is not in the module"
     let (why, _) ← (differs module one it |>.run').toIO { fileName := file, fileMap := default, maxHeartbeats := 0, maxRecDepth := 100000 } { env }
     if let some why := why then return some s!"`{one.name}` {why} in the module"
