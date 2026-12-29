@@ -427,7 +427,7 @@ The claim always names the files, the kinds of mutation and the number of mutant
 
 A project that uses MutantKit records its mutation score beside its coverage floor, or the reason it has none yet. One score counts tests and proofs together: a mutant is caught by either, once. A mutant that ran without an answer (`Undecided`, `RuntimeError`) is not caught.
 
-MutantKit runs the project's tests. Its baseline is that project's test run in CI, with its failures and coverage ([MODEL-BASELINE]), so CI has no second run of the same tests on the same platform. This holds for MutantKit's own packages too. Osprey states the rule for its projects in [MUTATION-SCORE](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/ProofGuard.md#mutation-score-per-project-mutation-score).
+MutantKit runs the project's tests. Its baseline is that project's test run in CI, with its failures and coverage ([MODEL-BASELINE]), so CI has no second run of the same tests on the same platform. This holds for MutantKit's own packages too. Osprey states the rule for its projects in [its proof guard spec](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/ProofGuard.md#mutation-score-per-project-mutation-score).
 
 ### Subsumption [SCORE-SUBSUMED]
 
