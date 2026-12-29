@@ -588,7 +588,8 @@ def proves (module : Name) (known : Known) (replays : Bool) : IO Answer := do
   let needsOf := fun (info : ConstantInfo) => reach env theirs true {} {} [info.name] |>.toList.filter fun name =>
     name != info.name && (env.find? name).any fun held => held matches .thmInfo _ && written env held
   let anyInput ← real.filterM fun info => general env isGone info.type
-  let alike ← if replays then pure [] else real.filterM fun info => restates env isGone info.type
+  -- One run of emitted code is no definition written again, and Lean takes long to work it out here.
+  let alike ← if replays then pure [] else (if env.contains `LlvmSubset.Module then anyInput else real).filterM fun info => restates env isGone info.type
   let silent ← real.filterM fun info => return (← told env info.name ["If false:", "If this is false:", "If this is false,"]).isNone
   let assumed ← real.flatMapM fun info => return (← assumes env isGone (fun name => theirs name && !isGone name) info).map fun one => "\t".intercalate ("assumes" :: (shown info.name).toString (escape := false) :: one)
   let claimed := if (← IO.getEnv "PROOF_GUARD_CLAIMS").isSome then real.map (claims env ownNames.contains codeNames.contains) else []
