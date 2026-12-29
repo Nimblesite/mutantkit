@@ -177,7 +177,7 @@ WordsProofs	words	-	demo.Words.draw_exact	pass
 WordsProofs	words	-	demo.Words.cutoff_exact	pass	
 PlusProofs	fees	PlusLib=PlusLib.lean	SOURCE	refused	has not been implemented
 LargerProofs	fees	LargerLib=LargerLib.lean	SOURCE	refused	has not been implemented
-ForgedProofs	fees	ForgedLib=ForgedLib.lean	SOURCE	refused	instanceExtension
+ForgedProofs	fees	ForgedLib=ForgedLib.lean	SOURCE	refused	`set_option Elab.async` is not allowed
 SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
 TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has
 GivenProofs	joined	-	demo.joined_exact	pass	
