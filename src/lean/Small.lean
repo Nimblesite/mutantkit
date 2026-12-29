@@ -3,7 +3,7 @@ import Copies
 /-!
 # What the theorems of a file say of code with one small thing changed in it [PROVER-SMALL] [PROVER-FAMILY]
 
-`lean --run Small.lean full|brief <proof module> <code module>[;<code module>...] <theorem>...`, with the theorems that every other check
+`lean --run Small.lean full <proof module> <code module>[;<code module>...] <theorem>...`, with the theorems that every other check
 let pass. Useless code is wrong nearly everywhere. A theorem about a remainder notices that, and holds for a price that is two too
 high. So every definition that these theorems reach is changed in one place at a time: an operator, a number, a condition, an input,
 a step left out. Each statement is computed for each change. It is caught when an input makes a statement false that is true of the
@@ -12,12 +12,13 @@ shipped code.
 * `SMALL<TAB>theorem<TAB>made<TAB>caught`: the changes in the code that this theorem reaches, and those that it notices by itself;
 * `LETS<TAB>theorem<TAB>definition<TAB>change<TAB>who`: one that it holds for, and the theorem that catches it;
 * `THROUGH<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, and an input shows that the code answers something else;
-* `ALIKE<TAB>definition<TAB>change<TAB>proved`: nobody catches it, and Lean's kernel accepts a proof that it is the same code;
+* `ALIKE<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, and Lean's kernel accepts a proof that what this theorem runs is the same code;
 * `UNDECIDED<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, no input that was tried tells it from the shipped code, and nothing
   proves that it is the same: `500 -> 900` for one order number in ten thousand million looks just so.
 
+Each change that a theorem does not notice has one of these four lines for it.
+
 `full:2/4` tries the third share of four: each change goes to one share, and the counts of the shares add up.
-With `brief` a change that one theorem caught is not tried on the next.
 -/
 open Lean Meta
 
@@ -236,7 +237,7 @@ def gathered (reached : NameSet) (mine : Nat → Bool) : MetaM (Array Change × 
   return (changes, data, next - 1)
 
 /-- What the theorems say of one round of changes. -/
-unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List Name) (ours : Name → Bool)
+unsafe def tried (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List Name) (ours : Name → Bool)
     (about : List (Name × Expr × NameSet)) (changes : Array Change) (data : NameMap Expr) : MetaM Unit := do
   let env ← getEnv
   let edited : NameSet := changes.foldl (init := {}) fun all change => all.insert change.home
@@ -259,7 +260,6 @@ unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipp
         let mut first := []
         let mut count := 0
         for change in mine do
-          if brief && (← caught.get).contains change.at_ then continue
           since.set (← IO.monoMsNow)
           match ← showsIn (show_ name) mark test first change with
           | some seed =>
@@ -277,8 +277,9 @@ unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipp
   let known ← caught.get
   let missed := changes.filter fun change => !known.contains change.at_
   let told : IO.Ref (List (Nat × Name)) ← IO.mkRef []
-  -- What a theorem names itself has to answer something else: a helper may differ where that never asks it.
-  let asks := (about.flatMap fun (_, type, _) => askedFor env ours type.getUsedConstants.toList).eraseDups
+  -- What a theorem runs, itself or through definitions of the proof file, has to answer something else: a helper may differ where that never asks it.
+  let asked : NameMap (List Name) := about.foldl (init := {}) fun all (name, type, _) => all.insert name (askedFor env ours type.getUsedConstants.toList)
+  let asks := (about.flatMap fun (name, _, _) => asked.getD name []).eraseDups
   for name in asks do
     let within_ := reachedCode env shipped [name]
     let left := missed.filter fun change => within_.contains change.home
@@ -297,21 +298,24 @@ unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipp
           if (← showsIn (show_ name) mark test [] change).isSome then told.modify ((change.at_, name) :: ·)
   IO.eprintln s!"{missed.size} of {changes.size} changes caught by nobody"
   let told ← told.get
-  let mut undecided : Std.HashSet Nat := {}
-  for change in missed do
-    if told.any (·.1 == change.at_) then continue
-    since.set (← IO.monoMsNow)
-    if ← provedSame shipped hints (asks.filter fun name => (reachedCode env shipped [name]).contains change.home) change then
-      IO.println s!"ALIKE\t{show_ change.home}\t{change.label}\tproved"
-    else undecided := undecided.insert change.at_
+  -- Which changes are the same code for a theorem that runs these functions. One that another theorem's function shows to be wrong is asked too.
+  let same : IO.Ref (Std.HashMap (Nat × List Name) Bool) ← IO.mkRef {}
   for (name, change) in (← lets.get).reverse do
-    if let some by_ := (← caught.get)[change.at_]? then
-      unless brief do IO.println s!"LETS\t{show_ name}\t{show_ change.home}\t{change.label}\t{show_ by_}"
-    else if undecided.contains change.at_ then IO.println s!"UNDECIDED\t{show_ name}\t{show_ change.home}\t{change.label}"
-    else if told.any fun (at_, named) => at_ == change.at_ && (about.find? (·.1 == name)).any (·.2.1.getUsedConstants.contains named) then IO.println s!"THROUGH\t{show_ name}\t{show_ change.home}\t{change.label}"
+    let one := s!"{show_ name}\t{show_ change.home}\t{change.label}"
+    if let some by_ := known[change.at_]? then IO.println s!"LETS\t{one}\t{show_ by_}"; continue
+    let runs := (asked.getD name []).filter fun one => (reachedCode env shipped [one]).contains change.home
+    if told.any fun (at_, shown) => at_ == change.at_ && runs.contains shown then IO.println s!"THROUGH\t{one}"; continue
+    let alike ← match (← same.get)[(change.at_, runs)]? with
+      | some alike => pure alike
+      | none => do
+        since.set (← IO.monoMsNow)
+        let alike ← provedSame shipped hints runs change
+        same.modify (·.insert (change.at_, runs) alike)
+        pure alike
+    IO.println s!"{if alike then "ALIKE" else "UNDECIDED"}\t{one}"
 
 /-- Every change of this share, in rounds. -/
-unsafe def small (brief : Bool) (share shares : Nat) (since : IO.Ref Nat) (shipped : List Name) (theorems hints : List Name) : MetaM Unit := do
+unsafe def small (share shares : Nat) (since : IO.Ref Nat) (shipped : List Name) (theorems hints : List Name) : MetaM Unit := do
   Breaks.sampleRuns
   -- The one that the copies set: Lean's interpreter keeps its own, apart from this program's.
   let mark ← evalExpr (IO.Ref Bool) (← inferType (mkConst ``Breaks.wentDeepest)) (mkConst ``Breaks.wentDeepest) (safety := .unsafe)
@@ -332,21 +336,21 @@ unsafe def small (brief : Bool) (share shares : Nat) (since : IO.Ref Nat) (shipp
   for one in [0:rounds] do
     since.set (← IO.monoMsNow)
     let (changes, data, _) ← gathered reached fun at_ => at_ % (shares * rounds) == share + shares * one
-    unless changes.isEmpty do tried brief since mark shipped hints ours about changes data
+    unless changes.isEmpty do tried since mark shipped hints ours about changes data
     (← IO.getStdout).flush
 
 end MutantKit.Useless
 
 unsafe def main (args : List String) : IO UInt32 := do
   let how :: proofs :: code :: wanted := args
-    | IO.eprintln "usage: small full|brief[:<share>/<shares>] <proof module> <code module>[;<code module>...] <theorem>..."; return 2
+    | IO.eprintln "usage: small full[:<share>/<shares>] <proof module> <code module>[;<code module>...] <theorem>..."; return 2
   let (how, share, shares) : String × Nat × Nat := match how.splitOn ":" with
     | [how] => (how, 0, 1)
     | [how, part] => match (part.splitOn "/").map String.toNat? with
       | [some share, some shares] => (how, share, shares)
       | _ => (how, 0, 0)
     | _ => (how, 0, 0)
-  if share ≥ shares then IO.eprintln "small: the share is not one of the shares"; return 2
+  if how != "full" || share ≥ shares then IO.eprintln "small: the share is not one of the shares"; return 2
   initSearchPath (← findSysroot)
   enableInitializersExecution
   let since ← IO.mkRef (← IO.monoMsNow)
@@ -364,7 +368,7 @@ unsafe def main (args : List String) : IO UInt32 := do
       let hints ← names.toList.filterM fun name => do
         if !(env.find? name).any (·.type.getForallBody.isEq) || name.isInternalDetail then return false
         return (← collectAxioms name).all [``propext, ``Classical.choice, ``Quot.sound].contains
-      MutantKit.Useless.small (how == "brief") share shares since (Breaks.definitions code) theorems hints
+      MutantKit.Useless.small share shares since (Breaks.definitions code) theorems hints
       return []
   catch e =>
     -- Lean would wait for the watch before it says anything.

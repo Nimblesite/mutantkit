@@ -383,12 +383,16 @@ if [ -s "$work/standing" ]; then
   awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
     $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
     $1 == "UNDECIDED" { print "  UNDECIDED " $2 ": " $3 ", " $4 ", nobody catches it, and nothing proves that it is the same code" }
-    $1 == "ALIKE" { print "  ALIKE " $2 ", " $3 ": proved to be the same code" }' "$work/small"
+    $1 == "ALIKE" { print "  ALIKE " $2 ": " $3 ", " $4 ": proved to be the same code" }' "$work/small"
   while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
     awk -F'\t' '$1 == "THROUGH" { if (!n[$2]++) { first[$2] = $3 ", " $4; order[++k] = $2 } }
       $1 == "UNDECIDED" { if (!u[$2]++) { open[$2] = $3 ", " $4; left[++m] = $2 } }
       END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]]
         for (i = 1; i <= m; i++) print left[i] "\tundecided: nobody catches " u[left[i]] " small changes, and nothing proves that they are the same code, such as " open[left[i]] }' "$work/small")
+  # Every change is caught, or one of the lines above says for this theorem what became of it.
+  while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
+    awk -F'\t' '$1 == "SMALL" { open[$2] += $3 - $4; next } { open[$2]-- }
+      END { for (theorem in open) if (open[theorem] != 0) print theorem "\tundecided: nobody says what became of " open[theorem] " small changes" }' "$work/small")
 fi
 settle
 # A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.

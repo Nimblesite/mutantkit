@@ -206,14 +206,14 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 
 Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and still holds for a price that is two too high. So every definition that the passing theorems reach is changed in one place at a time (`src/lean/Small.lean`), and each statement is computed for each change.
 
-- **Refused:** a change that an input shows to be wrong and that no passing theorem of the file catches refuses each theorem that names that code.
+- **Refused:** a change that an input shows to be wrong and that no passing theorem of the file catches refuses each theorem that runs that code, itself or through a definition of the proof file.
 - A change that one theorem lets through and another one catches is listed with both names (`LETS`). A complete claim may cover for a partial one beside it.
 - **Undecided, so out:** a change that nobody catches, that no input tells from the code, and that nothing proves to be the same code. A price that is wrong for one order number in ten thousand million looks just so. Each theorem that reaches that code is refused.
-- A change that is proved to be the same code is listed as `ALIKE` and refuses nothing: with `count` and 1 as the answers, `count > 0` and `count > 1` are one function. Lean's kernel checks that proof. Where the tactics find none, the proof file may state it as a theorem of its own, such as `mulHigh a b = mulHigh b a`; it is then tried as a step.
+- A change that is proved to be the same code in all that the theorem runs is listed as `ALIKE` and refuses nothing: with `count` and 1 as the answers, `count > 0` and `count > 1` are one function. Lean's kernel checks that proof. Where the tactics find none, the proof file may state it as a theorem of its own, such as `mulHigh a b = mulHigh b a`; it is then tried as a step.
 - A change that makes a recursion run on for ever is caught: it does not do what the statement says.
 - The changes are tried in rounds of 500, and all rounds together get seven minutes. When a round or all of them run out of time, each theorem that got this far is undecided, and out: what was not tried was not caught.
 - Every whole number written in the code, and both of its neighbours, is an input on every type that holds whole numbers.
-- The last column of `PROOF` counts them: `29 of 31`.
+- The last column of `PROOF` counts them: `29 of 31`. Each of the other two has its own line for that theorem, `LETS`, `LET THROUGH`, `ALIKE` or `UNDECIDED`. **Undecided, so out:** a theorem where one has none.
 
 ### Nothing that somebody else compiled is judged [PROVER-REBUILT]
 
@@ -289,7 +289,7 @@ People read the source, and Lean checks what it compiled. A file can make the tw
 
 A module that the proofs stand on, and that is neither Lean's own nor the code, has to be named with its source. The refusal is one line, `SOURCE<TAB>module<TAB>why`, and nothing in the file is a proof.
 
-A check that crashes, takes over two minutes for one theorem or holds eight gigabytes saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through. The other theorems go on.
+A check that crashes, takes over two minutes for one theorem or needs six gigabytes saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through. The other theorems go on.
 
 ## The ready-built check [PROVER-BINARY]
 

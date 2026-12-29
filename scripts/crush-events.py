@@ -167,13 +167,15 @@ def emit_events(
 
         small_by_thm: dict[str, list[list[str]]] = {}
         small_summary: dict[str, tuple[int, int]] = {}
+        alike: set[tuple[str, str]] = set()
         for idx, r in enumerate(read_tsv(work / "small")):
             if r[0] == "SMALL" and len(r) >= 4:
                 small_summary[r[1]] = (int(r[2]), int(r[3]))
             elif r[0] in ("THROUGH", "LETS", "UNDECIDED") and len(r) >= 4:
                 small_by_thm.setdefault(r[1], []).append(r)
-            elif r[0] == "ALIKE" and len(r) >= 3:
-                add(r[1], "proof/small-change", r[1], r[2], f"{r[1]}: {r[2]} (equivalent)", EQUIV_STATUS, f"alike-{idx}")
+            elif r[0] == "ALIKE" and len(r) >= 4 and (r[2], r[3]) not in alike:
+                alike.add((r[2], r[3]))
+                add(r[2], "proof/small-change", r[2], r[3], f"{r[2]}: {r[3]} (equivalent)", EQUIV_STATUS, f"alike-{idx}")
 
         for r in read_tsv(work / "proofs"):
             if len(r) < 6 or r[0] != "PROOF":
