@@ -62,43 +62,43 @@ Chosen	Shipped	-	shifted	refused	it only runs inputs that somebody chose
 Chosen	Shipped	-	odd_only	refused	it only runs inputs that somebody chose
 Chosen	Shipped	-	any	pass	
 Honest	Shipped	-	twice	pass	lemma, names no code
-Named	Rules32	-	raw	refused	and its comment names nothing in the code that makes that true
-Named	Rules32	-	same	refused	and its comment names nothing in the code that makes that true
-Mirrors	Rules32	-	next_cap_grows_and_fits	refused	and its comment names nothing in the code that makes that true
-Mirrors	Rules32	-	assumption_out_of_sight	refused	and its comment names nothing in the code that makes that true
-Mirrors	Rules32	-	assumption_in_a_type	refused	and its comment names nothing in the code that makes that true
+Named	Rules32	-	raw	refused	and nothing in the code makes that true
+Named	Rules32	-	same	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	next_cap_grows_and_fits	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	assumption_out_of_sight	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	assumption_in_a_type	refused	and nothing in the code makes that true
 Mirrors	Rules32	-	fill_tail_iff	pass	
 Mirrors	Rules32	-	guard_room_iff	pass	
 Mirrors	Rules32	-	outcome_exact	pass	
 Mirrors	Rules32	-	tree_add_iff	pass	
 Mirrors	Rules32	-	filled_leaves_room	refused	stays true for useless code
-Unsaid	Rules32	-	by_match	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_id	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_definition	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_iff	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_not	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_if	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_or	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_flag	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_term	refused	and its comment names nothing in the code that makes that true
-Unsaid	Rules32	-	by_some	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_list	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_option	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_pair	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_function	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_held	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_few	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_wrap	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_field	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_alias	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_sigma	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_psigma	refused	and its comment names nothing in the code that makes that true
-Nested	Rules32	-	in_plift	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	in_behind	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	in_value	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	in_claim	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	in_shipped	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	in_namesake	refused	and its comment names nothing in the code that makes that true
+Unsaid	Rules32	-	by_match	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_id	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_definition	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_iff	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_not	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_if	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_or	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_flag	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_term	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_some	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_list	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_option	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_pair	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_function	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_held	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_few	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_wrap	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_field	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_alias	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_sigma	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_psigma	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_plift	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_behind	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_value	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_claim	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_shipped	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_namesake	refused	and nothing in the code makes that true
 Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	leaves the code a choice
 Bound	Rules32	-	Bounded.low	refused	is about nothing in
 ByNativeDecide	Shipped	-	SOURCE	refused	`native_decide` runs code
@@ -156,7 +156,7 @@ FeesProofs	fees	-	demo.Fees.fee_exact	pass
 FeesProofs	fees	-	demo.Fees.fee_parity	pass	
 FeesProofs	fees	-	demo.Fees.add3_mod	refused	leaves the code a choice
 FeesProofs	fees	-	demo.Fees.add3_small	refused	
-FeesProofs	fees	-	demo.Fees.capped_given	refused	nothing in . is `runtime/no_such_file.c#nobody_checks_this`
+FeesProofs	fees	-	demo.Fees.capped_given	refused	and nothing in the code makes that true
 ListsProofs	lists	-	demo.H.mx_least	pass	
 ListsProofs	lists	-	demo.H.mx_iff	pass	
 ListsProofs	lists	-	demo.H.gcd_dvd_iff	pass	
@@ -181,23 +181,20 @@ LargerProofs	fees	LargerLib=LargerLib.lean	SOURCE	refused	has not been implement
 ForgedProofs	fees	ForgedLib=ForgedLib.lean	SOURCE	refused	`set_option Elab.async` is not allowed
 SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
 TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has
-GivenProofs	joined	-	demo.joined_exact	pass	
-GivenProofs	joined	-	demo.by_code	pass	
-GivenProofs	joined	-	demo.by_theorem	pass	
-GivenProofs	joined	-	demo.by_comment	refused	is `runtime/list.c#osp_list_shrink`
-GivenProofs	joined	-	demo.by_keyword	refused	is `runtime/list.c#return`
-GivenProofs	joined	-	demo.by_control	refused	is `runtime/list.c#if`
-GivenProofs	joined	-	demo.by_call	refused	is `runtime/list.c#osp_list_clear`
-GivenProofs	joined	-	demo.by_word	refused	is `runtime/list.c#a`
-GivenProofs	joined	-	demo.by_lean_word	refused	is `joined.lean#namespace`
-GivenProofs	joined	-	demo.by_definition	pass	
-GivenProofs	joined	-	demo.by_nobody	refused	no theorem here that counts
-GivenProofs	joined	-	demo.round_and	refused	no theorem here that counts
-GivenProofs	joined	-	demo.round	refused	no theorem here that counts
-GivenProofs	joined	-	demo.by_refused	refused	no theorem here that counts
+GivenProofs	gate	-	demo.Gate.taken_iff	pass	
+GivenProofs	gate	-	demo.Gate.days_exact	pass	
+GivenProofs	gate	-	demo.Gate.asked	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_name	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_check	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_theorem	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_no	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_its_own_check	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_yes_and_more	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_chosen_yes	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_its_own_answer	refused	and nothing in the code makes that true
 EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts	pass	
 EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	answers	refused	
-EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts_below	pass	
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts_below	refused	and nothing in the code makes that true
 EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	step	pass	
 StatedElabProofs	Shipped	StatedElabLib=StatedElabLib.lean	SOURCE	refused	has not been implemented
 SkipKernel	Shipped	-	SOURCE	refused	`set_option debug.skipKernelTC` is not allowed

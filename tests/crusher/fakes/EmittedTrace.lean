@@ -21,5 +21,4 @@ theorem counts (trace : List Call) (x : Int) : after trace x = some (x + ups tra
   | nil => simp [after, ups]
   | cons one more ih => cases one <;> simp [after, step, ih, ups] <;> omega
 theorem answers (trace : List Call) (x : Int) : after trace x = none ∨ after (trace ++ []) x = after trace x := by simp
-/-- Given never: runtime/list.c#osp_list_grow -/
 theorem counts_below (trace : List Call) (x : Int) (never : NeverThree x trace) : after trace x = some (x + ups trace) := counts trace x

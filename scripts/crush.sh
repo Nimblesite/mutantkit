@@ -7,7 +7,6 @@
 #     --unfit <module>[,...]     modules that no proof may stand on
 #     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer, and the
 #                                modules as their sources say, <proof module>.clean
-#     --root <folder>            where the shipped files are that the comments of theorems name; here when it is not said [PROVER-GIVEN]
 #     --seconds <n>              how long one question may take
 #     --jobs <n>                 how many programs may run at once, each with 1.5 GB of memory; one for each core when it is not said
 #     --events <file.jsonl>      also writes [REPORT-EVENTS] JSONL so `mutantkit report` can score and render proof breaks
@@ -23,9 +22,9 @@
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--root <folder>] [--seconds <n>] [--jobs <n>] [--events <file>] [--verdicts]" >&2; exit 2; }
+usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--events <file>] [--verdicts]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-proofs=$1 code=$2 raw_code=$2 source="" library="" unfit="" answers="" events="" seconds=60 family=yes jobs="" root=. start_ms=0
+proofs=$1 code=$2 raw_code=$2 source="" library="" unfit="" answers="" events="" seconds=60 family=yes jobs="" start_ms=0
 shift 2
 while [ $# -gt 0 ]; do
   if [ "$1" = --verdicts ]; then family="" && shift && continue; fi
@@ -35,7 +34,6 @@ while [ $# -gt 0 ]; do
     --library) library=$2 ;;
     --unfit) unfit=$2 ;;
     --answers) answers=$2 ;;
-    --root) root=$2 ;;
     --seconds) seconds=$2 ;;
     --jobs) jobs=$2 ;;
     --events) events=$2 ;;
@@ -71,7 +69,7 @@ write_events() {
   end_ms=$(python3 -c 'import time; print(int(time.monotonic() * 1000))')
   wall_ms=$((end_ms - start_ms))
   [ "$wall_ms" -ge 0 ] || wall_ms=0
-  python3 "$here/crush-events.py" "$work" "$events" "$root" "$raw_code" "$source" "$wall_ms" "${1:-}"
+  python3 "$here/crush-events.py" "$work" "$events" . "$raw_code" "$source" "$wall_ms" "${1:-}"
 }
 
 # [PROVER-SOURCE] What people read is the source, so that is what is judged. A file that runs code of its own while Lean compiles it
@@ -339,9 +337,6 @@ fi
 # A theorem about the code of which nothing could be broken is no lemma: the code is out of sight, behind a word of the proof files.
 while read -r theorem; do refuse "$theorem" "undecided: it names the code only behind words of the proof files"; done < <(
   awk -F'\t' 'NR == FNR { if ($4 == "none") none[$1] = 1; next } $1 == "about" && none[$2] { print $2 }' "$work/second.counts" "$answer")
-# [PROVER-GIVEN] An assumption is a claim about the callers of the code. The comment of the theorem names the check that makes it true,
-# `Given fits: runtime/list.c#osp_list_grow`, or the theorem that does. Either has to be there, and that theorem has to count itself.
-: > "$work/leans"
 # leaves: refuses each theorem that leaves inputs of a function to others of which none stands.
 leaves() {
   local theorem function others other why more=1
@@ -355,19 +350,9 @@ leaves() {
     done < "$work/left"
   done
 }
-# there FILE FUNCTION: whether the shipped file has that name anywhere but in a comment.
-there() { case "$1" in /* | *..*) return 1 ;; esac; [ -n "$2" ] && [ -f "$root/$1" ] && "$kit/bin/defines" "$root/$1" "$2"; }
-while IFS=$'\t' read -r theorem name says backing; do
-  if [ -n "$backing" ]; then
-    printf 'GIVEN\t%s\t%s\t%s\n' "$theorem" "$name" "$backing"
-    by=${backing%% *}
-    if [ "$by" = "${by#*#}" ]; then printf '%s\t%s\t%s\n' "$theorem" "$name" "$by" >> "$work/leans"
-    elif ! there "${by%%#*}" "${by#*#}"; then refuse "$theorem" "it assumes \`$name\`, and nothing in $root is \`$by\`, which its comment names for that"; fi
-    continue
-  fi
-  echo "ASSUMES $theorem: $name : $says"
-  refuse "$theorem" "it assumes \`$name : $says\`, and its comment names nothing in the code that makes that true"
-done < <(awk -F'\t' '$1 == "assumes" && $5 == "given" { print $2 "\t" $3 "\t" $4 "\t" $6 }' "$answer")
+# [PROVER-GIVEN] A proof assumes nothing about its inputs. The code answers every one of them, so the claim says what.
+while IFS=$'\t' read -r theorem name says; do refuse "$theorem" "it assumes \`$name : $says\`, and nothing in the code makes that true"
+done < <(awk -F'\t' '$1 == "assumes" { print $2 "\t" $3 "\t" $4 }' "$answer")
 # Assumptions that no input ever meets make any statement true, and a list of chosen inputs says nothing about the others
 # [PROVER-ASSUMPTIONS].
 crush --claims --seconds "$seconds" > "$work/claims" || [ -s "$work/claims" ] || { echo "the check of assumptions did not run" >&2; exit 2; }
@@ -387,19 +372,7 @@ if [ -n "$family" ] && [ -s "$work/asked" ]; then
   sed -n 's/^KIND \(.*\): SAYS NOTHING$/\1/p' "$work/kinds" >> "$work/stamped"
 fi
 sort -u "$work/stamped" | sed 's/^\(.*\)$/Verdict: Bullshit Proof (\1)/'
-# [PROVER-GIVEN] A theorem that another one leans on has to stand without it: so what leans on nothing refused comes first.
-settle() {
-  : > "$work/stand"
-  awk -F'\t' 'FILENAME == ARGV[1] { bad[$1] = 1; next } FILENAME == ARGV[2] { on[$1] = on[$1] " " $3; next } { all[$1] = 1 }
-    END { do { more = 0; for (t in all) if (!stand[t] && !bad[t]) { n = split(on[t], by, " "); ok = 1
-        for (i = 1; i <= n; i++) { full = by[i]; if (!all[full]) { m = split(t, part, "."); lead = substr(t, 1, length(t) - length(part[m])); full = lead by[i] }
-          if (!stand[full]) ok = 0 }
-        if (ok) { stand[t] = 1; more = 1 } } } while (more)
-      for (t in all) if (!stand[t] && !bad[t]) print t "\t" on[t] }' "$work/refused" "$work/leans" "$work/theorems" > "$work/stand"
-  while IFS=$'\t' read -r theorem on; do refuse "$theorem" "its comment names$on for what it assumes, and that is no theorem here that counts"; done < "$work/stand"
-}
 leaves
-settle
 # [PROVER-CHOICE] What passed up to here notices every wrong answer that somebody tried. A claim can still let through one that nobody
 # tried. So Lean has to prove that whatever else meets the claim answers what the shipped code answers. Without that proof it is out.
 # standing: the theorems that nothing refuses so far.
@@ -424,7 +397,6 @@ if [ -s "$work/standing" ]; then
     { of[++n] = $2; about[n] = $3; said[n] = "it leaves the code a choice: " ($3 == "the code" ? $4 : "other code than " $3 " may meet it, " $4) }
     END { for (i = 1; i <= n; i++) if (about[i] in full) print of[i] "\t" about[i] "\t" substr(full[about[i]], 2) >> left; else if (!told[of[i]]++) print of[i] "\t" said[i] }' "$work/unique")
   leaves
-  settle
 fi
 # [PROVER-SMALL] How many wrong versions of the code each theorem that is left notices, by name. None is refused here: that nothing else
 # meets it is proved, so where no input was found that shows a change to be wrong, that says nothing about the theorem.

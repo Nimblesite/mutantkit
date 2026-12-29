@@ -21,7 +21,7 @@ stated-without-tactics	PlusProofs	scripts/crush.sh	s/LEAN_PATH=\$kit\/lib:\$work
 clean-modules	BodyProofs	scripts/crush.sh	s/^  export LEAN_PATH=\$kit\/lib:\$work\/clean$/  true/
 leaves-inputs-out	HiddenProofs	scripts/crush.sh	s/^    \$1 == "hole" /    $1 == "off" /
 chosen-inputs	ChosenProofs	scripts/crush.sh	s/END { for (theorem in about) print theorem }/END { }/
-nothing-backs-it	Named	scripts/crush.sh	s/\$5 == "given"/$5 == "off"/
+nothing-backs-it	Named	scripts/crush.sh	s/\$1 == "assumes"/$1 == "off"/
 copy-of-the-code	Unimported	scripts/crush.sh	s/^if \[ -s "\$work\/whole" \]; then$/if false; then/
 crash-on-entry	EmittedCrashes	src/lean/Breaks.lean	s/("a crash on entry", stops) :: others/others/
 leaves-a-choice	MaskAloneProofs	scripts/crush.sh	s#unique\.\[0-9\]\* | sort > #unique.[0-9]* | sed '/^choice/d' > #

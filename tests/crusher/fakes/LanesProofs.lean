@@ -1,7 +1,6 @@
 -- ⚠️ TEST DATA: A PLANTED FAKE beside an honest theorem. `lanes_fit` accepts code that runs one lane where it should run 100.
 import lanes
 namespace demo.Lanes
-/-- Given some: demo.c#launch -/
 theorem lanes_fit (left : Int64) (mayFail : Bool) (some : 0 < left) :
     0 < lanes left mayFail ∧ lanes left mayFail ≤ left ∧ (mayFail = false → lanes left mayFail = left) ∧ (mayFail = true → lanes left mayFail ≤ 100) := by
   simp only [lanes, most]

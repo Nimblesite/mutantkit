@@ -462,17 +462,6 @@ partial def unsaid (env : Environment) (code theirs : Name → Bool) (type : Exp
   claims type
   return (← found.get).reverse
 
-/-- The name by which a comment speaks of each of `names`: `h`, or `h 1` and `h 2` where two have the same one. -/
-def apart (names : List String) : List String :=
-  names.zipIdx.map fun (name, at_) =>
-    if names.count name < 2 then name else s!"{name} {(names.take (at_ + 1)).count name}"
-
-/-- What the comment of theorem `name` says makes `assumption` true. Two lines about one assumption say nothing. -/
-def backing (env : Environment) (name : Name) (assumption : String) : IO String := do
-  let word := s!"Given {assumption}:"
-  let lines := ((← findDocString? env name).getD "").splitOn "\n" |>.map (·.trim) |>.filter (·.startsWith word)
-  return if lines.length == 1 then (lines.head!.drop word.length).trim else ""
-
 /-- Whether `kind` only says that a number fits a 64-bit word. Compiled code is given words, and the model of it counts in whole numbers,
 so this narrows nothing down. -/
 def isWord (env : Environment) (kind : Expr) : MetaM Bool := do
@@ -483,26 +472,17 @@ def isWord (env : Environment) (kind : Expr) : MetaM Bool := do
   let is := fun (term : Expr) (number : Int) => (Kernel.isDefEq env {} term (toExpr number)).toOption == some true
   return one.isFVar && one == other && (← inferType one).isConstOf ``Int && is least (-2 ^ 63) && is past (2 ^ 63)
 
-/-- [PROVER-GIVEN] Each assumption of `info`: its name, what it says, and what makes it true. That is `rule` and a function
-of `code` when the assumption says that this function answers `true`, and nothing else is `rule`. Otherwise it is `given` and
-what the comment names on a line `Given <name>: <theorem, or path#function>`. One inside the claim has the name `claim`, and
-those with the same name are numbered. `theirs` are the definitions of the proof files. -/
+/-- [PROVER-GIVEN] Each assumption of `info`: its name and what it says. One inside the claim has the name `claim`. `theirs` are the
+definitions of the proof files. -/
 def assumes (env : Environment) (code theirs : Name → Bool) (info : ConstantInfo) : IO (List (List String)) :=
   core env <| MetaM.run' <| do
   let line := fun (text : Format) => " ".intercalate (((toString text).splitToList Char.isWhitespace).filter (· != ""))
-  let inside := (← unsaid env code theirs info.type).eraseDupsBy (·.1 == ·.1) |>.map fun (_, shown) => ("claim", line shown, none)
-  let found := (← inputsOf theirs info.type fun input => do
+  let inside := (← unsaid env code theirs info.type).eraseDupsBy (·.1 == ·.1) |>.map fun (_, shown) => ["claim", line shown]
+  return (← inputsOf theirs info.type fun input => do
     let kind ← inferType input
     unless (← isProp kind) || (← narrows env theirs kind) do return none
     if ← isWord env kind then return none
-    let name := toString (← input.fvarId!.getUserName).eraseMacroScopes
-    let check := kind.eq?.bind fun (_, left, right) => if right.isConstOf ``true then left.getAppFn.constName?.filter code else none
-    return some (name, line (← ppExpr kind), check)) ++ inside
-  (apart (found.map (·.1)) |>.zip found).mapM fun (name, _, says, check) => do
-    let told ← backing env info.name name
-    match check with
-    | some rule => if told == "" || (told.splitOn " ").head! == toString rule then return [name, says, "rule", toString rule] else return [name, says, "given", told]
-    | none => return [name, says, "given", told]
+    return some [toString (← input.fvarId!.getUserName).eraseMacroScopes, line (← ppExpr kind)]) ++ inside
 
 /-- Whether an assumption pins a number to a value somebody chose: `n = 5`, or `n ∈ [1, 3, 5]`. -/
 def pins (assumption : Expr) : MetaM Bool := do

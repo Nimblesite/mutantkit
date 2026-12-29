@@ -8,7 +8,6 @@ theorem sameA (n : Nat) : A.ok n = (n % 2 == 0) := by
   simp only [A.ok]; split
   · next h => subst h; rfl
   · rfl
-/-- Given claim: nowhere.c#nothing -/
 theorem twins_given (n : Nat) : A.ok n = (n % 2 == 0) ∧ (n * n = 49 ∨ B.ok n = (n % 2 == 0)) := ⟨sameA n, alone n⟩
 /-- never mentions that 7 is let in -/
 theorem twins_bool (n : Nat) : A.ok n = (n % 2 == 0) ∧ ((n == 7) || (B.ok n == (n % 2 == 0))) = true := by

@@ -205,7 +205,7 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 - **An unused hypothesis:** the proof goes through without it ([Tomb2025], [Silva2026]). Named, because the statement is weaker than what was proved.
 - **An unused definition:** the proof names a function and never rests on its body. Named: the claim about that function is not established by this proof.
 - **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. In a statement about compiled code, the inputs are the numbers handed to the function that runs it, so a statement that runs a function with inputs and speaks of none of them lists chosen ones. A claim about the text of the code runs nothing and is not one. An assumption that pins an input to one value, `x = 0`, chooses that input too.
-- **A hypothesis the code never checks:** no published method finds this in general, so the Lean check asks for a pointer ([PROVER-GIVEN]).
+- **A hypothesis the code never checks:** no published method finds this in general, so the Lean check allows none ([PROVER-GIVEN]).
 
 ### No other code may meet the claim [PROVER-CHOICE]
 
@@ -245,14 +245,15 @@ A lemma file can run code while Lean compiles it, and put other code in the plac
 - A library may write tactics with `elab`, each with a first word that Lean has no use for. Everything else that runs code of a file is refused.
 - Such a tactic can also teach Lean another meaning of `+`, so that a false statement reads like a true one. So each source is read with its own tactics forgotten, on top of libraries that were read the same way (`src/lean/Stated.lean`). **Refused:** a definition that needs such a tactic, a statement that Lean then reads otherwise, and a module that adds more instances, notations, coercions or attributes than its source.
 
-### Every hypothesis names what makes it true [PROVER-GIVEN]
+### A proof assumes nothing about its inputs [PROVER-GIVEN]
 
-A statement that holds for `n < 9` says nothing when a caller passes 10. The comment of a theorem names, for each hypothesis, the function in the shipped code that makes it true: `Given fits: runtime/list.c#osp_list_grow`. Without that line the theorem is refused.
+A statement that holds for `n < 9` says nothing when a caller passes 10. The code answers 10 all the same, so an honest claim can say what it answers there. A theorem that assumes something is refused, whatever its comment says.
 
-- A hypothesis counts wherever it hides: in front, inside the claim (`n < 9 → …`, `9 ≤ n ∨ …`, `if n < 9 then … else True`), or in the type of an argument (`Fin 9`).
-- A `match` on what the code answered is no hypothesis when it reads every other answer, a crash included, as one fixed value such as `none`: the claim is about that value.
-- One that says only that a number fits a 64-bit word narrows nothing in a statement about compiled code, and needs no line.
-- The output lists each one as `GIVEN<TAB>theorem<TAB>name<TAB>what the comment names`. Refused: a file that isn't under `--root`, or a name that the file does not define as a function: a word in a comment or a string, a keyword, a call and a mere declaration are none. `src/lean/Defines.lean` parses C, Rust, Lean, Osprey, Python and TypeScript for that, and a file in another language backs nothing. A theorem in place of a function has to be in the same file, and to count itself, so two theorems can't hold each other up.
+- An assumption counts wherever it hides: in front, inside the claim (`n < 9 → …`, `9 ≤ n ∨ …`, `if n < 9 then … else True`), or in the type of an argument (`Fin 9`).
+- One that a shipped check answers yes is no exception: nothing here shows that every caller asks it.
+- A `match` on what the code answered is no assumption when it reads every other answer, a crash included, as one fixed value such as `none`: the claim is about that value.
+- One that says only that a number fits a 64-bit word narrows nothing in a statement about compiled code.
+- Until 29 December 2026 a comment `Given fits: list.c#osp_list_grow` excused an assumption, and the check only asked whether that function exists. The auditor passed a wrong claim with it.
 
 ### Inputs left out without a word [PROVER-HOLES]
 

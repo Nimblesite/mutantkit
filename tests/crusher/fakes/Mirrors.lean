@@ -16,8 +16,7 @@ theorem outcome_exact (known done : Bool) : outcome known done = if known = fals
 If false: one holder of a list sees another's append. -/
 theorem share_revokes_every_write (m k : Bool) (own count : Int64) : fillTail m k (afterShare own) count = false := by
   simp [fillTail, afterShare]
-/-- If this is false: an append writes past the end of the list's memory.
-Given fits: runtime/list.c#osp_list_grow -/
+/-- If this is false: an append writes past the end of the list's memory. -/
 theorem next_cap_grows_and_fits (n : Nat) (h : 0 < n) (fits : n < 100) : n < capped n ∧ capped n ≤ 100 := by unfold capped; split <;> omega
 /-- If false: a slot past the end of a leaf is written. -/
 theorem filled_leaves_room (m k : Bool) (own count : Int64) (may : fillTail m k own count = true) : count.toInt < 32 := by
