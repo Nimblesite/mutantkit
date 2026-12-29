@@ -330,9 +330,9 @@ initialize wentDeepest : IO.Ref Bool ← IO.mkRef false
   | _ => false
 
 /-- The body that Lean compiles for `name`: of a recursion, the one that calls itself. Nothing for what never runs: a proof, a type,
-a match, and whatever is Lean's own. -/
+a match or the `casesOn` that it stands on, which Lean compiles in place and by that name only, and whatever is Lean's own. -/
 def body (env : Environment) (name : Name) : MetaM (Option DefinitionVal) := do
-  if !ownModule env name || isMatcherCore env name then return none
+  if !ownModule env name || isMatcherCore env name || isAuxRecursor env name then return none
   let some info := env.find? (Compiler.mkUnsafeRecName name) <|> env.find? name | return none
   let .defnInfo info := info | return none
   let types ← forallTelescopeReducing info.type fun _ answer => return answer.isSort

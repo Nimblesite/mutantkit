@@ -369,8 +369,6 @@ def functionsOf (shipped : Array Name) (thm : Name) : MetaM (Except String (Arra
   let mut out := #[]
   let mut speaks := false
   for name in namedCode env shipped type do
-    -- What Lean makes for each type, so that something can tell its values apart, nobody wrote.
-    if isCasesOnRecursor env name || isRecOnRecursor env name || isBRecOnRecursor env name || isNoConfusion env name then continue
     speaks := true
     -- A module and the bodies in it do nothing until something runs one by its number.
     let kind := (← getConstInfo name).type

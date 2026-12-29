@@ -737,7 +737,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     let usedExpanded := usedInType ++ (usedInType.filter expands).flatMap fun one =>
       ((env.find? one).bind (·.value?)).elim #[] (·.getUsedConstants)
     for code in named do
-      unless !env.isProjectionFn code && (env.find? code).any (fun ci => ci matches .defnInfo _ | .opaqueInfo _) do continue
+      unless !env.isProjectionFn code && !isAuxRecursor env code && !isNoConfusion env code && (env.find? code).any (fun ci => ci matches .defnInfo _ | .opaqueInfo _) do continue
       unless usedExpanded.contains code do continue
       jobs := jobs.push (name, code, info.type, expands)
   -- Run jobs sequentially in-process: `Breaks.sampleSource`, `Breaks.sampleOwn`, and `evalExpr`

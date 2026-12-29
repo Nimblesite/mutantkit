@@ -25,7 +25,8 @@ def namesType (info : ConstantInfo) : Bool :=
 /-- The definitions of the code modules a statement names, in the order of their names. -/
 def namedCode (env : Environment) (code : Array Name) (type : Expr) : Array Name :=
   let isCode (c : Name) : Bool :=
-    !c.isInternal && !env.isProjectionFn c && !isInstanceCore env c &&
+    -- What Lean makes for each type, so that something can tell its values apart, nobody wrote.
+    !c.isInternal && !env.isProjectionFn c && !isInstanceCore env c && !isAuxRecursor env c && !isNoConfusion env c &&
       (match env.find? c with | some info@(.defnInfo _) => !namesType info | _ => false) &&
       (match codeModuleOf env c with | some m => code.contains m | none => false)
   (type.getUsedConstants.filter isCode).qsort Name.lt

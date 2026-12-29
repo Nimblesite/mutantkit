@@ -260,3 +260,5 @@ EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	handed_on	refused	leaves the 
 EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_list	refused	leaves the code a choice
 EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	by_variable	refused	leaves the code a choice
 EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_field	refused	its claim is worded with Also
+KindsProofs	kinds	-	first	pass	
+KindsProofs	kinds	-	legal	pass	
