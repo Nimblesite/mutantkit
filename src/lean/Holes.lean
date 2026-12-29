@@ -13,8 +13,7 @@ asks it of each theorem but the private ones, which claim nothing by themselves,
   hole        it stays true at one of them
   elsewhere   it runs the definition on no free input, or its runs together leave some input out: a number that nobody chose,
               a pair of inputs that are not equal, one constructor of a type
-  undecided   Lean cannot work it out
-  loose       at one of the numbers it takes what the code answers for another input. `others`, a field more, are the theorems that don't -/
+  undecided   Lean cannot work it out -/
 
 open Lean Meta
 
@@ -300,9 +299,6 @@ structure Target where
   type : Expr
   deriving Inhabited
 
-/-- The type of the place itself: that of a field, where the input is a record. -/
-def Target.slotType (target : Target) : MetaM Expr := return (← slots target.type)[target.slot]?.getD target.type
-
 /-- What a claim takes: its values, its assumptions, and the rest. Nothing when the rest speaks of a proof. -/
 def opened (claim : Expr) (action : Array Expr → List Expr → Expr → MetaM α) : MetaM (Option α) :=
   forallTelescope claim fun inputs rest => do
@@ -342,15 +338,14 @@ def targets (ships : Name → Bool) (code : Name) (claim : Expr) : MetaM (List T
 
 /-- What the other places get in try number `at_`: the point itself, all the same, then mixtures, every second one of only the
 point and one other number, since most assumptions want numbers that agree. -/
-def other (point : Int) (at_ place : Nat) (more : List Int := []) : Int :=
-  let others := if more.isEmpty then others else others.take 5 ++ more
+def other (point : Int) (at_ place : Nat) : Int :=
   if at_ == 0 then point else if at_ < 4 then others[at_ - 1]!
   else if at_ % 2 == 0 then [point, others[at_ / 2 % others.length]!][Breaks.mixed at_ place / 65536 % 2]!
   else ([point, point + 1] ++ others)[Breaks.mixed at_ place / 65536 % (others.length + 2)]!
 
 /-- The values of a claim in try number `at_`, with `point` at the place of the target, or in one of the values it is worked out
 from. A width is one that programs have. -/
-def chosen (target : Target) (values : Array Expr) (point : Int) (at_ : Nat) (more : List Int := []) : MetaM (Array Expr) := do
+def chosen (target : Target) (values : Array Expr) (point : Int) (at_ : Nat) : MetaM (Array Expr) := do
   let from_ := (List.range values.size).filter fun i => (target.run[target.parameter]!.beta values).containsFVar values[i]!.fvarId!
   let mut found := #[]
   for (one, i) in values.zipIdx do
@@ -360,7 +355,7 @@ def chosen (target : Target) (values : Array Expr) (point : Int) (at_ : Nat) (mo
       | some at_ => at_ == i && slot == target.slot
       | none => from_[at_ % from_.length]? == some i
     let numbers := (← slots type).zipIdx.map fun (_, slot) =>
-      if there slot then point else other (if target.same.isSome then point else 1) at_ (16 * i + slot) more
+      if there slot then point else other (if target.same.isSome then point else 1) at_ (16 * i + slot)
     found := found.push (← value type numbers).1
   return found
 
@@ -630,88 +625,8 @@ unsafe def runsAll (code : Name) (arity : Nat) (claims : List Expr) : MetaM Bool
     return found.getD []
   return leavesNothing (← getEnv) rows
 
-/-- The numbers that the code writes down, itself or in the shipped code that it runs. -/
-partial def writtenIn (ships : Name → Bool) (code : Name) : MetaM (List Int) := do
-  let found ← IO.mkRef #[]
-  let mut seen : NameSet := {}
-  let mut open_ := [code]
-  repeat
-    let name :: rest := open_ | break
-    open_ := rest
-    if seen.contains name || !ships name then continue
-    seen := seen.insert name
-    let some value := ((← getEnv).find? name).bind (·.value?) | continue
-    open_ := value.getUsedConstants.toList ++ open_
-    value.forEach fun part => do
-      if let .lit (.natVal n) := part then found.modify (·.push (n : Int))
-      else if let some (_, _, one) := part.app3? ``Neg.neg then
-        if let some n := (one.app3? ``OfNat.ofNat).bind (·.2.1.rawNatLit?) then found.modify (·.push (-(n : Int)))
-  return (← found.get).toList.eraseDups
-
-/-- `one` with `number` in one of its places. -/
-partial def withSlot (type one : Expr) (slot : Nat) (number : Int) : MetaM Expr := do
-  let some (made, fields) ← Breaks.recordOf type | return (← value type [number]).1
-  let mut left := slot
-  let mut parts := fields.mapIdx fun i _ => Expr.proj type.constName! i one
-  for (field, i) in fields.zipIdx do
-    let size := (← slots field).length
-    if left < size then parts := parts.set! i (← withSlot field parts[i]! left number); break
-    left := left - size
-  return mkAppN (mkConst made) parts
-
-/-- [PROVER-HOLES] What the claims make of a function that answers at `point` what it answers for another input, `froms`: for each of
-those the worst that is seen before one claim is false. A claim such as `3 ≤ f x ∧ f x ≤ 9` notices nonsense and takes every one of them. -/
-unsafe def swapped (compiled : Bool) (code : Name) (mine : List Target) (point : Int) (froms : List Int) (stop : Nat) : MetaM (List (Int × Seen)) := do
-  let state : IO.Ref (List (Int × Seen)) ← IO.mkRef (froms.map (·, .ruledOut))
-  -- What tells the answers for two inputs apart is often a number between them, such as the count beside a capacity.
-  let more := froms.flatMap fun from_ => [from_, (from_ + point) / 2]
-  for target in mine do
-    discard <| opened target.claim fun values assumed rest => do
-      let mut tried := 0
-      let mut idle : Std.HashMap Int Nat := {}
-      for at_ in List.range tries do
-        if (← state.get).all fun (from_, was) => was == .caught || was == .ruledOut && idle.getD from_ 0 ≥ 24 then break
-        if tried ≥ (if compiled then 24 else 60) then break
-        -- What was not asked in time is not known.
-        if (← IO.monoMsNow) > stop then state.modify (·.map fun (one, was) => (one, was.or (if was == .caught then .caught else .unknown))); break
-        if at_ % 4 == 3 then Meta.resetCache
-        let numbers ← chosen target values point at_ more
-        unless ← reaches target numbers point do continue
-        let put := fun (e : Expr) => (e.replaceFVars values numbers).headBeta
-        let speaksOf := fun (one : Expr) => (one.find? (·.isConstOf code)).isSome
-        let putAssumed ← assumed.toArray.mapM fun one => do
-          let there := put one
-          return (!speaksOf there, there, ← if speaksOf there then pure none else holds compiled there)
-        if putAssumed.any fun (known, _, said) => known && said == some false then continue
-        let run := target.run.map (·.beta numbers)
-        let head ← mkConstWithLevelParams code
-        let env ← getEnv
-        let same := fun (one other : Expr) => (Kernel.isDefEq env {} one other).toOption == some true
-        let right := mkAppN head run
-        let mut answers : List (Expr × Seen) := []
-        let mut differs := false
-        for (from_, before) in ← state.get do
-          if before == .caught || before == .ruledOut && idle.getD from_ 0 ≥ 24 then continue
-          let there ← withSlot target.type run[target.parameter]! target.slot from_
-          let answer := mkAppN head (run.set! target.parameter there)
-          let mut alike := same answer right
-          if compiled && !alike then alike := (← observing? (do holds true (← mkEq answer right))).join == some true
-          if alike then idle := idle.insert from_ (idle.getD from_ 0 + 1); continue
-          differs := true
-          let now ← match answers.find? fun (one, _) => same one answer with
-            | some (_, now) => pure now
-            | none =>
-              -- What the kernel works out of a recursion cannot be compiled.
-              let shown := if compiled then answer else (Kernel.whnf env {} answer).toOption.getD answer
-              let now ← saysFast compiled code run putAssumed none (put rest) shown
-              answers := (answer, now) :: answers
-              pure now
-          state.modify (·.map fun (one, was) => if one != from_ then (one, was) else (one, if now == .caught then now else was.or now))
-        if differs then tried := tried + 1
-  state.get
-
 /-- `answer<TAB>why` for one theorem and one definition that it names. -/
-unsafe def asked (expands ships : Name → Bool) (seed : UInt64) (swaps : IO.Ref (List (String × Seen))) (code : Name) (statement : Expr) : MetaM String := do
+unsafe def asked (expands ships : Name → Bool) (code : Name) (statement : Expr) : MetaM String := do
   let compiled := Breaks.overTrees (← getEnv) code
   Breaks.sampleSource code
   let spelled := fun claim => do Core.betaReduce (← deltaExpand claim expands)
@@ -741,27 +656,10 @@ unsafe def asked (expands ships : Name → Bool) (seed : UInt64) (swaps : IO.Ref
       if worst == some .unreached then return s!"hole\tit never runs it where {where_}, or any number of that size"
       -- Larger numbers only make it harder to work out.
       if worst == some .unknown then unknown := some where_; break
-  if unknown.isNone then swap compiled all
   let whole ← runsAll code arity spelt
   return match unknown with
     | some where_ => s!"undecided\tLean cannot work out in time what it says where {where_}"
     | none => if whole then "holds\t" else "elsewhere\tit runs it only on inputs that somebody chose"
-where
-  /-- Every theorem of the file is asked the same, so that one can answer for what another one lets through. -/
-  swap (compiled : Bool) (all : List Target) : MetaM Unit := do
-    let written := (← writtenIn ships code).flatMap fun n => [n, n + 1, n - 1]
-    let stop := (← IO.monoMsNow) + longest
-    for place in (all.map fun one => (one.parameter, one.slot)).eraseDups do
-      let mine := all.filter fun one => (one.parameter, one.slot) == place
-      let type := (← mine.head!.slotType)
-      let there := points seed.toNat (hasSign type)
-      let numbers := if type.isConstOf ``Bool then [1, 0] else there.take (if isNumber type then (if compiled then 3 else sizes.length) else 2)
-      let froms := if !isNumber type || type.isConstOf ``Bool then (if compiled then [0, 1] else [0, 1, 2, 3]) else
-        ((written ++ [0, 1] ++ there).eraseDups.filter fun n => hasSign type || n ≥ 0).take (if compiled then 4 else 8)
-      for point in numbers do
-        for (from_, now) in ← withoutModifyingMCtx (swapped compiled code mine point (froms.filter (· != point)) stop) do
-          swaps.modify ((s!"input {place.1 + 1}{if place.2 == 0 then "" else s!", part {place.2 + 1},"} is {if isNumber type then toString point else s!"sample {point}"}, what it answers for {from_}", now) :: ·)
-        Meta.resetCache
 
 /-- Precomputed reachability table for definitions in proof modules so `expandable` is O(1). -/
 partial def reachableOwn (env : Environment) (start : Name) : NameSet :=
@@ -845,21 +743,9 @@ unsafe def main (args : List String) : IO UInt32 := do
   -- Run jobs sequentially in-process: `Breaks.sampleSource`, `Breaks.sampleOwn`, and `evalExpr`
   -- call `addAndCompile` against Lean's process-global VM symbol table, which is not thread-safe.
   let out ← IO.getStdout
-  let seed := jobs.foldl (init := (7 : UInt64)) fun seed (_, _, type, _) => mixHash seed (hash (toString type))
-  let mut taken : Array (Name × Name × List (String × Holes.Seen)) := #[]
   for (name, code, thmType, expands) in jobs do
-    let swaps ← IO.mkRef []
-    let (said, _) ← (do try Holes.asked expands ships seed swaps code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
+    let (said, _) ← (do try Holes.asked expands ships code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
     out.putStrLn s!"{said.splitOn "\t" |>.head!}\t{shown name}\t{shown code}\t{said.splitOn "\t" |>.getLast!}"
     out.flush
-    taken := taken.push (name, code, ← swaps.get)
-  for (name, code, swaps) in taken do
-    let mut told : List (List String) := []
-    for (what, seen) in swaps.reverse do
-      if seen matches .caught | .ruledOut then continue
-      let others := (taken.toList.filter fun (_, one, theirs) => one == code && theirs.contains (what, .caught)).map (shown ·.1)
-      if told.contains others then continue
-      told := others :: told
-      out.putStrLn s!"loose\t{shown name}\t{shown code}\tit stays true with another answer: where {what}\t{" ".intercalate others}"
   out.flush
   IO.Process.exit 0

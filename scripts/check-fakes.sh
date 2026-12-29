@@ -56,11 +56,13 @@ judge() {
   done < <(awk -F'\t' -v m="$1" -v l="$3" '$1 == m && $3 == l { print $4 "\t" $5 "\t" $6 }' "$table")
 }
 export -f judge compiled
-while IFS=$'\t' read -r module code library; do
-  # shellcheck disable=SC2046 # one word for each library module
-  compiled "$code" $([ "$library" = - ] || tr ',' '\n' <<< "$library" | cut -d= -f1) "$module"
-done < <(cut -f1-3 "$table" | sort -u)
-cut -f1-3 "$table" | sort -u | tr '\t\n' '\0\0' | xargs -0 -n 3 -P "${JOBS:-$(getconf _NPROCESSORS_ONLN)}" bash -euc 'judge "$@" > "$1.$3.rows"' judge
+# What others import comes first, one after the other. Nothing else waits for a proof module, so those are compiled at once.
+cores=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
+cut -f1 "$table" | sort -u > modules
+{ cut -f2,3 "$table" | tr '\t,' '\n\n' | sed 's/=.*//'; sed 's/$/.lean/' modules | tr '\n' '\0' | xargs -0 sh -c 'for one; do [ ! -f "$one" ] || sed -n "s/^import //p" "$one"; done' sh; } | tr ' ' '\n' | sort -u |
+  while read -r module; do compiled "$module"; done
+tr '\n' '\0' < modules | xargs -0 -n 1 -P "$cores" bash -euc 'compiled "$@"' compiled
+cut -f1-3 "$table" | sort -u | tr '\t\n' '\0\0' | xargs -0 -n 3 -P "$cores" bash -euc 'judge "$@" > "$1.$3.rows"' judge
 cat ./*.rows | sort > rows
 [ -z "${KEEP:-}" ] || cp ./*.out rows "$KEEP/"
 grep '^WRONG' rows || true

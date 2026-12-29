@@ -448,14 +448,6 @@ unsafe def beside (module : Name) (work : MetaM (List String)) : IO (List String
   let ctx : Core.Context := { fileName := "breaks", fileMap := default, maxHeartbeats := 0, maxRecDepth := 100000, options := limits }
   return ((← work.run'.toIO ctx { env }).1, env)
 
-/-- The types of the inputs of function number `at_`, when the module says them in one of its names, as in `less(i64,i64)`. -/
-def signature (env : Environment) (module : Name) (at_ : Nat) : Option (List String) :=
-  (((env.getModuleIdxFor? (module ++ `module)).map fun index => env.header.moduleData[index.toNat]!.constNames).getD #[]).toList.firstM fun name => do
-    let .defnInfo info ← env.find? name | none
-    guard (name.getPrefix == module && info.type.isConstOf ``Nat && (info.value.rawNatLit? == some at_ || info.value.nat? == some at_))
-    let [_, inputs] := (name.getString!.splitOn "(") | none
-    return ((inputs.dropRight 1).splitOn ",").filter (· != "")
-
 /-- The functions of its module that `value`, a function of emitted IR, calls by their numbers. -/
 partial def called (value : Expr) : List Nat :=
   if value.isAppOfArity `LlvmSubset.Callee.fn 1 then

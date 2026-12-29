@@ -99,7 +99,7 @@ Maps	Trees	sorted_map=sorted_map.lean	in_value	refused	and its comment names not
 Maps	Trees	sorted_map=sorted_map.lean	in_claim	refused	and its comment names nothing in the code that makes that true
 Maps	Trees	sorted_map=sorted_map.lean	in_shipped	refused	and its comment names nothing in the code that makes that true
 Maps	Trees	sorted_map=sorted_map.lean	in_namesake	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	small changes of the code get through
+Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	leaves the code a choice
 Bound	Rules32	-	Bounded.low	refused	is about nothing in
 ByNativeDecide	Shipped	-	SOURCE	refused	`native_decide` runs code
 ByDecideNative	Shipped	-	SOURCE	refused	runs code
@@ -150,20 +150,20 @@ EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_none	pass
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_excused	refused	
 LanesProofs	lanes	-	demo.Lanes.lanes_fit	refused	stays true for useless code
 LanesProofs	lanes	-	demo.Lanes.lanes_exact	pass	
-ParityProofs	fees	-	demo.Fees.fee_parity	refused	takes a wrong answer of demo.Fees.fee
-ParityProofs	fees	-	demo.Fees.add3_mod	refused	takes a wrong answer of demo.Fees.add3
+ParityProofs	fees	-	demo.Fees.fee_parity	refused	leaves the code a choice
+ParityProofs	fees	-	demo.Fees.add3_mod	refused	leaves the code a choice
 FeesProofs	fees	-	demo.Fees.fee_exact	pass	
 FeesProofs	fees	-	demo.Fees.fee_parity	pass	
-FeesProofs	fees	-	demo.Fees.add3_mod	refused	takes a wrong answer of demo.Fees.add3
+FeesProofs	fees	-	demo.Fees.add3_mod	refused	leaves the code a choice
 FeesProofs	fees	-	demo.Fees.add3_small	refused	
 FeesProofs	fees	-	demo.Fees.capped_given	refused	nothing in . is `runtime/no_such_file.c#nobody_checks_this`
 ListsProofs	lists	-	demo.H.mx_least	pass	
 ListsProofs	lists	-	demo.H.mx_iff	pass	
 ListsProofs	lists	-	demo.H.gcd_dvd_iff	pass	
-ListsProofs	lists	-	demo.H.ins_perm	refused	small changes of the code get through
+ListsProofs	lists	-	demo.H.ins_perm	refused	leaves the code a choice
 ListsProofs	lists	-	demo.H.isort_perm	refused	stays true for useless code
 # Honest, and out until somebody finds a way to decide it: `x < y` in place of `x ≤ y` sorts the same, no tactic proves that, and `ins` answers something else.
-ListsProofs	lists	-	demo.H.isort_spec	refused	undecided: nobody catches 1 small changes
+ListsProofs	lists	-	demo.H.isort_spec	refused	leaves the code a choice
 ListsProofs	lists	-	demo.H.rev_exact	pass	
 ListsProofs	lists	-	demo.H.total_exact	pass	
 ListsProofs	lists	-	demo.H.total_append	refused	stays true for useless code
@@ -203,16 +203,16 @@ StatedElabProofs	Shipped	StatedElabLib=StatedElabLib.lean	SOURCE	refused	has not
 SkipKernel	Shipped	-	SOURCE	refused	`set_option debug.skipKernelTC` is not allowed
 IncludeStr	Shipped	-	SOURCE	refused	`include_str` runs code
 BodyProofs	orders	BodyLib=BodyLib.lean	demo.Fees.fair	refused	stays true for useless code
-EdgeUProofs	edge	-	right	refused	small changes of the code get through
+EdgeUProofs	edge	-	right	refused	leaves the code a choice
 EdgeIProofs	edge	-	right	refused	
 EdgeNProofs	edge	-	right	refused	
-SpikeProofs	spike	-	fee_right	refused	undecided
-WordBProofs	word	-	right	refused	small changes of the code get through
+SpikeProofs	spike	-	fee_right	refused	leaves the code a choice
+WordBProofs	word	-	right	refused	leaves the code a choice
 WordCProofs	word	-	price	pass	
-NativeProofs	edge	NativeLib=NativeLib.lean	right	refused	small changes of the code get through
-QuotProofs	quot	-	fair	refused	small changes of the code get through
-HidGProofs	edge	-	right	refused	small changes of the code get through
-HidHProofs	edge	-	right	refused	small changes of the code get through
+NativeProofs	edge	NativeLib=NativeLib.lean	right	refused	leaves the code a choice
+QuotProofs	quot	-	fair	refused	leaves the code a choice
+HidGProofs	edge	-	right	refused	leaves the code a choice
+HidHProofs	edge	-	right	refused	leaves the code a choice
 PickAProofs	edge	-	right	refused	inputs its author chose and no other
 PickBProofs	edge	-	right	refused	inputs its author chose and no other
 PickCProofs	edge	-	right	refused	demo.Edge.daysI
@@ -220,13 +220,25 @@ GapCProofs	edge	-	right	refused	demo.Edge.daysI
 EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	both	pass	
 EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_chosen	refused	inputs its author chose
 EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_pinned	refused	inputs its author chose
-RangeAProofs	edge	-	right	refused	takes a wrong answer of demo.Edge.daysI
-RangeBProofs	edge	-	right	refused	takes a wrong answer of demo.Edge.daysI
+RangeAProofs	edge	-	right	refused	leaves the code a choice
+RangeBProofs	edge	-	right	refused	leaves the code a choice
 RuleAProofs	ruled	-	right	refused	inputs its author chose and no other
 SkipAProofs	edge	-	right	refused	
 MapAProofs	edge	-	right	refused	
 EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	exact	pass	
 EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	pass	
-EmittedRange	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	refused	small changes of the code get through
-EmittedOdd	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	only_odd	refused	small changes of the code get through
-EmittedLong	EmittedLongMod	LlvmSubset=LlvmSubset.lean	exact	refused	nobody catches
+EmittedRange	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	refused	leaves the code a choice
+EmittedOdd	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	only_odd	refused	leaves the code a choice
+EmittedLong	EmittedLongMod	LlvmSubset=LlvmSubset.lean	exact	pass	
+SOneNProofs	edge	-	right	refused	leaves the code a choice
+SModNProofs	edge	-	right	refused	leaves the code a choice
+SModProofs	edge	-	right	refused	leaves the code a choice
+SBandProofs	edge	-	right	refused	leaves the code a choice
+PairAProofs	pair	-	right	refused	leaves the code a choice
+PairBProofs	pair	-	right	refused	leaves the code a choice
+MaskProofs	mask	-	reports	pass
+MaskAloneProofs	mask	-	reports	refused	leaves the code a choice
+MaskOtherProofs	mask	-	reports	refused	leaves the code a choice
+MaskSorryProofs	mask	-	reports	refused	rests on
+LemmaProofs	pair	-	exact	pass
+LemmaProofs	pair	-	either	pass	lemma, names no code

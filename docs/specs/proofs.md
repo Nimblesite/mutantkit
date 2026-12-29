@@ -23,11 +23,12 @@ A third auditor went at `5f9720d` on 29 December 2026, which ran library files a
 
 The same auditor went at `50997aa`. Four proofs with chosen inputs got through behind a full claim about something else (`PickA`, `PickB`, `PickC` and `GapC` in the corpus), and the same trick worked on compiled code (`EmittedPick`). All five are planted and refused now ([PROVER-HOLES]). The auditor tried `PickA` and `GapC` again on `20292bd`, and failed.
 
-`20292bd` let through three more: a range beside chosen inputs (`RangeA`, `RangeB`), and a function type under another name (`RuleA`). In compiled code a range did the same (`EmittedRange`). All are planted and refused now. This line stays until the auditor has tried again.
+`20292bd` let through three more: a range beside chosen inputs (`RangeA`, `RangeB`), and a function type under another name (`RuleA`). In compiled code a range did the same (`EmittedRange`). `554c517`, which caught those, let through claims that skip one input in many: 600 (`SOneN`), every 64th number (`SModN`), 502 to 999 (`SBand`), and a rule for two numbers that is checked only where they are equal (`PairB`). It also refused honest lemmas that name no code. All of them came from trying inputs, so passing no longer depends on that ([PROVER-CHOICE]). All are planted and refused now. This line stays until the auditor has tried again.
 
 Not solved:
 
 - **A proof that only repeats the code: 0 of the 10 planted ones caught** ([PROVER-MIRROR]). MutantKit passes it. Whoever signs a proof has to see it and refuse it.
+- **A reader in a library that looks away from some input.** Whoever signs a claim about a text answers for its reader ([PROVER-CHOICE]).
 
 A line goes only when the auditor has tried that attack again and failed.
 
@@ -206,19 +207,34 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 - **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. In a statement about compiled code, the inputs are the numbers handed to the function that runs it, so a statement that runs a function with inputs and speaks of none of them lists chosen ones. A claim about the text of the code runs nothing and is not one. An assumption that pins an input to one value, `x = 0`, chooses that input too.
 - **A hypothesis the code never checks:** no published method finds this in general, so the Lean check asks for a pointer ([PROVER-GIVEN]).
 
-### Small changes decide a pass [PROVER-SMALL]
+### No other code may meet the claim [PROVER-CHOICE]
 
-Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and still holds for a price that is two too high. So every definition that the passing theorems reach is changed in one place at a time (`src/lean/Small.lean`), and each statement is computed for each change.
+A check that tries inputs finds what it tries. A claim that is exact but for orders of 600 pieces passed every one of them. So a pass needs a proof, and no input is sampled for it: **whatever else meets the claim answers what the shipped code answers.**
 
-- **Refused:** a change that an input shows to be wrong and that no passing theorem of the file catches refuses each theorem that runs that code, itself or through a definition of the proof file.
-- A change that one theorem lets through and another one catches is listed with both names (`LETS`). A complete claim may cover for a partial one beside it.
-- **Undecided, so out:** a change that nobody catches, that no input tells from the code, and that nothing proves to be the same code. A price that is wrong for one order number in ten thousand million looks just so. Each theorem that reaches that code is refused. That hits honest ones too: `x < y` in place of `x ≤ y` in the step of a sort gives the same sorted list, no tactic proves it, and the complete claim about that sort is out. It passed until 29 December 2026, but only beside another theorem that names the step, and a fake could stand there as well.
-- A change that is proved to be the same code in all that the theorem runs is listed as `ALIKE` and refuses nothing: with `count` and 1 as the answers, `count > 0` and `count > 1` are one function. Lean's kernel checks that proof. Where the tactics find none, the proof file may state it as a theorem of its own, such as `mulHigh a b = mulHigh b a`; it is then tried as a step.
+`src/lean/Unique.lean` writes that sentence for each function that a theorem runs. It puts any `g` in the place of the function `f`, takes what the claim says of both, and wants `g x = f x` for every input `x`. Its tactics look for the proof, Lean's kernel checks it, and it may rest on Lean's own three axioms only. `ONLY` lists what is proved and by what.
+
+- **Refused:** a theorem for which nothing proves it (`it leaves the code a choice`). A bound such as `f x ≤ 9` is one, and so is `sum a b = a + b ↔ it fits`, which doesn't say what the code answers when it doesn't fit.
+- **Refused:** a theorem that runs none of the code, such as one about how the emitted IR looks, and one that runs it only on inputs that somebody chose: 0, 1 and 3 rounds of a loop, or `f a a`.
+- **The author can prove it too,** where the tactics can't. For a theorem `reports` about `mode`, that is a theorem beside it, named `reports_only`:
+
+  ```lean
+  theorem reports_only (other : Bool → Int64) (claim : ∀ readonly, /- what `reports` says, with `other` -/) : other = mode
+  ```
+
+  Where the claim has hypotheses, the last line is `∀ inputs, hypotheses → other inputs = mode inputs`. The check compares the statement with the one it wants, and refuses one that rests on `sorry`. Such a theorem is a step: it gets no line of its own.
+- What one theorem leaves open about a function, another one of the file may settle, if it counts itself (`LETS`).
+- **Compiled code** is one function from its inputs and the memory to its answer and the memory. A claim that says nothing of the memory leaves a choice there. A function that gets an address is undecided, so out: nothing says yet whether the memory behind it can hold anything. What the proof file puts around the machine that runs it is opened first.
+- **Code that writes code,** such as a line of IR, can write the same thing in many ways. So a claim about a text settles what a reader makes of it, for every input: `reader text a b = what is meant`, with nothing around it. The reader has to be in a library, not in the proof file, and the output names it. **Whoever signs answers for that reader:** one that looks away from some input hides it, and the tool doesn't see that.
+
+### Small changes show what is noticed [PROVER-SMALL]
+
+Every definition that the passing theorems reach is changed in one place at a time (`src/lean/Small.lean`), and each statement is computed for each change. That is the evidence by name: which breaks of the code make which theorem fail. The last column of `PROOF` counts them, `29 of 31`.
+
+- **It refuses nothing.** Until 29 December 2026 it did, and it was wrong both ways: it passed what no input hit, and it called a claim fake where no input was found.
+- `LETS`: one theorem doesn't notice the change and another one does. `ALIKE`: the change is proved to be the same code. `OUTSIDE`: an assumption rules that input out. `NOT SEEN`: no input was found that shows the change to be wrong. That says nothing about the theorem, because [PROVER-CHOICE] has proved that nothing else meets it.
 - A change that makes a recursion run on for ever is caught: it does not do what the statement says.
-- **Undecided, so out:** a theorem for whose code no change was made. Until 29 December 2026 no change was made in a compiled function of more than eight instructions, because the translator writes a long list as several (`List.append`), and `0 of 0` passed. Found here, planted as `EmittedLong`.
-- The changes are tried in rounds of 500, and all rounds together get seven minutes. When a round or all of them run out of time, each theorem that got this far is undecided, and out: what was not tried was not caught.
+- The changes are tried in rounds of 500, and all rounds together get seven minutes. `NOT TRIED` says when that was not enough.
 - Every whole number written in the code, and both of its neighbours, is an input on every type that holds whole numbers.
-- The last column of `PROOF` counts them: `29 of 31`. Each of the other two has its own line for that theorem, `LETS`, `LET THROUGH`, `ALIKE`, `OUTSIDE` or `UNDECIDED`. **Undecided, so out:** a theorem where one has none.
 
 ### Nothing that somebody else compiled is judged [PROVER-REBUILT]
 
@@ -249,11 +265,7 @@ A statement that holds for `n < 9` says nothing when a caller passes 10. The com
 - **Refused:** a theorem that leaves inputs of a function out, unless another theorem of the file is full about that function and counts itself (`LETS`).
 - A function type under another name (`abbrev Rule := Int64 → Nat`) is unfolded first. A value with functions in it, which nobody can compare, is undecided.
 
-**An input that is there has to say something.** `3 ≤ f x ∧ f x ≤ 9` runs `f` on every input, and holds for each wrong answer that `f` gives elsewhere. So at numbers that nobody wrote down, the function answers what it answers for another input. A theorem that stays true is refused (`takes a wrong answer of`), unless another theorem of the file notices that same swap and counts itself. The numbers come from all statements of the file together, so nobody can write a theorem around them. The other inputs come from the numbers in the code.
-
-- **Compiled code** is asked with the small changes ([PROVER-SMALL]): an instruction in front of the function moves one of its inputs, or crashes there. It is done for each function that a theorem runs itself and each input that is a number. That refuses `n ||| 1` too, because nobody notices a crash at an even number.
-- `OUTSIDE`: a move that an assumption about that input alone rules out. It refuses nothing. An assumption about two inputs together excuses nothing.
-- **Undecided, so out:** a move that nobody notices in a function that also takes an address, or whose module does not say what it takes, because such a function cannot be run here on its own.
+**An input that is there has to say something.** `3 ≤ f x ∧ f x ≤ 9` runs `f` on every input, and holds for wrong answers. [PROVER-CHOICE] refuses that.
 
 ## Mutants made together [PROVER-JOINT]
 

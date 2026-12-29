@@ -503,4 +503,12 @@ def numbers (input : String) : Option (Array Int) :=
   (input.splitOn " ").filter (· != "") |>.toArray.mapM fun word =>
     if word == "true" then some 1 else if word == "false" then some 0 else word.toInt?
 
+/-- The types of the inputs of function number `at_`, when the module says them in one of its names, as in `less(i64,i64)`. -/
+def signature (env : Environment) (module : Name) (at_ : Nat) : Option (List String) :=
+  (((env.getModuleIdxFor? (module ++ `module)).map fun index => env.header.moduleData[index.toNat]!.constNames).getD #[]).toList.firstM fun name => do
+    let .defnInfo info ← env.find? name | none
+    guard (name.getPrefix == module && info.type.isConstOf ``Nat && (info.value.rawNatLit? == some at_ || info.value.nat? == some at_))
+    let [_, inputs] := (name.getString!.splitOn "(") | none
+    return ((inputs.dropRight 1).splitOn ",").filter (· != "")
+
 end Breaks

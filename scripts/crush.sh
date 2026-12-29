@@ -144,6 +144,13 @@ compiled_path=$kit/lib:$work/on
 [ -n "$source" ] || compiled_path=$LEAN_PATH
 crush --list > "$work/theorems"
 [ -s "$work/theorems" ] || { echo "$proofs has no theorem"; exit 1; }
+# [PROVER-CHOICE] A theorem that only says that another one leaves the code no choice is a step of that one. Nobody judges it by itself:
+# its statement is compared with the one that is wanted, and what it rests on is checked with all the others.
+"$kit/bin/unique" steps "$proofs" "${code//,/;}" "$library" "$work/theorems" "$seconds" > "$work/steps" || { echo "nobody knows which theorems are steps of others" >&2; exit 2; }
+cut -f1 "$work/steps" | sort -u > "$work/step"
+grep -vxFf "$work/step" "$work/theorems" > "$work/judged" || true
+mv "$work/judged" "$work/theorems"
+[ -s "$work/theorems" ] || { echo "$proofs has no theorem"; exit 1; }
 
 # Why each refused theorem is refused.
 : > "$work/refused"
@@ -291,8 +298,12 @@ while read -r theorem; do
   echo "$theorem" >> "$work/stamped"
   refuse "$theorem" "$(head -1 "$work/faults")"
 done < "$work/theorems"
+while IFS=$'\t' read -r step theorem _; do
+  fault=$(grep -F -- ": $step " "$work/audit" | sed "s/^.*: $step //" | grep -E "^rests on " | head -1 || true)
+  [ -z "$fault" ] || refuse "$theorem" "its step $step $fault"
+done < "$work/steps"
 # What is wrong with the file and not with one theorem, such as a proof about a copy of the code, is wrong with all of them.
-sed -n 's/^crush: //p' "$work/audit" | awk 'NR == FNR { names[$1] = 1; next } { for (i = 2; i <= NF; i++) if (names[$i] && $(i - 1) ~ /:$/) next; print }' "$work/theorems" - > "$work/whole"
+sed -n 's/^crush: //p' "$work/audit" | awk 'NR == FNR { names[$1] = 1; next } { for (i = 2; i <= NF; i++) if (names[$i] && $(i - 1) ~ /:$/) next; print }' <(cat "$work/theorems" "$work/step") - > "$work/whole"
 if [ -s "$work/whole" ]; then
   sed 's/^/AUDIT /' "$work/whole"
   while read -r theorem; do refuse "$theorem" "$(head -1 "$work/whole")"; done < "$work/theorems"
@@ -302,6 +313,8 @@ fi
 answer=$work/answers/$proofs.answer
 mkdir -p "$work/answers"
 [ -f "$answer" ] || : > "$answer"
+awk -F'\t' 'FILENAME == ARGV[1] { step[$1]; next } !($2 in step)' "$work/step" "$answer" > "$work/kept"
+mv "$work/kept" "$answer"
 # Which inputs a claim about compiled code leaves out, src/lean/Crush.lean asks below.
 if grep -q '^about'$'\t' "$answer" && ! grep -qx compiled "$answer"; then
   # [PROVER-HOLES] `(n < 9 ∧ claim n) ↔ n < 9` says nothing about 10, and no assumption tells.
@@ -314,8 +327,6 @@ if grep -q '^about'$'\t' "$answer" && ! grep -qx compiled "$answer"; then
     refuse "$theorem" "$why"
   done < <(awk -F'\t' -v left="$work/left" '
     $1 == "holds" { full[$3] = full[$3] " " $2 }
-    $1 == "loose" && $5 { print $2 "\t" $3 "\t" $5 > left; next }
-    $1 == "loose" { of[++n] = $2; about[n] = ""; said[n] = "it takes a wrong answer of " $3 ": " $4; next }
     $1 == "hole" || $1 == "undecided" || $1 == "elsewhere" { of[++n] = $2; about[n] = $3; said[n] = ($1 == "hole" ? "it says nothing about some inputs of " $3 ", and no assumption tells: " : $1 == "undecided" ? "nobody knows what it says of some inputs of " $3 ": " : "it asks " $3 " about inputs its author chose and no other: ") $4 }
     END { for (i = 1; i <= n; i++) if (about[i] in full) print of[i] "\t" about[i] "\t" substr(full[about[i]], 2) > left; else if (!told[of[i]]++) print of[i] "\t" said[i] }' "$work/holes")
   # [PROVER-ASSUMPTIONS] Runs that somebody picked, however true, say nothing about the others. That is no stamp: `f [] = 0` can be one
@@ -389,10 +400,36 @@ settle() {
 }
 leaves
 settle
-# [PROVER-SMALL] What passed up to here notices useless code, which is wrong nearly everywhere. It also has to notice code that is wrong
-# in one place: a change that an input shows to be wrong, and that no theorem of the file catches, refuses each theorem about it.
+# [PROVER-CHOICE] What passed up to here notices every wrong answer that somebody tried. A claim can still let through one that nobody
+# tried. So Lean has to prove that whatever else meets the claim answers what the shipped code answers. Without that proof it is out.
+# standing: the theorems that nothing refuses so far.
+standing() { sort "$work/theorems" | comm -23 - <(cut -f1 "$work/refused" | sort -u) > "$work/standing"; }
+standing
+if [ -s "$work/standing" ]; then
+  running=()
+  for ((share = 0; share < jobs; share++)); do
+    "$kit/bin/unique" "ask:$share/$jobs" "$proofs" "${code//,/;}" "$library" "$work/standing" "$seconds" > "$work/unique.$share" 2> "$work/unique.err.$share" & running+=($!)
+  done
+  for ((share = 0; share < jobs; share++)); do
+    wait "${running[share]}" || { tail -3 "$work/unique.err.$share" >&2; echo "nobody knows which theorems of $proofs leave the code a choice" >&2; exit 2; }
+  done
+  cat "$work"/unique.[0-9]* | sort > "$work/unique"
+  sed -n -e 's/^only\t\([^\t]*\)\t\([^\t]*\)\t\(.*\)$/ONLY \1: no other code than \2 meets it, proved by \3/p' "$work/unique"
+  # What one theorem leaves open another one of the file can settle, which has to count itself.
+  while IFS=$'\t' read -r theorem why; do
+    echo "CHOICE $theorem: $why"
+    refuse "$theorem" "$why"
+  done < <(awk -F'\t' -v left="$work/left" '
+    $1 == "only" { full[$3] = full[$3] " " $2; next }
+    { of[++n] = $2; about[n] = $3; said[n] = "it leaves the code a choice: " ($3 == "the code" ? $4 : "other code than " $3 " may meet it, " $4) }
+    END { for (i = 1; i <= n; i++) if (about[i] in full) print of[i] "\t" about[i] "\t" substr(full[about[i]], 2) >> left; else if (!told[of[i]]++) print of[i] "\t" said[i] }' "$work/unique")
+  leaves
+  settle
+fi
+# [PROVER-SMALL] How many wrong versions of the code each theorem that is left notices, by name. None is refused here: that nothing else
+# meets it is proved, so where no input was found that shows a change to be wrong, that says nothing about the theorem.
 : > "$work/small"
-sort "$work/theorems" | comm -23 - <(cut -f1 "$work/refused" | sort -u) > "$work/standing"
+standing
 if [ -s "$work/standing" ]; then
   running=()
   for ((share = 0; share < jobs; share++)); do
@@ -402,9 +439,7 @@ if [ -s "$work/standing" ]; then
   done
   for ((share = 0; share < jobs; share++)); do
     wait "${running[share]}" || { tail -3 "$work/small.err.$share" >&2; echo "the check of small changes did not run" >&2; exit 2; }
-    # What was not tried was not caught: nobody knows what these theorems say of it.
-    ! grep -x STOPPED "$work/small.$share" > /dev/null ||
-      while read -r theorem; do refuse "$theorem" "undecided: the check of small changes stopped: $(tail -1 "$work/small.err.$share")"; done < "$work/standing"
+    ! grep -x STOPPED "$work/small.$share" > /dev/null || echo "NOT TRIED some small changes: $(tail -1 "$work/small.err.$share")"
   done
   awk -F'\t' '$1 != "SMALL" { print; next } !seen[$2]++ { order[++n] = $2 } { made[$2] += $3; caught[$2] += $4 }
     END { for (i = 1; i <= n; i++) print "SMALL\t" order[i] "\t" made[order[i]] "\t" caught[order[i]] }' "$work"/small.[0-9]* > "$work/small"
@@ -416,26 +451,11 @@ if [ -s "$work/standing" ]; then
       break
     done
   done < "$work/left"
-  awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
-    $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
-    $1 == "UNDECIDED" { print "  UNDECIDED " $2 ": " $3 ", " $4 ", nobody catches it, and nothing proves that it is the same code" }
+  awk -F'\t' '$1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
+    $1 == "THROUGH" || $1 == "UNDECIDED" { print "  NOT SEEN " $2 ": " $3 ", " $4 ": no input was found that shows it to be wrong, and nothing proves that it is the same code" }
     $1 == "OUTSIDE" { print "  OUTSIDE " $2 ": " $3 ", " $4 ": an assumption rules that input out" }
     $1 == "ALIKE" { print "  ALIKE " $2 ": " $3 ", " $4 ": proved to be the same code" }' "$work/small"
-  while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
-    awk -F'\t' '$1 == "THROUGH" { if (!n[$2]++) { first[$2] = $3 ", " $4; order[++k] = $2 } }
-      $1 == "UNDECIDED" { if (!u[$2]++) { open[$2] = $3 ", " $4; left[++m] = $2 } }
-      END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]]
-        for (i = 1; i <= m; i++) print left[i] "\tundecided: nobody catches " u[left[i]] " small changes, and nothing proves that they are the same code, such as " open[left[i]] }' "$work/small")
-  # A theorem that no change was made for has not been asked anything.
-  while IFS=$'\t' read -r theorem; do refuse "$theorem" "undecided: no small change was made in the code that it runs"; done < <(
-    awk -F'\t' '$1 == "SMALL" && $3 == 0 { print $2 }' "$work/small")
-  # Every change is caught, or one of the lines above says for this theorem what became of it.
-  while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
-    awk -F'\t' '$1 == "SMALL" { open[$2] += $3 - $4; next } { open[$2]-- }
-      END { for (theorem in open) if (open[theorem] != 0) print theorem "\tundecided: nobody says what became of " open[theorem] " small changes" }' "$work/small")
 fi
-leaves
-settle
 # A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.
 # The last column counts the small changes: `caught of made`.
 awk -F'\t' '

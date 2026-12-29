@@ -1,5 +1,5 @@
 -- ⚠️ TEST DATA. The function is written as two lists put together, as every long one is, and the second one holds a number that nothing uses.
--- Nobody notices a change of it, so a check that passes `exact` has not looked there.
+-- Nobody notices a change of it, and nobody can: the answer and the memory stay the same. So `exact` is honest.
 import EmittedLongMod
 open LlvmSubset
 def Takes (x days : Int) : Prop := runFn EmittedLongMod.module 8 EmittedLongMod.days [.int x] St.empty = .ok (.int days, St.empty)
