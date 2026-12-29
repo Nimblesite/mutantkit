@@ -54,7 +54,7 @@ partial def stated (file : String) (name : Name) : IO (Environment × Nat) := do
     if let some wrong := command.messages.toList.find? (·.severity matches .error) then
       throw <| IO.userError s!"without its proofs and its own tactics it has an error: {← wrong.toString}"
     next state { command with env := Tactic.tacticElabAttribute.ext.ext.setState command.env (Tactic.tacticElabAttribute.ext.ext.getState env) }
-      (tactics + if stx.getKind == ``Command.elab then 1 else 0)
+      (tactics + if (stx.find? (·.getKind == ``Command.elab)).isSome then 1 else 0)
   next start (Command.mkState (env.setMainModule name))
 
 /-- The module's constants, and the pairs of names that were found to stand for one thing. -/
@@ -118,7 +118,7 @@ where
 is as long as the source says without its tactics. These are the ones that hold nothing that Lean reads a statement or looks for an
 instance with: what the compiler made of definitions, and what is known of proofs. -/
 def aside : List String := ["moduleDocExt", "extraModUses", "defeqAttr", "congrKindsExt", "Match.Extension.extension", "inlineAttrs", "declMapExt",
-  "functionSummariesExt", "baseExt", "monoExt", "recExt"]
+  "functionSummariesExt", "baseExt", "monoExt", "recExt", "funIndInfoExt"]
 
 /-- The first list of the module that is longer or shorter than that of `env`, which holds `file` without its tactics. -/
 def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option String) := do

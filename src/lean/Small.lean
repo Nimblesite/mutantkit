@@ -1,7 +1,7 @@
 import Edits
 import Copies
 /-!
-# What the theorems of a file say of code with one small thing changed in it [OPERATOR-KINDS] [PROVER-FAMILY]
+# What the theorems of a file say of code with one small thing changed in it [PROVER-SMALL] [PROVER-FAMILY]
 
 `lean --run Small.lean full|brief <proof module> <code module>[;<code module>...] <theorem>...`, with the theorems that every other check
 let pass. Useless code is wrong nearly everywhere. A theorem about a remainder notices that, and holds for a price that is two too

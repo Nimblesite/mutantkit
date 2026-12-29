@@ -293,7 +293,7 @@ while read -r theorem; do refuse "$theorem" "undecided: it names the code only b
 # `Given fits: runtime/list.c#osp_list_grow`, or the theorem that does. Either has to be there, and that theorem has to count itself.
 : > "$work/leans"
 # there FILE FUNCTION: whether the shipped file has that name anywhere but in a comment.
-there() { [ -n "$2" ] && [ -f "$root/$1" ] && grep -vE '^[[:space:]]*(//|/?\*|--|#[^a-z]|\(\*)' "$root/$1" | sed 's#//.*##; s#/\*.*\*/##' | grep -qwF -- "$2"; }
+there() { case "$1" in /* | *..*) return 1 ;; esac; [ -n "$2" ] && [ -f "$root/$1" ] && "$kit/bin/defines" "$root/$1" "$2"; }
 while IFS=$'\t' read -r theorem name says backing; do
   if [ -n "$backing" ]; then
     printf 'GIVEN\t%s\t%s\t%s\n' "$theorem" "$name" "$backing"
@@ -336,7 +336,7 @@ settle() {
   while IFS=$'\t' read -r theorem on; do refuse "$theorem" "its comment names$on for what it assumes, and that is no theorem here that counts"; done < "$work/stand"
 }
 settle
-# [OPERATOR-KINDS] What passed up to here notices useless code, which is wrong nearly everywhere. It also has to notice code that is wrong
+# [PROVER-SMALL] What passed up to here notices useless code, which is wrong nearly everywhere. It also has to notice code that is wrong
 # in one place: a change that an input shows to be wrong, and that no theorem of the file catches, refuses each theorem about it.
 : > "$work/small"
 sort "$work/theorems" | comm -23 - <(cut -f1 "$work/refused" | sort -u) > "$work/standing"

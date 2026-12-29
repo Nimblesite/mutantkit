@@ -435,6 +435,11 @@ unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat
       unless (List.range last).any (kernel mix) do found := (label mix, if whole then "true" else "undecidable") :: found
   return if found.isEmpty then [(s!"{tried.length} mixes", "false")] else found.reverse
 
+/-- Whether `statement`, spelled out, holds what Lean writes to show that a recursion ends. That is no code: neither compiled nor run. -/
+def recurs (statement : Expr) : Bool := statement.getUsedConstants.any fun
+  | .str _ last => ["brecOn", "rec", "fix", "binductionOn"].contains last
+  | _ => false
+
 /-- [PROVER-JOINT] What one theorem accepts when any of the shipped definitions that it names are useless, each in a way of its
 own: `mix<TAB>answer`. Definitions of the proof files that hide shipped code are spelled out, unless Lean can only decide the
 statement as it is written. `count` gets how many mixes were made, and how many of them an input showed to be wrong. -/
@@ -444,7 +449,7 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
   if let some name := buried then return [(s!"{name} names shipped code out of sight", "undecidable")]
   let env ← getEnv
   let out ← (spelledOut shipped statement).run' hidden
-  let first ← mixing shipped out known idle
+  let first ← if recurs out then pure none else mixing shipped out known idle
   if first.isNone || first.any (·.all.isEmpty) then
     if let some chosen ← behindWords shipped statement known then
       let some wanted := chosen.groups.mapM (mixes (most true) (chosen.all.map (·.2)) ·) | return [("too many ways to be useless together to try them all", "undecidable")]

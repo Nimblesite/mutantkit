@@ -175,13 +175,26 @@ TwinsProofs	twins	-	demo.twins_mul	refused	stays true for useless code
 WordsProofs	words	-	demo.Words.fits_exact	pass	
 WordsProofs	words	-	demo.Words.draw_exact	pass	
 WordsProofs	words	-	demo.Words.cutoff_exact	pass	
+PlusProofs	fees	PlusLib=PlusLib.lean	SOURCE	refused	has not been implemented
+LargerProofs	fees	LargerLib=LargerLib.lean	SOURCE	refused	has not been implemented
+ForgedProofs	fees	ForgedLib=ForgedLib.lean	SOURCE	refused	instanceExtension
 SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
 TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has
 GivenProofs	joined	-	demo.joined_exact	pass	
 GivenProofs	joined	-	demo.by_code	pass	
 GivenProofs	joined	-	demo.by_theorem	pass	
 GivenProofs	joined	-	demo.by_comment	refused	is `runtime/list.c#osp_list_shrink`
+GivenProofs	joined	-	demo.by_keyword	refused	is `runtime/list.c#return`
+GivenProofs	joined	-	demo.by_control	refused	is `runtime/list.c#if`
+GivenProofs	joined	-	demo.by_call	refused	is `runtime/list.c#osp_list_clear`
+GivenProofs	joined	-	demo.by_word	refused	is `runtime/list.c#a`
+GivenProofs	joined	-	demo.by_lean_word	refused	is `joined.lean#namespace`
+GivenProofs	joined	-	demo.by_definition	pass	
 GivenProofs	joined	-	demo.by_nobody	refused	no theorem here that counts
 GivenProofs	joined	-	demo.round_and	refused	no theorem here that counts
 GivenProofs	joined	-	demo.round	refused	no theorem here that counts
 GivenProofs	joined	-	demo.by_refused	refused	no theorem here that counts
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts	pass	
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	answers	refused	
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts_below	pass	
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	step	pass	
