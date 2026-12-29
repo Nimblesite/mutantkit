@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # [PROVER-EMPTY] [PROVER-JOINT] Is each theorem of a compiled Lean proof module real, or does it stay true for useless code?
-#   LEAN_PATH=<compiled modules> scripts/crush.sh <proof module> <code module>[,<code module>...] [option...]
-#     --source <file.lean>       the source of the proof module: it is judged, and the module has to say the same [PROVER-SOURCE]
-#     --library <module>[=<file.lean>][,...]   modules of lemmas that the proofs may stand on, judged like the proofs when --source is
+#   scripts/crush.sh <proof module> <code module>=<file.lean>[,...] --source <file.lean> [option...]
+#     --source <file.lean>       the source of the proof module. Each source is compiled again here [PROVER-REBUILT]. Without it, what
+#                                LEAN_PATH holds is judged as it is, and a pass says nothing about any source [PROVER-SOURCE]
+#     --library <module>=<file.lean>[,...]     modules of lemmas that the proofs may stand on
 #     --unfit <module>[,...]     modules that no proof may stand on
 #     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer
 #     --seconds <n>              how long one question may take
@@ -19,7 +20,7 @@
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: crush.sh <proof module> <code module>[,...] [--source <file>] [--library <module>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--verdicts]" >&2; exit 2; }
+usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--verdicts]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes jobs=""
 shift 2
@@ -72,18 +73,43 @@ judged() {
   exit 1
 }
 IFS=, read -ra lemmas <<< "$library"
+IFS=, read -ra shipped <<< "$code"
 library=$(IFS=,; echo "${lemmas[*]%%=*}")
+code=$(IFS=,; echo "${shipped[*]%%=*}")
+# [PROVER-REBUILT] A lemma file can run code while Lean compiles it, and put other code in the place of what ships. So nothing that
+# somebody else compiled is judged: this compiles each source again, behind walls, and what LEAN_PATH held is not looked at.
+# rebuilt MODULE=FILE...: makes `$work/on` out of the results.
+rebuilt() {
+  local status=0 module file
+  "$here/rebuild.sh" "${MUTANTKIT_REBUILT:-$work/rebuilt}" "$jobs" "$@" > "$work/built" 2> "$work/built.err" || status=$?
+  if [ "$status" = 1 ]; then
+    printf 'SOURCE\t%s\t%s\n' "$proofs" "$(paste -sd' ' "$work/built.err" | cut -c1-400)"
+    echo "Verdict: Bullshit Proof ($proofs)"
+    exit 1
+  fi
+  [ "$status" = 0 ] || { cat "$work/built.err" >&2; exit 2; }
+  while IFS=$'\t' read -r module file; do
+    mkdir -p "$(dirname "$work/on/${module//.//}")"
+    ln -sf "$file" "$work/on/${module//.//}.olean"
+  done < "$work/built"
+}
 if [ -n "$source" ]; then
-  IFS=, read -ra known <<< "$code"
-  known+=("${lemmas[@]%%=*}")
-  trusted=
-  for lemma in "${lemmas[@]}"; do
-    [ "$lemma" != "${lemma#*=}" ] || { trusted+=" $lemma"; continue; }
-    judged compiles --library "${lemma#*=}"
-    judged stated "${lemma#*=}" "${lemma%%=*}" "${known[@]}"
+  for one in "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}; do
+    [ "$one" != "${one#*=}" ] || { echo "nobody showed the source of $one, so there is no verdict: write $one=<file.lean>" >&2; exit 2; }
   done
-  [ -z "$trusted" ] || echo "TRUSTED:$trusted. Nobody showed their sources to this run."
+  export LEAN_PATH=$kit/lib:$work/on
+  rebuilt "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}
+  known=("${shipped[@]%%=*}" ${lemmas[@]+"${lemmas[@]%%=*}"})
+  # Each one before anything loads it.
+  while IFS=$'\t' read -r module _; do
+    for one in "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}; do
+      [ "${one%%=*}" = "$module" ] || continue
+      judged compiles --library "${one#*=}"
+      judged stated "${one#*=}" "$module" "${known[@]}"
+    done
+  done < "$work/built"
   judged compiles "$source"
+  rebuilt "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"} "$proofs=$source"
   judged stated "$source" "$proofs" "${known[@]}"
 fi
 crush --list > "$work/theorems"

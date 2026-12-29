@@ -4,7 +4,7 @@ none of what it looks for is run. A word in a comment or a string is no keyword,
 behind walls [PROVER-SOURCE].
 
 `lean --run Compiles.lean FILE… [--library FILE…]`, with the compiled imports on LEAN_PATH. Proofs stand on the files after
-`--library`: those may hold tactics written with `elab`. -/
+`--library`: those may hold tactics written with `elab`, each behind a word of its own. rebuild.sh compiles all of them behind walls. -/
 import Lean
 open Lean Elab Parser
 
@@ -135,6 +135,21 @@ def itself? (library : Bool) (types : List String) (stx : Syntax) : Option Strin
     else none
   | _ => none
 
+/-- What is wrong with the tactic `stx` that a library writes with `elab`. The judge reads statements with Lean's own words, so none of those
+may run code of a library: a tactic needs a first word that Lean has no use for, and nothing but tactics can be written so. -/
+def takesOver? (known : String → Bool) (stx : Syntax) : Option String :=
+  if stx.getKind == ``Command.elab_rules then some "`elab_rules` can change what a word of Lean does"
+  else if stx.getKind != ``Command.elab then none
+  else
+    let word := (stx.find? (·.getKind == ``Parser.Syntax.atom)).bind (·[0].isStrLit?) |>.map (·.trim)
+    let tactic := (stx.find? (·.getKind == ``Command.elabTail)).any fun tail => tail[1].getId == `tactic
+    match word with
+    | none => some "an `elab` without a word of its own can change what Lean does with any other"
+    | some word =>
+      if !tactic then some s!"`elab \"{word}\"` writes no tactic, and nothing else may run code of a library"
+      else if word.isEmpty || !(word.all fun c => c.isAlphanum || c == '_') || known word then
+        some s!"`elab \"{word}\"` takes a word that Lean already has" else none
+
 /-- The first thing in `stx` that runs code of the file, or may, with the place it stands at. -/
 partial def problem? (library : Bool) (types : List String) (stx : Syntax) : Option (String × Option String.Pos.Raw) :=
   match itself? library types stx with
@@ -163,11 +178,18 @@ partial def problem (library : Bool) (file : String) : IO (Option String) := do
   let (header, start, messages) ← parseHeader input
   let (env, messages) ← processHeader header {} messages input
   if messages.hasErrors then return some s!"{file}: Lean can't read its imports, so nothing here knows what it runs"
+  -- Most words of a tactic are no words outside one, so they stand in the table of their kind and not among the tokens.
+  let lean ← importModules #[{ module := `Lean }] {} (loadExts := true)
+  let known := fun word => ((Parser.getTokenTable lean).find? word).isSome ||
+    (Parser.parserExtension.getState lean).categories.foldl (init := false) fun found _ kind => found || kind.tables.leadingTable.contains (Name.mkSimple word)
   let rec next (types : List String) (state : ModuleParserState) (command : Command.State) : IO (Option String) := do
     let scope := command.scopes.head!
     let (stx, state, messages) := parseCommand input
       { env := command.env, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
     if messages.hasErrors then return some s!"{at_ state.pos}: Lean can't parse this, so nothing here knows what it runs"
+    if library then
+      if let some what := (stx.find? (fun one => [``Command.elab, ``Command.elab_rules].contains one.getKind)).bind (takesOver? known) then
+        return some s!"{at_ stx.getPos?}: {what}. Give it a word of its own, or do its work outside the proof files."
     if let some (what, place) := command? library types stx then
       return some s!"{at_ place}: {what}. Delete it, or do its work outside the proof files."
     if isTerminalCommand stx then return none

@@ -99,7 +99,7 @@ Maps	Trees	sorted_map=sorted_map.lean	in_value	refused	and its comment names not
 Maps	Trees	sorted_map=sorted_map.lean	in_claim	refused	and its comment names nothing in the code that makes that true
 Maps	Trees	sorted_map=sorted_map.lean	in_shipped	refused	and its comment names nothing in the code that makes that true
 Maps	Trees	sorted_map=sorted_map.lean	in_namesake	refused	and its comment names nothing in the code that makes that true
-Maps	Trees	sorted_map=sorted_map.lean	open_ty	pass	
+Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	small changes of the code get through
 Bound	Rules32	-	Bounded.low	refused	is about nothing in
 ByNativeDecide	Shipped	-	SOURCE	refused	`native_decide` runs code
 ByDecideNative	Shipped	-	SOURCE	refused	runs code
@@ -142,7 +142,7 @@ WhileMacro	Shipped	-	SOURCE	refused	a macro that works out what it writes runs c
 WhileElab	Shipped	-	SOURCE	refused	`elab` runs code
 WhileCommandElab	Shipped	-	SOURCE	refused	nothing here knows whether `@[command_elab]`
 Tactics	Shipped	-	SOURCE	refused	runs code
-EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends	refused	stays true for useless code
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends	refused	undecided
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_behind	refused	undecided: it names the code only behind words of the proof files
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_well	refused	stays true for useless code
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	ends	pass	
@@ -175,3 +175,5 @@ TwinsProofs	twins	-	demo.twins_mul	refused	stays true for useless code
 WordsProofs	words	-	demo.Words.fits_exact	pass	
 WordsProofs	words	-	demo.Words.draw_exact	pass	
 WordsProofs	words	-	demo.Words.cutoff_exact	pass	
+SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
+TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has

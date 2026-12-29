@@ -12,7 +12,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 kit=$work/pack/$name
 "$here/scripts/build-crusher.sh" "$kit"
-cp "$here/scripts/crush.sh" "$here/LICENSE" "$here/NOTICE.md" "$kit/"
+cp "$here/scripts/crush.sh" "$here/scripts/rebuild.sh" "$here/LICENSE" "$here/NOTICE.md" "$kit/"
 echo "$version" > "$kit/VERSION"
 tar -C "$work/pack" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - "$name" | gzip -n > "$out/$name.tar.gz"
 (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
