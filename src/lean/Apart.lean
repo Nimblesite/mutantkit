@@ -60,12 +60,23 @@ partial def reached (env : Environment) (shipped : List Name) (e : Expr) (seen :
       | some (.defnInfo info) => reached env shipped info.value (seen.push name)
       | _ => seen
 
+/-- What `apartOne` said of a copy of a definition: many theorems of a file let the same one through. A copy that ran out of time is
+not in it, because the next theorem may have more of it left. -/
+abbrev Said := IO.Ref (List ((Name × String) × Apart))
+
+def apartOnce (said : Said) (shipped : List Name) (names : Array Name) (code copy : String) : MetaM Apart := do
+  let key := ((names.find? (·.getString! == code)).getD .anonymous, copy)
+  if let some (_, known) := (← said.get).find? (·.1 == key) then return known
+  let found ← apartOne shipped names code copy
+  said.modify ((key, found) :: ·)
+  return found
+
 /-- One wrong copy is enough. A mix is the same code only when each of its copies is. -/
-def apart (shipped : List Name) (thm : Name) (mix : String) : MetaM Apart := do
+def apart (told : Said) (shipped : List Name) (thm : Name) (mix : String) : MetaM Apart := do
   let names := reached (← getEnv) shipped (← getConstInfo thm).type
   let mut said := Apart.undecided s!"{mix} names no copy"
   for (code, copy) in partsOf mix do
-    match ← apartOne shipped names code copy, said with
+    match ← apartOnce told shipped names code copy, said with
     | .wrong input, _ => return .wrong input
     | .undecided why, _ => said := .undecided why
     | .same how, .undecided _ => if (partsOf mix).head? == some (code, copy) then said := .same how
@@ -79,10 +90,11 @@ def Apart.line : Apart → String
 
 /-- Each line within its own time. -/
 def apartAll (clock : Clock) (seconds : Nat) (shipped : List Name) (names : Array Name) (lines : List String) : MetaM Unit := do
+  let told : Said ← IO.mkRef []
   for line in lines do
     let [thm, mix] := line.splitOn "\t" | continue
     let some name := names.find? (fun one => toString (privateToUserName one) == thm) | continue
-    let said ← inTime clock seconds (.undecided s!"it stopped, or used up its {seconds} seconds of steps") (apart shipped name mix)
+    let said ← inTime clock seconds (.undecided s!"it stopped, or used up its {seconds} seconds of steps") (apart told shipped name mix)
     IO.println s!"{said.line.replace "\n" " "}\t{thm}\t{mix}"
 
 unsafe def runApart (proofs : Name) (shipped : List Name) (seconds : Nat) : IO Unit := do

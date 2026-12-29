@@ -181,7 +181,9 @@ done < "$work/theorems"
 # What osprey's judge cannot decide gets the second look. Nothing is assumed either way [PROVER-UNDECIDED]. Whatever the second look
 # finds, a theorem that names the code is refused then. When only the verdict is wanted, it says which theorems do and tries no break.
 if [ -s "$work/open" ]; then
-  crush --theorems "$work/open" --useless-only ${family:+--seconds "$seconds"} $([ -n "$family" ] || echo --names-only) > "$work/second" || true
+  how=(--seconds "$seconds")
+  [ -n "$family" ] || how=(--names-only)
+  crush --theorems "$work/open" --useless-only "${how[@]}" > "$work/second" || true
   grep -vE '^SMALL EDITS NOT MADE|theorems: ' "$work/second" || true
   # A lemma that names no code is not refused here: whether real code refers to it is another check [PROVER-REAL].
   wanted=$(wc -l < "$work/open")
