@@ -542,6 +542,10 @@ unsafe def run (given : Array Int) (module : Name) (codes : List Name) (sound : 
   let some code := codes.head? | throwError "no definition is named"
   sampleSource code
   sampleRuns
+  -- A module of emitted IR has two names for each function, with and without what it takes. Either one stands for both.
+  let codes := codes.flatMap fun code => match functionOf env code, env.getModuleIdxFor? code with
+    | some func, some home => code :: env.header.moduleData[home.toNat]!.constNames.toList.filter fun name => functionOf env name == some func
+    | _, _ => [code]
   let shown := fun (name : Name) => (privateToUserName name).toString (escape := false)
   let mut asked := []
   for name in env.header.moduleData[index.toNat]!.constNames do

@@ -31,7 +31,7 @@ Two others did. A claim ran a function without its name where it ran: by the bar
 
 `d211521` let through a file that only had the right name. `LlvmSubset/Extra.lean` got the module, threw it away and answered from the number (`thrown_away`), and `LlvmSubset/Orders.lean` held the chosen inputs (`in_the_folder`). Now a definition is the machine for what it does ([PROVER-CHOICE]). The auditor tried again on `66ffc8c`, and failed.
 
-`66ffc8c` let through the oldest fake there is, a handwritten copy (`typed_copy`): a definition in that folder threw the module away and ran a body that its author had typed, which was equal to the shipped one that day. Now it has to run the body of whatever module it gets. This line stays until the auditor has tried again.
+`66ffc8c` let through the oldest fake there is, a handwritten copy (`typed_copy`): a definition in that folder threw the module away and ran a body that its author had typed, which was equal to the shipped one that day. Now it has to run the body of whatever module it gets. The auditor tried that and three runners that spare one input again on `ff30597`, and failed.
 
 Not solved:
 
@@ -410,6 +410,16 @@ Mutation testing in industry is tuned to be cheap and useful to a reviewer ([Pet
 | One mutant per line, only changed lines, arid code skipped ([Petrovic2018]) | Offered for pull requests, never the basis of a claim about the whole |
 | A person marks a mutant as equivalent | Only a proof or an exhaustive check does ([PROVER-EQUIVALENT]) |
 | A fixed threshold, such as 80% | The benchmark is zero survivors, named file by file ([SCORE-ZERO]); a whole large project comes later ([PROVER-SCOPE]) |
+
+## Running a signer's break again [PROVER-SIGNER]
+
+Whoever signs a proof brings a break of the shipped code and an input. `bin/breaks` of the kit says on every run what they show. The broken code is compiled beside the proof file, which stays as it was compiled.
+
+- `breaks --answer INPUT MODULE FUNCTION`: what the function answers for that input. It has to be another answer on the broken code.
+- `breaks --near INPUT PROOF FUNCTION THEOREM`: `false` when the theorem is wrong on the broken code for these numbers. Nothing at all when it doesn't name the function.
+- **Compiled code:** the function goes by its name, with or without what it takes (`next`, `next(i64)`). It runs in `LlvmSubset.runFn` from the empty memory, on numbers and flags. A fault is no answer. **A function that gets or hands back an address has no input that a signer could write down, so its proofs can't be signed yet.**
+
+`scripts/check-answers.sh` asks both of shipped and of broken code. How the broken code comes from the patched source is the user's build.
 
 ## When we can depend on it [PROVER-DEPEND]
 

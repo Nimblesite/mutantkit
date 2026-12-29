@@ -62,9 +62,39 @@ unsafe def written (answer : Expr) : MetaM String := do
   let text ← evalExpr (List String) (← mkAppM ``List #[mkConst ``String]) (← mkListLit (mkConst ``String) [← mkAppM ``reprStr #[answer]])
   return " ".intercalate ((text.head!.splitOn "\n").map (·.trim))
 
+/-- `types<TAB>answer` of a function of emitted IR: it runs on numbers and flags alone, from the empty memory. An address has no number that
+a signer could write down, and a run that faults or hands back an address answers nothing. -/
+partial def ranFor (code : Name) (types : List String) (given : Array Int) : MetaM String := do
+  if let some type := types.find? (!["i1", "i64"].contains ·) then throwError "{code} takes a value of the type {type}, and only numbers and flags can be named"
+  unless types.length == given.size do throwError "{code} takes {types.length} values, and the signature names {given.size}"
+  let env ← getEnv
+  let values ← (types.zip given.toList).mapM fun (type, one) => do
+    let least : Int := if type == "i1" then 0 else -(2 ^ 63)
+    unless least ≤ one && one < (if type == "i1" then 2 else 2 ^ 63) do throwError "{one} is no {type}"
+    return mkApp (mkConst `LlvmSubset.Val.int) (toExpr one)
+  let run ← mkAppM `LlvmSubset.runFn #[mkConst (code.getPrefix ++ `module), mkNatLit 128, mkConst code, ← mkListLit (mkConst `LlvmSubset.Val) values, mkConst `LlvmSubset.St.empty]
+  let work := fun (one : Expr) => match Kernel.whnf env {} one with
+    | .ok one => pure one
+    | _ => throwError "Lean cannot work out {code}"
+  let some (_, _, pair) := (← work run).app3? ``Except.ok | throwError "{code} runs into a fault"
+  let answer ← work (← mkAppM ``Prod.fst #[pair])
+  let shown ← match answer.getAppFnArgs with
+    | (`LlvmSubset.Val.int, #[number]) => plain code number (mkConst ``Int)
+    | (`LlvmSubset.Val.pair, #[number, flags]) => pure ((← plain code number (mkConst ``Int)) ++ (← marks work flags))
+    | _ => throwError "{code} answers no number and no flag"
+  return s!"{" ".intercalate types}\t{" ".intercalate shown}"
+where
+  marks (work : Expr → MetaM Expr) (flags : Expr) : MetaM (List String) := do
+    let some (_, one, rest) := (← work flags).app3? ``List.cons | return []
+    return (← plain code one (mkConst ``Bool)) ++ (← marks work rest)
+
 /-- `types<TAB>answer` of the definition `code` for these numbers, one for each parameter, or for each field of a record. -/
 unsafe def answered (code : Name) (given : Array Int) : MetaM String := do
   let info ← getConstInfo code
+  if let some func := functionOf (← getEnv) code then
+    if (← getEnv).contains `LlvmSubset.Module then
+      let some types := signature (← getEnv) code.getPrefix ((func.getString!.drop 2).toNat!) | throwError "the names of {code.getPrefix} do not say what {code} takes"
+      return ← ranFor code types given
   sampleSource code
   forallTelescope info.type fun parameters answers => do
     let mut values := #[]
