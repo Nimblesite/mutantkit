@@ -77,28 +77,40 @@ partial def value (type : Expr) (numbers : List Int) : MetaM (Expr × List Int) 
 
 /-- `e` with `answer` in the place of every run of `code` on `arguments`, from the inside out: what `e` is when the function is wrong
 for these arguments and right for all others. -/
-partial def wrongAt (env : Environment) (code : Name) (arguments : Array Expr) (answer e : Expr) : Expr := e.replace fun part => do
-  guard (part.isAppOfArity code arguments.size && !part.hasLooseBVars)
-  let given := part.getAppArgs.map (wrongAt env code arguments answer)
-  let same := (given.zip arguments).all fun (one, other) => (Kernel.isDefEq env {} one other).toOption == some true
-  return if same then answer else mkAppN part.getAppFn given
+partial def wrongAt (env : Environment) (code : Name) (arguments : Array Expr) (answer e : Expr) : Expr :=
+  if (e.find? (·.isConstOf code)).isNone then e
+  else e.replace fun part => do
+    guard (part.isAppOfArity code arguments.size && !part.hasLooseBVars)
+    let given := part.getAppArgs.map (wrongAt env code arguments answer)
+    let same := (given.zip arguments).all fun (one, other) =>
+      one == other || (Kernel.isDefEq env {} one other).toOption == some true
+    return if same then answer else mkAppN part.getAppFn given
+
+/-- Whether `e` contains an application of `code` inside the arguments of another application of `code`. -/
+def hasNestedCode (code : Name) (arity : Nat) (e : Expr) : Bool :=
+  (e.find? fun part =>
+    part.isAppOfArity code arity &&
+    part.getAppArgs.any fun arg => (arg.find? (·.isConstOf code)).isSome).isSome
 
 /-- How much Lean may do for one claim, in small allocations. A list of 10^18 cells ends no run. -/
 def effort : USize := 200000
 
-/-- What Lean works out of a claim without inputs: whether it holds. The kernel adds up its effort for each thread and never starts
-again, so each claim gets a thread of its own. On a shared one, every claim after the first few thousand would be undecided. -/
-unsafe def holds (compiled : Bool) (claim : Expr) : MetaM (Option Bool) := do
-  let some test ← observing? (mkDecide claim) | return none
-  if compiled then return ← observing? (evalExpr Bool (mkConst ``Bool) test (safety := .unsafe))
-  let env := (← getEnv).toKernelEnv
+/-- Evaluates a closed `Bool` decision term in Lean's kernel on a fresh thread so each claim has the exact `effort` budget. -/
+def evalKernelBool (env : Kernel.Environment) (test : Expr) : Option Bool :=
   -- With the claim on the left, the kernel works it out before it compares.
   let isTrue := fun (one : Expr) => env.addDeclCore effort (.thmDecl { name := `Holes.answer, levelParams := [], type := mkApp3 (mkConst ``Eq [1]) (mkConst ``Bool) one (mkConst ``Bool.true), value := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) one }) none
   let said := Task.spawn (prio := .dedicated) fun _ => match isTrue test with
     | .ok _ => some true
     | .error (.declTypeMismatch ..) => if (isTrue (mkApp (mkConst ``Bool.not) test)).toOption.isSome then some false else none
     | _ => none
-  return said.get
+  said.get
+
+/-- What Lean works out of a claim without inputs: whether it holds. The kernel adds up its effort for each thread and never starts
+again, so each claim gets a thread of its own. On a shared one, every claim after the first few thousand would be undecided. -/
+unsafe def holds (compiled : Bool) (claim : Expr) : MetaM (Option Bool) := do
+  let some test ← observing? (mkDecide claim) | return none
+  if compiled then return ← observing? (evalExpr Bool (mkConst ``Bool) test (safety := .unsafe))
+  return evalKernelBool (← getEnv).toKernelEnv test
 
 /-- What one wrong answer shows. -/
 inductive Seen where
@@ -130,10 +142,20 @@ unsafe def says (compiled : Bool) (assumed : List Expr) (claim : Expr) : MetaM S
 
 /-- Everything of `type` in the claim that holds no variable, and the numbers written there. -/
 def inClaim (type claim : Expr) : MetaM (List Expr × List Int) := do
+  let wantNat := type.isConstOf ``Nat
+  let wantStr := type.isConstOf ``String
+  let wantSort := type.isSort
   let found ← IO.mkRef ([], [])
   Meta.forEachExpr' claim fun part => do
-    if let .lit (.natVal n) := part then found.modify fun (parts, numbers) => (parts, Int.ofNat n :: numbers)
-    if !part.hasFVar && (← observing? (inferType part)) == some type then found.modify fun (parts, numbers) => (part :: parts, numbers)
+    if let .lit (.natVal n) := part then
+      found.modify fun (parts, numbers) => (parts, Int.ofNat n :: numbers)
+      if !wantNat then return true
+    else if let .lit (.strVal _) := part then
+      if !wantStr then return true
+    else if part.isSort && !wantSort then
+      return true
+    if !part.hasFVar && (← observing? (inferType part)) == some type then
+      found.modify fun (parts, numbers) => (part :: parts, numbers)
     return true
   let (parts, numbers) ← found.get
   return (parts.eraseDups.take 16, numbers.eraseDups.take 8)
@@ -155,17 +177,114 @@ partial def nearby (right : Expr) (numbers : List Int) : MetaM (List Expr) := do
   let next ← (← near 1).bindM fun one => observing? (mkAppM ``HAdd.hAdd #[right, one])
   return next.toList ++ (← numbers.filterMapM near)
 
-/-- Wrong answers where `right` is the right one: next to it, at the ends of its type, whatever the claim itself speaks of, and
-samples. -/
-def wrongAnswers (right claim : Expr) (point : Int) : MetaM (List Expr) := do
+/-- Fast definitional-inequality test against `right`, avoiding redundant WHNF of `right` and
+    skipping function-field comparison whenever a scalar record field already distinguishes them
+    or when all other fields are literally projections of `right`. -/
+def differsFrom (env : Environment) (typeR right : Expr) (point : Int) (recInfo? : Option (Name × Array Expr))
+    (rightWhnfRef : IO.Ref (Option Expr)) (rightFields : Array (Option Expr))
+    (rightArgsRef : IO.Ref (Option (Array Expr))) (one : Expr) : IO Bool := do
+  if one == right then return false
+  if let some (made, fields) := recInfo? then
+    let typeName := typeR.constName!
+    -- Fast path A: `nearby` record where only one field changed and all others are `Expr.proj typeName j right`.
+    if one.isAppOfArity made fields.size then
+      let args := one.getAppArgs
+      let mut changedIdx : Option Nat := none
+      let mut multiChanged := false
+      for i in [0:fields.size] do
+        let expectedProj := Expr.proj typeName i right
+        if args[i]! != expectedProj then
+          if changedIdx.isSome then multiChanged := true
+          else changedIdx := some i
+      if !multiChanged then
+        match changedIdx with
+        | none => return false
+        | some i =>
+          if let some rf := rightFields[i]! then
+            return (Kernel.isDefEq env {} args[i]! rf).toOption != some true
+    -- Fast path B: check every scalar field first; a single mismatch proves `one ≠ right` without touching function fields.
+    let mut scalarEq := Array.replicate fields.size false
+    for i in [0:fields.size] do
+      if let some rf := rightFields[i]! then
+        let oneField := if one.isAppOfArity made fields.size then one.getAppArgs[i]! else Expr.proj typeName i one
+        match (Kernel.isDefEq env {} oneField rf).toOption with
+        | some false => return true
+        | some true => scalarEq := scalarEq.set! i true
+        | none => pure ()
+    -- Fast path C: compare record fields component-wise on WHNF constructors, short-circuiting syntactic equality
+    -- and probing function fields on concrete inputs before full higher-order `isDefEq`.
+    let rightWhnf ← match ← rightWhnfRef.get with
+      | some w => pure w
+      | none =>
+        let w := (Kernel.whnf env {} right).toOption.getD right
+        rightWhnfRef.set (some w)
+        pure w
+    let rightArgs? ← match ← rightArgsRef.get with
+      | some a => pure (some a)
+      | none =>
+        if rightWhnf.isAppOfArity made fields.size then
+          let a := rightWhnf.getAppArgs.map fun arg => (Kernel.whnf env {} arg).toOption.getD arg
+          rightArgsRef.set (some a)
+          pure (some a)
+        else pure none
+    if let some rArgs := rightArgs? then
+      let oneWhnf := (Kernel.whnf env {} one).toOption.getD one
+      if oneWhnf.isAppOfArity made fields.size then
+        let oArgs := oneWhnf.getAppArgs
+        let mut allEq := true
+        for i in [0:fields.size] do
+          if scalarEq[i]! then continue
+          let oa := (Kernel.whnf env {} oArgs[i]!).toOption.getD oArgs[i]!
+          let ra := rArgs[i]!
+          if oa == ra then continue
+          -- If a field is a function from Int64, check at concrete sample points first:
+          -- differing outputs immediately prove definitional inequality without reducing under a lambda binder.
+          if fields[i]!.isForall && fields[i]!.bindingDomain!.isConstOf ``Int64 then
+            let mut fnDiff := false
+            for probe in ([0, 1, Int64.ofInt point, Int64.ofInt (point % 1000)] : List Int64) do
+              let pv := toExpr probe
+              if (Kernel.isDefEq env {} (mkApp oa pv) (mkApp ra pv)).toOption == some false then
+                fnDiff := true
+                break
+            if fnDiff then return true
+          if (Kernel.isDefEq env {} oa ra).toOption != some true then
+            allEq := false
+            break
+        return !allEq
+  let rightWhnf ← match ← rightWhnfRef.get with
+    | some w => pure w
+    | none =>
+      let w := (Kernel.whnf env {} right).toOption.getD right
+      rightWhnfRef.set (some w)
+      pure w
+  return (Kernel.isDefEq env {} one rightWhnf).toOption != some true
+
+/-- Candidate wrong answers where `right` is the right one, paired with a fast definitional-inequality predicate
+    so callers can evaluate cheap checks before incurring higher-order `Kernel.isDefEq`. -/
+def wrongAnswerCandidates (right claim : Expr) (point : Int) : MetaM (List Expr × (Expr → IO Bool)) := do
   let type ← inferType right
-  if (← whnfR type).isConstOf ``Bool then return [← mkAppM ``Bool.not #[right]]
+  let typeR ← whnfR type
+  if typeR.isConstOf ``Bool then return ([← mkAppM ``Bool.not #[right]], fun _ => pure true)
   Breaks.sampleOwn type
   let env ← getEnv
   let (there, numbers) ← inClaim type claim
   let near ← nearby right ([9223372036854775807, -9223372036854775808, 0, 1, -1, 2, point] ++ numbers)
   let picks ← (List.range 12).filterMapM fun i => observing? (mkAppOptM ``Breaks.Sampled.pick #[some type, none, some (mkNatLit (Breaks.mixed point.natAbs i))])
-  return (near ++ there ++ picks).eraseDups.filter fun one => (Kernel.isDefEq env {} one right).toOption != some true
+  let recInfo? ← Breaks.recordOf typeR
+  let rightFields : Array (Option Expr) := match recInfo? with
+    | some (_, fields) =>
+      let typeName := typeR.constName!
+      fields.mapIdx fun i fty =>
+        if isNumber fty then
+          let p := Expr.proj typeName i right
+          some ((Kernel.whnf env {} p).toOption.getD p)
+        else none
+    | none => #[]
+  let rightWhnfRef ← IO.mkRef none
+  let rightArgsRef ← IO.mkRef none
+  let unique := (near ++ there ++ picks).eraseDups
+  let check := differsFrom env typeR right point recInfo? rightWhnfRef rightFields rightArgsRef
+  return (unique, check)
 
 /-- One place of one input of a function that a claim runs. -/
 structure Target where
@@ -265,6 +384,43 @@ unsafe def neverThere (target : Target) (values : Array Expr) (assumed : List Ex
   alone.anyM fun part => return (← holds false (part.replaceFVar one there)) == some false
 where parts (e : Expr) : List Expr := if e.isAppOfArity ``And 2 then parts e.appFn!.appArg! ++ parts e.appArg! else [e]
 
+/-- Evaluate `says` using cached results for unchanged assumptions and an optional pre-synthesized
+    `Decidable` template for `putRest`. -/
+unsafe def saysFast (compiled : Bool) (code : Name) (run : Array Expr)
+    (putAssumed : Array (Bool × Expr × Option Bool))
+    (restTemplate : Option (Expr × Expr)) (putRest answer : Expr) : MetaM Seen := do
+  let env ← getEnv
+  for (unchanged, pOne, cached) in putAssumed do
+    let res ← if unchanged then pure cached else holds compiled (wrongAt env code run answer pOne)
+    match res with
+    | some true => pure ()
+    | some false => return .ruledOut
+    | none => return .unknown
+  if let some (holeVar, decBody) := restTemplate then
+    let test := decBody.replaceFVar holeVar answer
+    let res ← if compiled then observing? (evalExpr Bool (mkConst ``Bool) test (safety := .unsafe))
+      else pure (evalKernelBool env.toKernelEnv test)
+    return match res with
+      | some false => .caught
+      | some true => .open
+      | none => .unknown
+  let claim := wrongAt env code run answer putRest
+  let (least, _, out) ← (Breaks.atLeast #[] (mkNatLit 7) claim).run (0, 0)
+  match ← holds compiled least with
+  | some false => return .caught
+  | some true => return if out == 0 then .open else .unknown
+  | none => return .unknown
+
+/-- Compiles a batch of `Bool` decision terms into `List (Unit → Bool)` thunks in one compiler call
+    so compiled (`overTrees`) checks compile once per try instead of once per wrong answer. -/
+unsafe def evalCompiledBatch (tests : List Expr) : MetaM (Option (List (Unit → Bool))) := do
+  if tests.isEmpty then return some []
+  let thunkTy := Expr.forallE `_ (mkConst ``Unit) (mkConst ``Bool) .default
+  let listTy := mkApp (mkConst ``List [0]) thunkTy
+  let thunks := tests.map fun t => Expr.lam `_ (mkConst ``Unit) t .default
+  let listExpr ← mkListLit thunkTy thunks
+  observing? (evalExpr (List (Unit → Bool)) listTy listExpr (safety := .unsafe))
+
 /-- What the target shows at `point`: whether some wrong answer there makes its claim false. Nothing Lean can work out in the first
 tries ends the search. -/
 unsafe def seen (compiled : Bool) (code : Name) (target : Target) (point : Int) (stop : Nat) : MetaM Seen := do
@@ -275,24 +431,105 @@ unsafe def seen (compiled : Bool) (code : Name) (target : Target) (point : Int) 
     let mut worst := none
     let mut tried := 0
     let mut answered := 0
+    let assumedFlags := assumed.toArray.map fun one => (one, !speaksOf one)
     for at_ in List.range tries do
       if tried ≥ allowed || answered ≥ answersTried compiled || (answered ≥ patience compiled && worst == some .unknown) then break
+      -- Keep Meta caches bounded across tries so long searches never leak gigabytes of Expr caches.
+      if at_ % 4 == 3 then Meta.resetCache
       let numbers ← chosen target values point at_
       if (← IO.monoMsNow) > stop then return .unknown
       unless ← reaches target numbers point do continue
       let put := fun (e : Expr) => (e.replaceFVars values numbers).headBeta
-      let run := target.run.map (·.beta numbers)
-      let before ← (assumed.filter fun one => !speaksOf one).mapM fun one => holds compiled (put one)
-      if before.contains (some false) then worst := worst.or (some .ruledOut); continue
+      let mut ruledOut := false
+      let mut putAssumed : Array (Bool × Expr × Option Bool) := Array.mkEmpty assumedFlags.size
+      let mut allAssumedTrue := true
+      for (one, noCode) in assumedFlags do
+        let pOne := put one
+        if noCode then
+          let r ← holds compiled pOne
+          if r == some false then
+            ruledOut := true
+            break
+          if r != some true then allAssumedTrue := false
+          let unchanged := (pOne.find? (·.isConstOf code)).isNone
+          putAssumed := putAssumed.push (unchanged, pOne, r)
+        else
+          allAssumedTrue := false
+          putAssumed := putAssumed.push (false, pOne, none)
+      if ruledOut then worst := worst.or (some .ruledOut); continue
       tried := tried + 1
-      for answer in ← wrongAnswers (mkAppN (← mkConstWithLevelParams code) run) (put rest) point do
-        if (← IO.monoMsNow) > stop then return .unknown
-        let env ← getEnv
-        let now ← says compiled (assumed.map fun one => wrongAt env code run answer (put one)) (wrongAt env code run answer (put rest))
-        if now == .caught then return .caught
-        worst := some ((worst.getD .ruledOut).or now)
-        answered := answered + 1
-        if answered ≥ answersTried compiled then break
+      let run := target.run.map (·.beta numbers)
+      let putRest := put rest
+      let right := mkAppN (← mkConstWithLevelParams code) run
+      let (candidates, differsCheck) ← wrongAnswerCandidates right putRest point
+      let env ← getEnv
+      -- Synthesize `Decidable` once for `putRest` with `code run` abstracted to a free variable
+      -- (whenever `putRest` has no nested `code` inside `code`'s arguments and `atLeast` leaves no open quantifier).
+      let retType ← inferType right
+      let tryTemplate : MetaM (Option (Expr × Expr)) := do
+        if hasNestedCode code run.size putRest then return none
+        withLocalDeclD `hole retType fun holeVar => do
+          let templated := wrongAt env code run holeVar putRest
+          let (least, _, out) ← (Breaks.atLeast #[] (mkNatLit 7) templated).run (0, 0)
+          if out != 0 then return none
+          let some decBody ← observing? (mkDecide least) | return none
+          return some (holeVar, decBody)
+      let restTemplate ← tryTemplate
+      -- Fast batched compilation path for `compiled = true` (trees) when all assumptions already hold.
+      if compiled && allAssumedTrue then
+        if let some (holeVar, decBody) := restTemplate then
+          let answers ← candidates.filterM fun one => (differsCheck one : IO Bool)
+          let budget := answersTried compiled - answered
+          let batch := answers.take budget
+          let tests := batch.map fun answer => decBody.replaceFVar holeVar answer
+          if let some thunks ← evalCompiledBatch tests then
+            let mut batchCaught := false
+            let mut timedOut := false
+            for thunk in thunks do
+              if (← IO.monoMsNow) > stop then timedOut := true; break
+              let now : Seen := if thunk () then .open else .caught
+              if now == .caught then batchCaught := true; break
+              worst := some ((worst.getD .ruledOut).or now)
+              answered := answered + 1
+              if answered ≥ answersTried compiled then break
+            if timedOut then return .unknown
+            if batchCaught then return .caught
+            continue
+      if !compiled && answered + candidates.length < answersTried false then
+        -- When the budget cannot be exhausted within this try, run cheap `saysFast` before
+        -- potentially expensive higher-order `differsCheck`, verifying `differsCheck` before
+        -- accepting `.caught` or updating `worst`.
+        let mut deferred : Array (Expr × Seen) := #[]
+        let mut caughtNow := false
+        for answer in candidates do
+          if (← IO.monoMsNow) > stop then return .unknown
+          if answer == right then continue
+          let now ← saysFast false code run putAssumed restTemplate putRest answer
+          if now == .caught then
+            if ← (differsCheck answer : IO Bool) then
+              caughtNow := true
+              break
+          else
+            deferred := deferred.push (answer, now)
+        if caughtNow then return .caught
+        let maxPerTry := candidates.length + 16
+        for (answer, now) in deferred do
+          if (← IO.monoMsNow) > stop then return .unknown
+          if worst == some .open && answered + (allowed - tried + 1) * maxPerTry < answersTried false then
+            break
+          if ← (differsCheck answer : IO Bool) then
+            worst := some ((worst.getD .ruledOut).or now)
+            answered := answered + 1
+            if answered ≥ answersTried false then break
+      else
+        let answers ← candidates.filterM fun one => (differsCheck one : IO Bool)
+        for answer in answers do
+          if (← IO.monoMsNow) > stop then return .unknown
+          let now ← saysFast compiled code run putAssumed restTemplate putRest answer
+          if now == .caught then return .caught
+          worst := some ((worst.getD .ruledOut).or now)
+          answered := answered + 1
+          if answered ≥ answersTried compiled then break
     return worst.getD .unreached
   return found.getD .unknown
 
@@ -313,7 +550,8 @@ unsafe def asked (expands ships : Name → Bool) (code : Name) (statement : Expr
       let mut worst := none
       for target in mine do
         if worst == some .caught then break
-        let now ← seen compiled code target point stop
+        let now ← withoutModifyingMCtx (seen compiled code target point stop)
+        Meta.resetCache
         worst := some (if now == .caught then now else (worst.getD now).or now)
       let where_ := s!"input {place.1 + 1}{if place.2 == 0 then "" else s!", part {place.2 + 1},"} is {if isNumber type then toString point else s!"sample {point}"}"
       if worst == some .open then return s!"hole\tno wrong answer makes it false where {where_}"
@@ -324,18 +562,30 @@ unsafe def asked (expands ships : Name → Bool) (code : Name) (statement : Expr
     | some where_ => s!"undecided\tLean cannot work out in time what it says where {where_}"
     | none => "holds\t"
 
-/-- A definition that is written in a proof file, and is a predicate or leads to the code. -/
-def expandable (env : Environment) (proofs : List Name) (code : List Name) (name : Name) : Bool :=
-  !code.contains name && Breaks.spelled env name || (env.getModuleIdxFor? name).any (fun at_ => proofs.contains (Breaks.homeOf env at_)) && !code.contains name &&
-    (env.find? name).any (· matches .defnInfo _) && code.any fun one => Breaks.speaksOf env one (mkConst name)
+/-- Precomputed reachability table for definitions in proof modules so `expandable` is O(1). -/
+partial def reachableOwn (env : Environment) (start : Name) : NameSet :=
+  visit [start] {}
+where
+  visit : List Name → NameSet → NameSet
+    | [], seen => seen
+    | name :: rest, seen =>
+      if seen.contains name || !Breaks.ownModule env name then visit rest seen
+      else
+        let uses := fun (info : ConstantInfo) => info.getUsedConstantsAsSet.toList ++ (if info matches .thmInfo _ then [] else info.all)
+        let runs := (env.find? (Compiler.mkUnsafeRecName name)).elim [] uses
+        visit ((env.find? name).elim rest fun info => uses info ++ runs ++ rest) (seen.insert name)
 
 end Holes
 
 unsafe def main (args : List String) : IO UInt32 := do
   let [module, answers] := args | IO.eprintln "usage: Holes.lean <proof module> <file of the auditor's answers>"; return 2
   let lines := (← IO.FS.lines answers).toList.map (·.splitOn "\t")
-  let about := lines.filterMap fun line => if line.head! == "about" then some (line[1]!, line.drop 2) else none
-  let shipped := (lines.filterMap fun line => if line.head! == "shipped" then some (line.drop 1) else none).flatten.map (·.toName)
+  let aboutList := lines.filterMap fun line => if line.head! == "about" then some (line[1]!, line.drop 2) else none
+  let aboutMap : Std.HashMap String (List String) :=
+    aboutList.foldl (init := {}) fun acc (k, v) => if acc.contains k then acc else acc.insert k v
+  let shippedSet : NameSet :=
+    (lines.filterMap fun line => if line.head! == "shipped" then some (line.drop 1) else none).flatten.foldl
+      (init := {}) fun acc s => acc.insert s.toName
   initSearchPath (← findSysroot)
   enableInitializersExecution
   let env ← importModules #[{ module := `Sampling }, { module := module.toName }] {} (loadExts := true)
@@ -345,18 +595,79 @@ unsafe def main (args : List String) : IO UInt32 := do
   let ctx : Core.Context := { fileName := "holes", fileMap := default, maxHeartbeats := 0, options := limits }
   let some index := env.getModuleIdx? module.toName | IO.eprintln s!"{module} is not loaded"; return 2
   let shown := fun (name : Name) => (privateToUserName name).toString (escape := false)
-  let ships := fun name => (env.getModuleIdxFor? name).any fun index => shipped.contains (Breaks.homeOf env index)
-  let theirs := env.header.moduleNames.toList.filter fun name => !shipped.contains name && ![`Init, `Std, `Lean, `Sampling].any (·.isPrefixOf name)
+  let ships := fun name => (env.getModuleIdxFor? name).any fun idx => shippedSet.contains (Breaks.homeOf env idx)
+  -- Collect all wanted code names from `about` and resolve them in a single pass over `moduleData`
+  -- preserving exact first-match order.
+  let wantedCodes : Std.HashSet String :=
+    aboutList.foldl (init := {}) fun acc (_, codes) => codes.foldl (init := acc) fun s c => s.insert c
+  let mut byShown : Std.HashMap String Name := {}
+  for mdata in env.header.moduleData do
+    if byShown.size == wantedCodes.size then break
+    for cname in mdata.constNames do
+      let s := shown cname
+      if wantedCodes.contains s && !byShown.contains s then
+        byShown := byShown.insert s cname
+  -- Precompute `spelled` definitions and transitive constant reachability for proof-module definitions once.
+  let mut spelledSet : NameSet := {}
+  let mut theirsDefns : Array (Name × NameSet) := #[]
+  for idx in [0:env.header.modules.size] do
+    let modName := env.header.modules[idx]?.elim .anonymous (·.module)
+    let isOwn := ![`Init, `Std, `Lean, `Sampling].any (·.isPrefixOf modName)
+    if !isOwn then continue
+    let isTheirs := !shippedSet.contains modName
+    for cname in env.header.moduleData[idx]!.constNames do
+      if let some info@(.defnInfo _) := env.find? cname then
+        if info.type.getForallBody.isProp then
+          spelledSet := spelledSet.insert cname
+        if isTheirs then
+          theirsDefns := theirsDefns.push (cname, Holes.reachableOwn env cname)
+  -- Collect all `(theorem, code, expands)` jobs in exact deterministic order.
+  let mut jobs : Array (Name × Name × Expr × (Name → Bool)) := #[]
   for name in env.header.moduleData[index.toNat]!.constNames do
     let some (.thmInfo info) := env.find? name | continue
     if isPrivateName name then continue
-    let some (_, codes) := about.find? (·.1 == shown name) | continue
-    let named := codes.filterMap fun code => env.header.moduleData.toList.flatMap (·.constNames.toList) |>.find? (shown · == code)
+    let some codes := aboutMap[shown name]? | continue
+    let named := codes.filterMap fun code => byShown[code]?
+    let namedSet : NameSet := named.foldl (init := {}) fun s n => s.insert n
+    let mut expSet : NameSet := spelledSet
+    for (dname, reached) in theirsDefns do
+      if !namedSet.contains dname && named.any reached.contains then
+        expSet := expSet.insert dname
+    let expands : Name → Bool := fun n => !namedSet.contains n && expSet.contains n
+    let usedInType := info.type.getUsedConstants
+    let usedExpanded := usedInType ++ (usedInType.filter expands).flatMap fun one =>
+      ((env.find? one).bind (·.value?)).elim #[] (·.getUsedConstants)
     for code in named do
-      unless !env.isProjectionFn code && (env.find? code).any (fun info => info matches .defnInfo _ | .opaqueInfo _) do continue
-      let expands := Holes.expandable env theirs named
-      unless (info.type.getUsedConstants ++ (info.type.getUsedConstants.filter expands).flatMap fun one => ((env.find? one).bind (·.value?)).elim #[] (·.getUsedConstants)).contains code do continue
-      let (said, _) ← (do try Holes.asked expands ships code info.type catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
+      unless !env.isProjectionFn code && (env.find? code).any (fun ci => ci matches .defnInfo _ | .opaqueInfo _) do continue
+      unless usedExpanded.contains code do continue
+      jobs := jobs.push (name, code, info.type, expands)
+  -- Run jobs across worker tasks (bounded concurrency) and print in exact original order.
+  let workerCount := min 4 jobs.size
+  if workerCount <= 1 then
+    for (name, code, thmType, expands) in jobs do
+      let (said, _) ← (do try Holes.asked expands ships code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
       IO.println s!"{said.splitOn "\t" |>.head!}\t{shown name}\t{shown code}\t{said.splitOn "\t" |>.getLast!}"
       (← IO.getStdout).flush
+  else
+    let nextIdx ← IO.mkRef 0
+    let results ← IO.mkRef (Array.replicate jobs.size (none : Option String))
+    let mut workers : Array (Task (Except IO.Error Unit)) := #[]
+    for _ in [0:workerCount] do
+      let t ← IO.asTask (prio := .default) do
+        repeat
+          let i ← nextIdx.modifyGet fun k => (k, k + 1)
+          if i >= jobs.size then break
+          let (name, code, thmType, expands) := jobs[i]!
+          let (said, _) ← (do try Holes.asked expands ships code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
+          let line := s!"{said.splitOn "\t" |>.head!}\t{shown name}\t{shown code}\t{said.splitOn "\t" |>.getLast!}"
+          results.modify fun arr => arr.set! i (some line)
+      workers := workers.push t
+    for w in workers do
+      IO.ofExcept w.get
+    let lines ← results.get
+    let out ← IO.getStdout
+    for entry in lines do
+      if let some line := entry then
+        out.putStrLn line
+    out.flush
   IO.Process.exit 0
