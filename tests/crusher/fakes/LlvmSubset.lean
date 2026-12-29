@@ -6,9 +6,15 @@ inductive Val where
   | pair (value : Int) (flags : List Bool)
   | poison
   deriving DecidableEq, Repr
+inductive Ty where
+  | int (bits : Nat)
+inductive Pred where
+  | eq | sgt
 inductive Instr where
   | const (reg : Nat) (value : Int)
   | add (reg one other : Nat)
+  | icmp (reg : Nat) (pred : Pred) (ty : Ty) (one other : Nat)
+  | select (reg condition whenTrue whenFalse : Nat)
 inductive Term where
   | ret (reg : Option Nat)
 structure Block where
@@ -33,6 +39,14 @@ def steps : List Instr → List (Nat × Val) → Except Fault (List (Nat × Val)
   | .add reg one other :: rest, known => match get known one, get known other with
     | .ok (.int a), .ok (.int b) => steps rest ((reg, .int (a + b)) :: known)
     | _, _ => .error .noValue
+  | .icmp reg pred (.int bits) one other :: rest, known => match get known one, get known other, bits with
+    | .ok (.int a), .ok (.int b), 64 => steps rest ((reg, .int (if (match pred with | .eq => decide (a = b) | .sgt => decide (a > b)) then 1 else 0)) :: known)
+    | _, _, _ => .error .noValue
+  | .select reg condition whenTrue whenFalse :: rest, known => match get known condition with
+    | .ok (.int a) => match get known (if a = 0 then whenFalse else whenTrue) with
+      | .ok value => steps rest ((reg, value) :: known)
+      | .error why => .error why
+    | _ => .error .noValue
 def runFn (m : Module) (_fuel index : Nat) (args : List Val) (st : St) : Except Fault (Val × St) := match m.funcs[index]? with
   | none => .error .noFunction
   | some f => match f.blocks with

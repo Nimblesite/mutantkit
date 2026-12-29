@@ -314,6 +314,8 @@ if grep -q '^about'$'\t' "$answer" && ! grep -qx compiled "$answer"; then
     refuse "$theorem" "$why"
   done < <(awk -F'\t' -v left="$work/left" '
     $1 == "holds" { full[$3] = full[$3] " " $2 }
+    $1 == "loose" && $5 { print $2 "\t" $3 "\t" $5 > left; next }
+    $1 == "loose" { of[++n] = $2; about[n] = ""; said[n] = "it takes a wrong answer of " $3 ": " $4; next }
     $1 == "hole" || $1 == "undecided" || $1 == "elsewhere" { of[++n] = $2; about[n] = $3; said[n] = ($1 == "hole" ? "it says nothing about some inputs of " $3 ", and no assumption tells: " : $1 == "undecided" ? "nobody knows what it says of some inputs of " $3 ": " : "it asks " $3 " about inputs its author chose and no other: ") $4 }
     END { for (i = 1; i <= n; i++) if (about[i] in full) print of[i] "\t" about[i] "\t" substr(full[about[i]], 2) > left; else if (!told[of[i]]++) print of[i] "\t" said[i] }' "$work/holes")
   # [PROVER-ASSUMPTIONS] Runs that somebody picked, however true, say nothing about the others. That is no stamp: `f [] = 0` can be one
@@ -417,6 +419,7 @@ if [ -s "$work/standing" ]; then
   awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
     $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
     $1 == "UNDECIDED" { print "  UNDECIDED " $2 ": " $3 ", " $4 ", nobody catches it, and nothing proves that it is the same code" }
+    $1 == "OUTSIDE" { print "  OUTSIDE " $2 ": " $3 ", " $4 ": an assumption rules that input out" }
     $1 == "ALIKE" { print "  ALIKE " $2 ": " $3 ", " $4 ": proved to be the same code" }' "$work/small"
   while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
     awk -F'\t' '$1 == "THROUGH" { if (!n[$2]++) { first[$2] = $3 ", " $4; order[++k] = $2 } }

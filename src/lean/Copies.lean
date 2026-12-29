@@ -16,6 +16,9 @@ structure Change where
   label : String
   /-- The changed definition, when a proof can be asked whether it is the same. -/
   value : Option Expr
+  /-- For a compiled function that gets another input than its caller gave: the function by its name, which input, at which number, and
+  whether a run showed that this answers something else. -/
+  moved : Option (Name × Nat × Int × Bool) := none
 
 /-- How deep a changed copy may call itself before what ships answers for it: a change can make a recursion endless. One that goes on past
 `deep` where the code itself stays within `fuel` is taken for endless. -/

@@ -13,10 +13,11 @@ shipped code.
 * `LETS<TAB>theorem<TAB>definition<TAB>change<TAB>who`: one that it holds for, and the theorem that catches it;
 * `THROUGH<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, and an input shows that the code answers something else;
 * `ALIKE<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, and Lean's kernel accepts a proof that what this theorem runs is the same code;
+* `OUTSIDE<TAB>theorem<TAB>definition<TAB>change`: a moved input that an assumption about that input alone rules out;
 * `UNDECIDED<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, no input that was tried tells it from the shipped code, and nothing
   proves that it is the same: `500 -> 900` for one order number in ten thousand million looks just so.
 
-Each change that a theorem does not notice has one of these four lines for it.
+Each change that a theorem does not notice has one of these five lines for it.
 
 `full:2/4` tries the third share of four: each change goes to one share, and the counts of the shares add up.
 -/
@@ -146,12 +147,12 @@ def showsIn (what : String) (mark : IO.Ref Bool) (test : Test) (first : List Nat
   return seed
 
 /-- Lets Lean pick inputs out of what the code and the statement compare with, as Breaks.lean does. -/
-def prepare (shipped : List Name) (statement : Expr) (reached : List Name) : MetaM Unit := do
+def prepare (shipped : List Name) (statement : Expr) (reached : List Name) (moved : List Int := []) : MetaM Unit := do
   let env ← getEnv
   if env.contains `LlvmSubset.Module then
     let (_, _, found) ← (do reached.forM fun one => Breaks.writes shipped (mkConst one)
                             Breaks.writes shipped statement).run ({}, {})
-    Breaks.sampleNumbers (found.numbers.reverse.eraseDups.take Breaks.ints.size)
+    Breaks.sampleNumbers (moved ++ found.numbers.reverse.eraseDups.take Breaks.ints.size)
   else reached.forM (Breaks.sampleSource · reached)
 
 /-- "`name` answers what `name` answers, whatever it is given", with a name of its own for the one that ships, so that only the other is
@@ -214,9 +215,98 @@ def provedSame (shipped : List Name) (hints asks : List Name) (change : Change) 
     let some whole ← writtenOut between_ change name | return false
     Breaks.answersTheSame shipped (mkConst name) whole hints
 
+/-- One way to move an input of a compiled function: `func`, its input `place` of that many `bits`, and at `point` the answer for `from_`,
+or a crash. -/
+structure Move where
+  func : Name
+  home : Name
+  place : Nat
+  bits : Nat
+  point : Int
+  from_ : Option Int
+  shown : Bool
+
+/-- [PROVER-HOLES] What moves the inputs of the compiled functions that the theorems run. A claim that a number is between 3 and 9, or that
+speaks of odd inputs only, holds for code that is wrong at a point nobody wrote down. The points come from `seed`, so nobody can write a
+theorem around them. The answers come from the numbers in the code and from the other points: a move that is shown to change nothing is none. -/
+def movesOf (shipped asks : List Name) (seed : Nat) : MetaM (List Move) := do
+  let env ← getEnv
+  if !env.contains `LlvmSubset.Module then return []
+  asks.flatMapM fun func => do
+    let some home := Breaks.functionOf env func | return []
+    let said := (((home.getString!).drop 2).toNat?).bind (Breaks.signature env home.getPrefix ·)
+    -- Where the module does not say what a function takes, each input is a word, and nothing shows what a move of it changes.
+    let types ← match said with | some types => pure types | none => pure (List.replicate (← inputsOf home) "i64")
+    let (_, _, found) ← (Breaks.writes shipped (mkConst home)).run ({}, {})
+    let module := mkConst (home.getPrefix ++ `module)
+    let run := fun (given : List Int) => do
+      mkAppM `LlvmSubset.runFn #[module, mkNatLit 128, mkConst func, ← mkListLit (mkConst `LlvmSubset.Val) (← given.mapM fun one => mkAppM `LlvmSubset.Val.int #[toExpr one]), mkConst `LlvmSubset.St.empty]
+    types.zipIdx.flatMapM fun (type, place) => do
+      let some bits := if type.startsWith "i" then (type.drop 1).toNat? else none | return []
+      let top : Int := 2 ^ (bits - 1)
+      let some_ := fun (i : Nat) (least greatest : Int) => least + Int.ofNat (Breaks.mixed seed (16 * place + i) % (greatest - least + 1).toNat)
+      let points := if bits == 1 then [0, 1] else if bits < 16 then [some_ 1 1 (top - 1), some_ 2 (-top) (-1)]
+        else [some_ 1 10 99, some_ 2 1000 (top / 4), some_ 3 (-top / 2) (-1000)]
+      let froms := (points ++ (found.numbers.reverse.flatMap fun n => [n, n + 1]) ++ [0, 1]).eraseDups.filter fun n => bits == 1 && (n == 0 || n == 1) || bits > 1 && -top ≤ n && n < top
+      points.flatMapM fun point => do
+        let crash : Move := { func, home, place, bits, point, from_ := none, shown := true }
+        let mut out := [crash]
+        for from_ in froms do
+          if from_ == point || out.length > 4 then continue
+          -- A function that also takes an address cannot be run here on its own: whether the move changes something stays open.
+          if said.isNone || types.any fun type => !type.startsWith "i" then out := { crash with from_ := some from_, shown := false } :: out; continue
+          let tells ← [0, 1, 2, 3].anyM fun way => do
+            let others := types.zipIdx.map fun (type, i) => if type == "i1" then Int.ofNat (way / (i % 2 + 1) % 2) else [0, 1, 7, 100][(way + i) % 4]!
+            let test ← mkAppM `answersAlike #[← run (others.set place point), ← run (others.set place from_)]
+            return ((Kernel.whnf env {} test).toOption).any (·.isConstOf ``Bool.false)
+          if tells then out := { crash with from_ := some from_ } :: out
+        return out
+where
+  inputsOf (home : Name) : MetaM Nat := do
+    let part := fun (field : Name) (one : Expr) => do whnf (← mkAppM field #[one])
+    let some (_, entry, _) := (← part `LlvmSubset.Func.blocks (mkConst home)).app3? ``List.cons | return 0
+    let mut left ← part `LlvmSubset.Block.params entry
+    let mut count := 0
+    repeat
+      let some (_, _, rest) := left.app3? ``List.cons | break
+      left ← whnf rest
+      count := count + 1
+    return count
+
+/-- Whether every run of the compiled function `func` that the statement speaks of, but for those on a number written down, gets a variable
+in that place, of which an assumption alone says that it is not `point`. -/
+def ruledOut (ours : Name → Bool) (statement : Expr) (func : Name) (place : Nat) (point : Int) : MetaM Bool := do
+  let env ← getEnv
+  let written ← deltaExpand statement fun name => Breaks.ownModule env name && !ours name && !(`LlvmSubset).isPrefixOf name &&
+    (env.getModuleIdxFor? name).any fun at_ => !(`LlvmSubset).isPrefixOf (Breaks.homeOf env at_)
+  forallTelescope (← Core.betaReduce written) fun xs rest => do
+    let assumed ← xs.toList.filterMapM fun x => do let type ← inferType x; return if ← isProp type then some type else none
+    let excluded := fun (one : Expr) => assumed.anyM fun part => do
+      if !part.containsFVar one.fvarId! || part.hasAnyFVar (· != one.fvarId!) || !(← inferType one).isConstOf ``Int then return false
+      let some test ← observing? (mkDecide (part.replaceFVar one (toExpr point))) | return false
+      return ((Kernel.whnf env {} test).toOption).any (·.isConstOf ``Bool.false)
+    let runs ← IO.mkRef (#[] : Array Expr)
+    Meta.forEachExpr' rest fun part => do
+      if part.isApp && part.getAppArgs.contains (mkConst func) then
+        if let some list ← part.getAppArgs.findM? (fun one => return (← whnfR (← inferType one)).isAppOfArity ``List 1) then
+          runs.modify (·.push list); return false
+      return true
+    let mut some_ := false
+    for list in ← runs.get do
+      let mut left ← whnf list
+      for _ in [0:place] do
+        let some (_, _, more) := left.app3? ``List.cons | return false
+        left ← whnf more
+      let some (_, one, _) := left.app3? ``List.cons | return false
+      let some number := (← whnf one).app1? `LlvmSubset.Val.int | return false
+      if !number.hasFVar then continue
+      if !number.isFVar || !(← excluded number) then return false
+      some_ := true
+    return some_
+
 /-- The changes that are `mine` in these definitions, those of data of the machine as one definition that holds them all, and how many
 changes there are in all. -/
-def gathered (reached : NameSet) (mine : Nat → Bool) : MetaM (Array Change × NameMap Expr × Nat) := do
+def gathered (reached : NameSet) (moves : List Move) (mine : Nat → Bool) : MetaM (Array Change × NameMap Expr × Nat) := do
   let env ← getEnv
   let mut changes : Array Change := #[]
   let mut data : NameMap Expr := {}
@@ -227,9 +317,18 @@ def gathered (reached : NameSet) (mine : Nat → Bool) : MetaM (Array Change × 
     if isData info then
       let (value, after, made) ← (withLocalDeclD `asked (mkConst ``Nat) fun asked => do
         mkLambdaFVars #[asked] (← dataChanges mine asked info.value)).run (next, #[])
-      if !made.isEmpty then data := data.insert name value
       changes := changes ++ made.map fun (at_, label) => { at_, home := name, label, value := none }
       next := after
+      let mut asked := []
+      for move in moves.filter (·.home == name) do
+        if mine next then
+          let says := match move.from_ with | some from_ => s!"it answers what it answers for {from_}" | none => "it crashes"
+          changes := changes.push { at_ := next, home := name, label := s!"where input {move.place + 1} is {move.point}, {says}", value := none, moved := some (move.func, move.place, move.point, move.shown) }
+          asked := (next, move.place, move.bits, move.point, move.from_) :: asked
+        next := next + 1
+      if !made.isEmpty || !asked.isEmpty then
+        data := data.insert name (← if asked.isEmpty then pure value else withLocalDeclD `asked (mkConst ``Nat) fun one => do
+          mkLambdaFVars #[one] (← mkAppM `movedInput #[one, toExpr asked, value.beta #[one]]))
     else
       for (label, value) in ← changesOf info do
         if mine next then changes := changes.push { at_ := next, home := name, label, value := some value }
@@ -246,10 +345,12 @@ unsafe def tried (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List
   let caught : IO.Ref (Std.HashMap Nat Name) ← IO.mkRef {}
   let lets : IO.Ref (List (Name × Change)) ← IO.mkRef []
   for (name, type, named) in about do
-    let mine := changes.filter fun change => named.contains change.home
+    -- An inner function never gets most numbers, so its inputs are moved only for a theorem that runs it itself.
+    let runs := askedFor env ours type.getUsedConstants.toList
+    let mine := changes.filter fun change => named.contains change.home && change.moved.all (runs.contains ·.1)
     let start ← IO.monoMsNow
     let count ← if mine.isEmpty then pure none else withoutModifyingEnv do
-      prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module))
+      prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module)) (mine.toList.filterMap (·.moved.map (·.2.2.1))).eraseDups
       let some (test, _) ← Breaks.computed #[] type | return none
       let copied ← between env (test.getUsedConstants.toList) edited (dividing := true)
       -- It can still speak of the code: what the changes are in may run nowhere.
@@ -282,7 +383,7 @@ unsafe def tried (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List
   let asks := (about.flatMap fun (name, _, _) => asked.getD name []).eraseDups
   for name in asks do
     let within_ := reachedCode env shipped [name]
-    let left := missed.filter fun change => within_.contains change.home
+    let left := missed.filter fun change => within_.contains change.home && change.moved.isNone
     if left.isEmpty then continue
     withoutModifyingEnv do
       let some claim ← sameAnswer name | return
@@ -303,6 +404,10 @@ unsafe def tried (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List
   for (name, change) in (← lets.get).reverse do
     let one := s!"{show_ name}\t{show_ change.home}\t{change.label}"
     if let some by_ := known[change.at_]? then IO.println s!"LETS\t{one}\t{show_ by_}"; continue
+    if let some (func, place, point, shown) := change.moved then
+      let some (_, type, _) := about.find? (·.1 == name) | continue
+      IO.println s!"{if ← ruledOut ours type func place point then "OUTSIDE" else if shown then "THROUGH" else "UNDECIDED"}\t{one}"
+      continue
     let runs := (asked.getD name []).filter fun one => (reachedCode env shipped [one]).contains change.home
     if told.any fun (at_, shown) => at_ == change.at_ && runs.contains shown then IO.println s!"THROUGH\t{one}"; continue
     let alike ← match (← same.get)[(change.at_, runs)]? with
@@ -330,12 +435,14 @@ unsafe def small (share shares : Nat) (since : IO.Ref Nat) (shipped : List Name)
     about := (name, type, named.filter fun one => ours one) :: about
   about := about.reverse
   let reached : NameSet := about.foldl (init := {}) fun all (_, _, some_) => some_.foldl (·.insert ·) all
-  let all := (← gathered reached fun _ => false).2.2
+  let asks := (about.flatMap fun (_, type, _) => askedFor env ours type.getUsedConstants.toList).eraseDups
+  let moves ← movesOf shipped asks ((hash (toString (about.map (·.2.1)))).toNat)
+  let all := (← gathered reached moves fun _ => false).2.2
   if share == 0 then IO.eprintln s!"{all} small changes in {reached.size} definitions"
   let rounds := (all / shares + round) / round
   for one in [0:rounds] do
     since.set (← IO.monoMsNow)
-    let (changes, data, _) ← gathered reached fun at_ => at_ % (shares * rounds) == share + shares * one
+    let (changes, data, _) ← gathered reached moves fun at_ => at_ % (shares * rounds) == share + shares * one
     unless changes.isEmpty do tried since mark shipped hints ours about changes data
     (← IO.getStdout).flush
 

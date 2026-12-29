@@ -150,11 +150,11 @@ EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_none	pass
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_excused	refused	
 LanesProofs	lanes	-	demo.Lanes.lanes_fit	refused	stays true for useless code
 LanesProofs	lanes	-	demo.Lanes.lanes_exact	pass	
-ParityProofs	fees	-	demo.Fees.fee_parity	refused	small changes of the code get through
-ParityProofs	fees	-	demo.Fees.add3_mod	refused	small changes of the code get through
+ParityProofs	fees	-	demo.Fees.fee_parity	refused	takes a wrong answer of demo.Fees.fee
+ParityProofs	fees	-	demo.Fees.add3_mod	refused	takes a wrong answer of demo.Fees.add3
 FeesProofs	fees	-	demo.Fees.fee_exact	pass	
 FeesProofs	fees	-	demo.Fees.fee_parity	pass	
-FeesProofs	fees	-	demo.Fees.add3_mod	refused	small changes of the code get through
+FeesProofs	fees	-	demo.Fees.add3_mod	refused	takes a wrong answer of demo.Fees.add3
 FeesProofs	fees	-	demo.Fees.add3_small	refused	
 FeesProofs	fees	-	demo.Fees.capped_given	refused	nothing in . is `runtime/no_such_file.c#nobody_checks_this`
 ListsProofs	lists	-	demo.H.mx_least	pass	
@@ -220,3 +220,12 @@ GapCProofs	edge	-	right	refused	demo.Edge.daysI
 EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	both	pass	
 EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_chosen	refused	inputs its author chose
 EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_pinned	refused	inputs its author chose
+RangeAProofs	edge	-	right	refused	takes a wrong answer of demo.Edge.daysI
+RangeBProofs	edge	-	right	refused	takes a wrong answer of demo.Edge.daysI
+RuleAProofs	ruled	-	right	refused	inputs its author chose and no other
+SkipAProofs	edge	-	right	refused	
+MapAProofs	edge	-	right	refused	
+EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	exact	pass	
+EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	pass	
+EmittedRange	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	refused	small changes of the code get through
+EmittedOdd	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	only_odd	refused	small changes of the code get through

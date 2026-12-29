@@ -530,6 +530,17 @@ def sampleRuns : MetaM Unit := do
       | .ok (.poison, _), _ | .error _, _ => true
       | .ok (one, _), .ok (other, _) => decide (one = other)
       | .ok _, .error _ => false)
+  -- Function `one` when change `asked` moves one of its inputs: where input `place` is `point`, it goes on with `from_`, or crashes.
+  liftCommandElabM <| Elab.Command.elabCommand <| ← `(command|
+    def movedInput (asked : Nat) (moves : List (Nat × Nat × Nat × Int × Option Int)) (one : LlvmSubset.Func) : LlvmSubset.Func :=
+      match moves.lookup asked, one.blocks with
+      | some (place, bits, point, from_), entry :: rest =>
+        let input := entry.params.getD place 0
+        let other : List LlvmSubset.Instr := match from_ with | some from_ => [.const 1000003 from_] | none => []
+        ⟨{ entry with
+            params := entry.params.set place 1000001
+            body := [.const 1000002 point, .icmp 1000004 .eq (.int bits) 1000001 1000002] ++ other ++ [.select input 1000004 1000003 1000001] ++ entry.body } :: rest⟩
+      | _, _ => one)
 
 unsafe def run (given : Array Int) (module : Name) (codes : List Name) (sound : List String) : MetaM (List String) := do
   let env ← getEnv

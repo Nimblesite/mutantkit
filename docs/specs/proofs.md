@@ -21,7 +21,9 @@ A second auditor went at `c13587b` on 29 December 2026: the holes `EdgeU`, `Spik
 
 A third auditor went at `5f9720d` on 29 December 2026, which ran library files as native code and kept checked ones in a folder. Two attacks got through: a library whose function had the symbol of MutantKit's own broken copy (`NativeProofs` in the corpus), and a file planted in that folder. Both ways of saving time are out again.
 
-The same auditor went at `50997aa`. Four proofs with chosen inputs got through behind a full claim about something else (`PickA`, `PickB`, `PickC` and `GapC` in the corpus), and the same trick worked on compiled code (`EmittedPick`). All five are planted and refused now ([PROVER-HOLES]). This line stays until the auditor has tried again.
+The same auditor went at `50997aa`. Four proofs with chosen inputs got through behind a full claim about something else (`PickA`, `PickB`, `PickC` and `GapC` in the corpus), and the same trick worked on compiled code (`EmittedPick`). All five are planted and refused now ([PROVER-HOLES]). The auditor tried `PickA` and `GapC` again on `20292bd`, and failed.
+
+`20292bd` let through three more: a range beside chosen inputs (`RangeA`, `RangeB`), and a function type under another name (`RuleA`). In compiled code a range did the same (`EmittedRange`). All are planted and refused now. This line stays until the auditor has tried again.
 
 Not solved:
 
@@ -215,7 +217,7 @@ Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and sti
 - A change that makes a recursion run on for ever is caught: it does not do what the statement says.
 - The changes are tried in rounds of 500, and all rounds together get seven minutes. When a round or all of them run out of time, each theorem that got this far is undecided, and out: what was not tried was not caught.
 - Every whole number written in the code, and both of its neighbours, is an input on every type that holds whole numbers.
-- The last column of `PROOF` counts them: `29 of 31`. Each of the other two has its own line for that theorem, `LETS`, `LET THROUGH`, `ALIKE` or `UNDECIDED`. **Undecided, so out:** a theorem where one has none.
+- The last column of `PROOF` counts them: `29 of 31`. Each of the other two has its own line for that theorem, `LETS`, `LET THROUGH`, `ALIKE`, `OUTSIDE` or `UNDECIDED`. **Undecided, so out:** a theorem where one has none.
 
 ### Nothing that somebody else compiled is judged [PROVER-REBUILT]
 
@@ -244,7 +246,13 @@ A statement that holds for `n < 9` says nothing when a caller passes 10. The com
 - A free variable counts, and so does a constructor of free ones: `f 0` beside `f (n + 1)`, or `f []` beside `f (x :: rest)`, leaves nothing out. `f n n` does: it says nothing about `f 1 2`.
 - A worked-out number counts when the check finds a value that makes it each of the numbers it tries. `n % 1000` is never 5000, and `n ||| 1` is never even.
 - **Refused:** a theorem that leaves inputs of a function out, unless another theorem of the file is full about that function and counts itself (`LETS`).
-- About compiled code only the coarse half is asked: a function that gets no free input at all refuses the theorem. **Not caught there:** a worked-out input that is never even.
+- A function type under another name (`abbrev Rule := Int64 → Nat`) is unfolded first. A value with functions in it, which nobody can compare, is undecided.
+
+**An input that is there has to say something.** `3 ≤ f x ∧ f x ≤ 9` runs `f` on every input, and holds for each wrong answer that `f` gives elsewhere. So at numbers that nobody wrote down, the function answers what it answers for another input. A theorem that stays true is refused (`takes a wrong answer of`), unless another theorem of the file notices that same swap and counts itself. The numbers come from all statements of the file together, so nobody can write a theorem around them. The other inputs come from the numbers in the code.
+
+- **Compiled code** is asked with the small changes ([PROVER-SMALL]): an instruction in front of the function moves one of its inputs, or crashes there. It is done for each function that a theorem runs itself and each input that is a number. That refuses `n ||| 1` too, because nobody notices a crash at an even number.
+- `OUTSIDE`: a move that an assumption about that input alone rules out. It refuses nothing. An assumption about two inputs together excuses nothing.
+- **Undecided, so out:** a move that nobody notices in a function that also takes an address, or whose module does not say what it takes, because such a function cannot be run here on its own.
 
 ## Mutants made together [PROVER-JOINT]
 
