@@ -108,3 +108,52 @@ firstNote notes =
             match head == ""
                 true => firstNote tail
                 false => head
+
+// Create nested relative parent folders inside `root`, verifying each is a plain folder [SAFETY-SOURCE-UNTOUCHED].
+ensureBaselineParents(root, parts) =
+    match parts
+        [] => Success(value = root)
+        [head, ...tail] =>
+            next = "${root}/${head}"
+            use _ <- andThen (makeDir next)
+            use verified <- andThen (verifyRealDir(next, notPlainFolder))
+            ensureBaselineParents(verified, tail)
+
+copyPlainFile(src, dest) = toolOutput("cp", ["-Pp", "--", src, dest])
+
+baselineParentParts rel =
+    parent = trimSlash (parentOf rel)
+    match parent == "."
+        true => []
+        false => split(parent, "/") ?: []
+
+// Copy one plain workspace artifact `rel` into `<realOut>/baseline/<rel>` before scratch cleanup [SCORE-PROJECT].
+saveOneBaselineArtifact(baseDir, wsRoot, rel) =
+    use src <- andThen (plainWorkspacePath(wsRoot, rel))
+    use destDir <- andThen (ensureBaselineParents(baseDir, baselineParentParts rel))
+    use dest <- andThen (plainWritableAtReal(destDir, lastSegment rel, notPlainInFolder))
+    copyPlainFile(src, dest)
+
+copyScratchBaseline(realScratch, baseDir, name) =
+    use src <- andThen (plainExistingInVerified(realScratch, name))
+    use dest <- andThen (plainWritableAtReal(baseDir, name, notPlainInFolder))
+    copyPlainFile(src, dest)
+
+forEachOk(items, runItem) =
+    match items
+        [] => Success(value = "")
+        [head, ...tail] =>
+            use _ <- andThen (runItem head)
+            forEachOk(tail, runItem)
+
+// Persist requested baseline artifacts and baseline test streams into `<run>/baseline/` on a green run so CI runs
+// tests and coverage once [SCORE-PROJECT] [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
+saveBaselineArtifacts(realOut, realScratch, wsRoot, relPaths) =
+    match relPaths
+        [] => Success(value = "")
+        _ =>
+            use verified <- andThen (verifyRealDir(realOut, notPlainFolder))
+            baseDir = "${verified}/baseline"
+            use _ <- andThen (makeDirExclusive baseDir)
+            use _ <- andThen (forEachOk(["baseline-test.out", "baseline-test.err"], \n => copyScratchBaseline(realScratch, baseDir, n)))
+            forEachOk(relPaths, \rel => saveOneBaselineArtifact(baseDir, wsRoot, rel))

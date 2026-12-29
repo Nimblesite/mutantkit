@@ -299,7 +299,7 @@ testRunWorkerBudgetAndLargeProject () =
     scratch = "${budgetRun}/workspace"
     ws = makeWorkspace(project, scratch, 0, []) ?: Workspace(root = "", worker = 0)
     cmds = testCommands(["true"], ["sh", "-c", "grep -q 'a + b' calc.src"])
-    args = RunArgs(list = ListArgs(root = project, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], generatorMillis = 5000), out = budgetRun, commands = cmds, jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000)
+    args = RunArgs(list = ListArgs(root = project, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], generatorMillis = 5000), out = budgetRun, commands = cmds, jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, saveBaseline = [])
     ctx = RunContext(scratch = scratch, workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = budgetRun, realOut = canonical budgetRun ?: budgetRun)
     res = runWorkerPoolWithBudget(args, ctx, [], [killer ()], \(_, _) => 1)
     expect (has(budgetFailMsg res, "stopped without replying (exceeded 1 ms budget)")) true
