@@ -105,7 +105,7 @@ mixes() {
   : > "$at/stopped"
   while [ -s "$at/left" ]; do
     ended=0
-    tr '\n' '\0' < "$at/left" | xargs -0 "$kit/bin/breaks" --mixes "$proofs" "${code//,/;}" > "$at/one" 2> "$at/one.err" || ended=$?
+    tr '\n' '\0' < "$at/left" | xargs -0 "$kit/bin/breaks" --mixes "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}" > "$at/one" 2> "$at/one.err" || ended=$?
     cat "$at/one" >> "$at/mixes"
     cat "$at/one.err" >> "$at/mixes.err"
     [ "$ended" != 0 ] || break

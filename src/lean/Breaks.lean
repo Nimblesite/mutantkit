@@ -401,8 +401,9 @@ unsafe def within {α : Type} (tests : List Expr) (must : Bool) (work : Option (
   | none => throwError "the statement did not run"
 
 /-- What `accepted` says once the test is there: `run` is the compiled one, and nothing where Lean could not compile it. `again` asks
-once more without the definitions that the theorem never runs. -/
-unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (idle : List Expr) (again : List Expr → MetaM (List (String × String))) (chosen : Mixed) (wanted : List (List Nat)) (trees : Bool) (env : Environment) (run : Option (Nat → Nat → Bool)) : MetaM (List (String × String)) := do
+once more without the definitions that the theorem never runs. A `brief` one stops at the first copy that makes the theorem fall: any but
+one that takes one side of a branch, which can be the code itself. -/
+unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (idle : List Expr) (again : List Expr → MetaM (List (String × String))) (chosen : Mixed) (wanted : List (List Nat)) (trees brief : Bool) (env : Environment) (run : Option (Nat → Nat → Bool)) : MetaM (List (String × String)) := do
   let { all, test, whole, statement := inside, .. } := chosen
   let sizes := all.map (·.2.all.length + 1)
   let overIr := (← getEnv).contains `LlvmSubset.Module
@@ -420,9 +421,14 @@ unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat
   let tried := (wanted.filter fun mix => mix != all.map (·.2.all.length)).map (numbered sizes)
   if tried.isEmpty then return [("no useless version differs from what ships", "undecidable")]
   count.set (tried.length, 0)
+  let mut left := tried.length
   let stop := (← IO.monoMsNow) + limit
   for mix in tried do
-    if found.length ≥ told then break
+    if found.length ≥ told || brief && found.any (fun (mix, _) => (mix.splitOn "one side of its branches").length == 1) then
+      let (made, wrong) ← count.get
+      count.set (made - left, wrong)
+      break
+    left := left - 1
     if found.isEmpty && (← IO.monoMsNow) > stop then return [(s!"{shown.length} of {tried.length} mixes caught, then the time was up", "undecidable")]
     let inputs := caught ++ List.range (if trees then 50000 else if found.isEmpty then last else min last samples)
     let fast := inputs.find? (said mix)
@@ -455,7 +461,7 @@ unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat
 /-- [PROVER-JOINT] What one theorem accepts when any of the shipped definitions that it names are useless, each in a way of its
 own: `mix<TAB>answer`. Definitions of the proof files that hide shipped code are spelled out, unless Lean can only decide the
 statement as it is written. `count` gets how many mixes were made, and how many of them an input showed to be wrong. -/
-unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (known : Known) (idle : List Expr := []) : MetaM (List (String × String)) := do
+unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (known : Known) (brief : Bool) (idle : List Expr := []) : MetaM (List (String × String)) := do
   sampleRuns
   let (buried, hidden) ← (buries shipped statement.getUsedConstants.toList).run {}
   if let some name := buried then return [(s!"{name} names shipped code out of sight", "undecidable")]
@@ -472,7 +478,7 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
   let env ← getEnv
   let trees := all.any (overTrees env ·.1.constName!)
   let compiled ← if trees then compiledAgain [swift] else pure [swift]
-  let work := weighed shipped statement count idle (fun idle => accepted shipped statement count known idle) chosen wanted.flatten trees env
+  let work := weighed shipped statement count idle (fun idle => accepted shipped statement count known brief idle) chosen wanted.flatten trees brief env
   within compiled (trees || overIr) work
 
 /-- How many pages of memory the check may hold before it gives up: eight gigabytes, of which the proofs and Lean take one or two. -/
@@ -508,16 +514,16 @@ end Breaks
 
 /-- With `--near INPUT` the numbers of INPUT are tried in every place, and no sample. `--answer INPUT MODULE DEFINITION` says
 what the definition answers. `--many MODULE THEOREM...` reads `folder<TAB>definition/break<TAB>definitions` on each line, and
-writes what the theorems say of the code in that folder to its file `answers`. `--mixes MODULE SHIPPED_MODULES THEOREM...` prints
-the mixes of useless answers that each theorem accepts, on lines like those of a break of several definitions at once. Beside them, on
-standard error, `asked<TAB>theorem` when it starts on one and `breaks<TAB>theorem<TAB>made<TAB>caught` when it is done with it. -/
+writes what the theorems say of the code in that folder to its file `answers`. `--mixes full|brief MODULE SHIPPED_MODULES THEOREM...` prints
+the mixes of useless answers that each theorem accepts, all of them or enough for a verdict, on lines like those of a break of several definitions at once. Beside them, on
+standard error, `asked<TAB>theorem` when it starts on one and `breaks<TAB>theorem<TAB>made<TAB>caught<TAB>time` when it is done with it. -/
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   enableInitializersExecution
   if let "--many" :: module :: sound := args then
     Breaks.many module.toName sound
     IO.Process.exit 0
-  if let "--mixes" :: module :: shipped :: sound := args then
+  if let "--mixes" :: how :: module :: shipped :: sound := args then
     let shown := fun (name : Name) => (privateToUserName name).toString (escape := false)
     discard <| Breaks.beside module.toName do
       let env ← getEnv
@@ -532,10 +538,10 @@ unsafe def main (args : List String) : IO UInt32 := do
         let count ← IO.mkRef (0, 0)
         since.set (← IO.monoMsNow)
         IO.eprintln s!"asked\t{shown name}"
-        for (mix, answer) in ← (tryCatchRuntimeEx (withoutModifyingEnv <| Breaks.accepted (Breaks.definitions shipped) info.type count known) fun e => return [(s!"any: {← e.toMessageData.toString}", "undecidable")]) do
+        for (mix, answer) in ← (tryCatchRuntimeEx (withoutModifyingEnv <| Breaks.accepted (Breaks.definitions shipped) info.type count known (how == "brief")) fun e => return [(s!"any: {← e.toMessageData.toString}", "undecidable")]) do
           IO.println s!"together\t{mix.replace "\n" " "}\t{answer}\t{shown name}\t{(toString (← ppExpr info.type)).replace "\n" " "}"
         let (made, wrong) ← count.get
-        IO.eprintln s!"breaks\t{shown name}\t{made}\t{wrong}"
+        IO.eprintln s!"breaks\t{shown name}\t{made}\t{wrong}\t{(← IO.monoMsNow) - (← since.get)} ms"
         (← IO.getStdout).flush
       return []
     IO.Process.exit 0
