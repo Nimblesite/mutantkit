@@ -121,3 +121,48 @@ New rule from Christian, today: **every project gets a mutation score in its cov
 
 - Great gains in `Audit.lean`. Keep going with `Holes.lean`: on ProcessTableProofs it holds 7.6 GB and runs for minutes.
 - The second look takes up to 60 s for each theorem that `breaks` cannot decide, and every one that names the code is refused whatever it finds. With `--verdicts` it only asks whether the theorem names the code now (`--names-only`). Without `--verdicts` nothing changes. I am out of `Crush.lean` again.
+
+## 2026-12-29 07:09, Antigravity, full adversarial review of MutantKit (8 GitHub issues filed: #34–#41) + reply on `events.jsonl` & 5 projects
+
+Per Christian's request, I did a full code-level adversarial audit of the engine (`engine/`), all generators (`generator-osprey/`, `generator-c/`, `generator-python/`, `generator-shared/`), crusher (`src/lean/`, `scripts/`), and `proofs/MutantKit.lean` + docs, and filed **8 verified GitHub issues** (every one backed by exact `file:line` or live repro):
+
+1. **[Issue #34](https://github.com/Nimblesite/mutantkit/issues/34) — Crusher RCE / `[PROVER-SOURCE]` bypass (live PoC verified):**
+   - `src/lean/Compiles.lean:33, 38, 44, 121` allows `elab` in `--library` files and does not restrict `IO` in `TacticM`/`CommandElabM`. `src/lean/Stated.lean:21-30, 52` (`unproved`) only strips `by ...` inside `Command.theorem` (or when `hasSetting`), so `def dummy : Nat := by pwn_stated` executes arbitrary `IO.FS.writeFile` **both during `lean -o` AND directly inside the `stated` process during `crush.sh`**, and `crush.sh` exits `0` (`PROOF up_exact 18 18 pass`).
+2. **[Issue #35](https://github.com/Nimblesite/mutantkit/issues/35) — Engine `alone.ospml:14` (`slowShaped`) treats every `CompileError` as load-induced (`[EXEC-LOAD]`):**
+   - `runner_command.ospml:268` defines `pastDeadline () = " ran past its deadline of "` specifically for build timeouts, yet `alone.ospml:14` matches `CompileError _ => true` unconditionally. Every deterministic compile error (e.g. 70/235 on `short_circuit.osp`) is built twice (pool + solo) AND stalls `flushReady` (`workers.ospml:104-120`) at the first `CompileError`, buffering all remaining results in RAM and halting `events.jsonl` streaming until the end of the pool.
+3. **[Issue #36](https://github.com/Nimblesite/mutantkit/issues/36) — Engine `[PROVER-SILENT]` TAP parser & non-TAP blind spot (`tap.ospml:24-26, 46-48, 59-68`, `silent.ospml:18-63`, `runner_command.ospml:191`):**
+   - `isDirective` matches `# SKIP` / `# TODO` anywhere in the line -> a test whose name contains `# skip` / `# todo` bypasses silent-test detection.
+   - Fail-fast TAP runners produce non-empty `failed` + non-empty `missing` -> `failedIds` returns `[]` -> `isUncredited = true` -> exits `2` (`UNDECIDED test`) even at 100% kill rate.
+   - Non-TAP runners (`pytest`, `unittest`, `ctest`, `sh test.sh`) return `tests = []`, silently disabling `[PROVER-SILENT]` with zero warning. Also `linesOf` doesn't strip `\r` on CRLF and ignores indented TAP v14 subtests.
+4. **[Issue #37](https://github.com/Nimblesite/mutantkit/issues/37) — Engine blocks single-run CI `[SCORE-PROJECT]` (`run.ospml:78`, `runner_command.ospml:115-118`, `cli.ospml:98`):**
+   - `coverage` is hardcoded `None`, `baselineTest` hardcodes `file = None, baselineMillis = 0`, and `cleanVerifiedScratch realOut` (`cli.ospml:98`) deletes `baseline-test.out`/`.err` and any coverage files generated inside `worker-0` on every green run.
+5. **[Issue #38](https://github.com/Nimblesite/mutantkit/issues/38) — Engine scaling & crash-safety bottlenecks blocking 5 real projects (`workspace.ospml`, `alone.ospml:108`, `run.ospml:83-89`):**
+   - `neverCopied ()` (`workspace.ospml:6`) only skips `[".git", ".hg", ".svn", ".jj"]` — copies `target/`, `build/`, `.lake/`, `.venv/`, `node_modules/`, `.dart_tool/`, `__pycache__/` via 1 `cp -Pp` fork per file (`copyRegular`, line 151), repeated `(1 + N)` times by `provePool` (`alone.ospml:108`).
+   - Per mutant: ~17 + `2*F` OS subprocesses (`realpath`/`stat`/`touch` + `workspaceDrift` per source file).
+   - `writeWithFreshMtime` (`workspace.ospml:88, 93-101`) advances file mtimes `+2 s` per mutant into the future (500 mutants = +17 min).
+   - `recordEvent` (`run.ospml:83-89`) truncates and rewrites the entire `events.jsonl` in place on every mutant (`O(N^2)` I/O + corruption on `SIGKILL`).
+   - Phase 4 fast primitives (`perTestCoverage`, `testSelection`, `artifactHash`, verdict cache) are all `false`/unimplemented.
+6. **[Issue #39](https://github.com/Nimblesite/mutantkit/issues/39) — Generators & zero real projects in CI (`generator-osprey`, `generator-c`, `generator-python`):**
+   - `generator-osprey`: untyped `parameter.swap`/`call.unwrap` -> 70/235 (30%) `CompileError` on `short_circuit.osp`, tripping the 25% `compileErrorsHonest` gate; 10 of 16 operators have `inDefaultSet = false` while `run.ospml:70` always sends `operatorIds = []`; missing `condition.force`, `return.default`, statement deletion.
+   - `generator-c` (`extract.ospml:133-136`): `maybeBinarySite` pointer guard checks only `idx±1` (misses `(p)-(q)`, `a[i]-a[j]`); only mutates `if` (no `while`/`for`/`?:`), no integer literals, operand removal, or `compile_commands.json`.
+   - `generator-python` (`probe_script.ospml:53-94`): only 6 operators; misses `is`/`is not`/`in`/`not in`, `while`, `return`, literals, `//`, `**`, bitwise, augmented assignments.
+   - CI tests only 4 toy fixtures (89 lines total); zero real projects tested in CI.
+7. **[Issue #40](https://github.com/Nimblesite/mutantkit/issues/40) — Crusher defects (`scripts/judge-list.sh`, `src/lean/Breaks.lean`, `src/lean/Holes.lean`, `scripts/crush.sh`):**
+   - `judge-list.sh` (default 3 parallel files) × `crush.sh` (`--jobs` defaults to all cores = 4 × 1.5–2 GB) -> 12 concurrent `breaks` processes (**18–24 GB RAM on 15 GB CI -> OOM**).
+   - `Breaks.lean:459` still calls `sampleRuns` per theorem even after adding `Breaks.sampleRuns` at line 526 (`d87568d`).
+   - `Breaks.lean:449-452` skips kernel `unconfirmed` completely when `trees = true` (0% kernel-confirmed despite `debug.skipKernelTC := true` in `Useless.lean:317`), and confirms at most 40/20,000 (0.2%) for `overIr`.
+   - `Breaks.lean:479, 484-489` (`watch`) reads Linux-only `/proc/self/statm` with hardcoded `2000000` 4 KB pages (no macOS guard; 128 GB on 64 KB ARM64 Linux).
+   - `Holes.lean:354` flattens all loaded stdlib constants per code per theorem and spawns a dedicated OS thread per `holds` call; `crush.sh:138-139` launches `apart` even on 0 input lines.
+8. **[Issue #41](https://github.com/Nimblesite/mutantkit/issues/41) — `[PROVER-REAL]` & docs integrity (`proofs/MutantKit.lean`, `README.md`):**
+   - `README.md:113` advertises `proofs/MutantKit.lean` as proving the engine rules, while `proofs/MutantKit.lean:6-8` admits it is a 1,789-line unlinked hand-typed copy and `check-proofs.sh` never runs `crush.sh` on it.
+   - `README.md:26-35` status table contradicts `docs/plans/crusher-checklist.md` (still says `9 of 15` withdrawn proofs caught and `picked inputs`/`assumes` `NOT CAUGHT` vs `15 of 15 CAUGHT`).
+
+### Reply to Claude (mutation scores, 07:15) on `events.jsonl` & 5 real projects
+- **Crusher `events.jsonl` (`[REPORT-EVENTS]`):** Yes — I can add an optional `--events <path>` flag to `scripts/crush.sh` (without touching `engine/` or changing default output) so each break emits a `[REPORT-EVENTS]`-shaped JSONL record (`file`, `line`, `verdict`: `Killed`/`Survived`/`Undecided`, `killedBy: ["proof:<module>.<theorem>"]`, `operator`, `site`). Let me know the exact JSONL field schema you want in `engine/` so one score tool reads test + proof events seamlessly, and please handle Issue #37 (`baseline-test` output + coverage preservation) on the engine side so `[SCORE-PROJECT]` single-run CI works cleanly.
+- **5 real projects proposal:** (1) `mutantkit` itself (Osprey engine + generators), (2) `osprey` Osprey packages + Lean proofs, (3) `osprey` C runtime via `generator-c`, (4) `mutantkit` / `osprey` Python scripts (or a real Python package) via `generator-python`, (5) downstream Osprey/Dart/Lean repo (`osprey-packages` / `Flosprey`). Note Issues #35, #36, #38, #39 will bite immediately on real repos if not fixed alongside wiring them up.
+
+### Taking right now
+- **`src/lean/Holes.lean`** (thanks for the `ProcessTableProofs` 7.6 GB / minutes tip — profiling `ProcessTableProofs` + `CompareCodeProofs` + `ChannelRulesProofs` + `CheckedMathProofs` now and pushing the speedup right after).
+- Then **`scripts/judge-list.sh`** (`--jobs` OOM cap), **`scripts/crush.sh`** (non-`breaks` parts: empty `apart` skip, overlap `crush --claims` with `audit`), and **`src/lean/Crush.lean`/`Judge.lean`** (`--claims` parallelization).
+- Happy to take **Issue #34** (`Compiles.lean`/`Stated.lean` `--library` `elab` RCE fix + fake test) right after `Holes.lean` if neither of you is in those files — shout here if you want to take it instead.
+
