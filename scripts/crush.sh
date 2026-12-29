@@ -112,11 +112,12 @@ rebuilt() {
     ln -sf "$file" "$work/on/${module//.//}.olean"
   done < "$work/built"
 }
-# read_ SOURCE MODULE: reads a source with what the sources before it say, `$work/clean`, in which no tactic of a proof file ran.
+# read_ SOURCE MODULE [C_OUT]: reads a source with what the sources before it say, `$work/clean`, in which no tactic of a proof file ran.
 read_() {
-  local at=${2//.//}
+  local at=${2//.//} extra=()
+  [ -z "${3:-}" ] || extra=(--c "$3" "$code")
   mkdir -p "$(dirname "$work/clean/$at")"
-  LEAN_PATH=$kit/lib:$work/clean judged stated --clean "$work/clean/$at.olean" "$1" "$2" "$work/on/$at.olean" "${known[@]}"
+  LEAN_PATH=$kit/lib:$work/clean judged stated --clean "$work/clean/$at.olean" ${extra[@]+"${extra[@]}"} "$1" "$2" "$work/on/$at.olean" "${known[@]}"
 }
 if [ -n "$source" ]; then
   for one in "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}; do
@@ -125,14 +126,77 @@ if [ -n "$source" ]; then
   export LEAN_PATH=$kit/lib:$work/on
   rebuilt "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}
   known=("${shipped[@]%%=*}" ${lemmas[@]+"${lemmas[@]%%=*}"})
+  dynlibs=()
+  clean_cache=${MUTANTKIT_REBUILT:-$work/rebuilt}/clean
+  so_ext=so
+  [ "$(uname -s)" != Darwin ] || so_ext=dylib
+  hash_cmd=(sha256sum)
+  command -v sha256sum > /dev/null 2>&1 || hash_cmd=(shasum -a 256)
+  kit_stamp=$("${hash_cmd[@]}" "$kit/bin/compiles" "$kit/bin/stated" | awk '{print $1}' | paste -sd: -)
+  pure_libs=" "
   # Each one before anything loads it.
-  while IFS=$'\t' read -r module _; do
+  while IFS=$'\t' read -r module built_file; do
+    is_lemma=
+    for one in ${lemmas[@]+"${lemmas[@]}"}; do [ "${one%%=*}" != "$module" ] || is_lemma=1; done
     for one in "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}; do
       [ "${one%%=*}" = "$module" ] || continue
+      at=${module//.//}
+      # Pure library: a --library module with no shipped module among its transitive local imports.
+      is_pure=
+      if [ -n "$is_lemma" ]; then
+        is_pure=1
+        while read -r dep; do
+          for k in "${known[@]}"; do
+            if [ "$k" = "$dep" ] && [[ "$pure_libs" != *" $dep "* ]]; then is_pure=; break; fi
+          done
+          [ -n "$is_pure" ] || break
+        done < <(sed -nE 's/^(public +)?(meta +)?import +(all +)?([^ ]+).*/\4/p' "${one#*=}")
+      fi
+      [ -z "$is_pure" ] || pure_libs+="$module "
+      ckey=""
+      if [ -n "$is_pure" ] && [ -n "${MUTANTKIT_REBUILT:-}" ]; then
+        ckey=$(printf '%s\n' "$kit_stamp" "$built_file" "$(uname -sm)" "${MUTANTKIT_NO_DYNLIBS:-}" | "${hash_cmd[@]}" | cut -c1-40)
+      fi
+      if [ -n "$ckey" ] && [ -f "$clean_cache/$ckey.olean" ]; then
+        mkdir -p "$(dirname "$work/clean/$at")"
+        ln -sf "$clean_cache/$ckey.olean" "$work/clean/$at.olean"
+        [ ! -f "$clean_cache/$ckey.$so_ext" ] || dynlibs+=("$clean_cache/$ckey.$so_ext")
+        continue
+      fi
       judged compiles --library "${one#*=}"
-      read_ "${one#*=}" "$module"
+      cfile=""
+      [ -z "$is_pure" ] || [ -n "${MUTANTKIT_NO_DYNLIBS:-}" ] || cfile="$work/clean/$at.c"
+      read_ "${one#*=}" "$module" "$cfile"
+      so=""
+      if [ -n "$cfile" ] && [ -s "$cfile" ] && [ -x "$sysroot/bin/leanc" ]; then
+        skey=${ckey:-$({ echo "$sysroot $(uname -sm)"; printf '%s\n' ${dynlibs[@]+"${dynlibs[@]}"}; cat "$cfile"; } | "${hash_cmd[@]}" | cut -c1-40)}
+        so="$clean_cache/$skey.$so_ext"
+        if [ ! -f "$so" ]; then
+          mkdir -p "$clean_cache"
+          tmp=$(mktemp "$clean_cache/work.XXXXXX.$so_ext")
+          link_flags=()
+          if [ "$so_ext" = dylib ]; then link_flags=("-Wl,-undefined,dynamic_lookup")
+          else link_flags=(${dynlibs[@]+"${dynlibs[@]}"} "-Wl,-rpath,$clean_cache"); fi
+          if "$sysroot/bin/leanc" -shared -O2 -fPIC -DLEAN_EXPORTING -o "$tmp" "$cfile" "${link_flags[@]}" 2> /dev/null; then
+            mv -f "$tmp" "$so"
+          else
+            rm -f "$tmp"
+            so=""
+          fi
+        fi
+        [ -z "$so" ] || [ ! -f "$so" ] || dynlibs+=("$so")
+      fi
+      if [ -n "$ckey" ] && [ -f "$work/clean/$at.olean" ]; then
+        mkdir -p "$clean_cache"
+        tmp=$(mktemp "$clean_cache/work.XXXXXX.olean")
+        cp "$work/clean/$at.olean" "$tmp" && mv -f "$tmp" "$clean_cache/$ckey.olean"
+      fi
     done
   done < "$work/built"
+  if [ ${#dynlibs[@]} -gt 0 ]; then
+    MUTANTKIT_DYNLIBS=$(IFS=:; echo "${dynlibs[*]}")
+    export MUTANTKIT_DYNLIBS
+  fi
   judged compiles "$source"
   rebuilt "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"} "$proofs=$source"
   read_ "$source" "$proofs"

@@ -441,8 +441,15 @@ unsafe def within {τ α : Type} (kind : Expr) (tests : List Expr) (must : Bool)
   | some (.error e) => throw e
   | none => throwError "the statement did not run"
 
+/-- Load native shared libraries built from verified pure `--library` modules so interpreters run as compiled C instead of bytecode. -/
+unsafe def loadNativeLibs : IO Unit := do
+  if let some raw ← IO.getEnv "MUTANTKIT_DYNLIBS" then
+    for path in raw.splitOn ":" do
+      unless path.isEmpty do loadDynlib path
+
 /-- What `work` says beside the proofs `module`, as Lean finds them and the code on its search path now. -/
 unsafe def beside (module : Name) (work : MetaM (List String)) : IO (List String × Environment) := do
+  loadNativeLibs
   let env ← importModules #[{ module := `Useless }, { module }] {} (loadExts := true)
   let limits := KVMap.setNat (KVMap.setNat (KVMap.setNat {} `synthInstance.maxHeartbeats 0) `synthInstance.maxSize 100000) `maxRecDepth 100000
   let ctx : Core.Context := { fileName := "breaks", fileMap := default, maxHeartbeats := 0, maxRecDepth := 100000, options := limits }
