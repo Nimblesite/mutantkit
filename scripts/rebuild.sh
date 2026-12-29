@@ -43,6 +43,8 @@ if [ "${1:-}" = --one ]; then
   work=$(mktemp -d "$folder/work.XXXXXX")
   name=${module//.//}
   mkdir -p "$work/out/$(dirname "$name")" "$work/out.walls"
+  # Under sudo Lean is a root without its rights, for whom this folder is somebody else's. The one around it lets nobody else in.
+  chmod -R a+rwX "$work/out"
   # shellcheck disable=SC2086 # the words of a command
   ${walls:?} bash "$0" --inside "$work/out" "$sysroot" "$path" "$name" "$source" > "$work/said" 2>&1 < /dev/null ||
     { echo "$source does not compile again:" >&2; grep -m3 error "$work/said" >&2 || tail -3 "$work/said" >&2; rm -rf "$work"; exit 1; }
