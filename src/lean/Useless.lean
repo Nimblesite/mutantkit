@@ -270,22 +270,22 @@ def standIns (shipped : List Name) (known : Written) (code : Expr) : MetaM Ways 
 
 /-- Whether Lean can show that `copy` answers what `code` answers, whatever it is given. Such a copy is no broken one: code may ask
 something that changes nothing, as whether a divisor is -1 before it takes a remainder in words that wrap. -/
-def answersTheSame (shipped : List Name) (code copy : Expr) : MetaM Bool := withCurrHeartbeats <| withTheReader Core.Context (fun at_ => { at_ with maxHeartbeats := 200000 * 1000 }) do
+def answersTheSame (shipped : List Name) (code copy : Expr) : MetaM Bool := withCurrHeartbeats <| withTheReader Core.Context (fun at_ => { at_ with maxHeartbeats := 200000 * 1000, maxRecDepth := 2048 }) do
   let env ← getEnv
   let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (homeOf env at_)) && (env.find? name).any (· matches .defnInfo _)
   let names := " ".intercalate ((code.constName! :: copy.getUsedConstants.toList).eraseDups.filter ours |>.map fun name => s!"_root_.{name}")
-  let steps := s!"(repeat' (apply funext; intro)) <;> (unfold {names}) <;> (repeat' split) <;> first | with_reducible rfl | (simp_all only [beq_iff_eq]; done) | (simp_all only [beq_iff_eq]; bv_decide)"
+  let steps := s!"(repeat' (apply funext; intro)) <;> (unfold {names}) <;> (repeat' split) <;> first | with_reducible rfl | (simp_all only [beq_iff_eq]; done) | (simp_all only [beq_iff_eq]; omega) | (simp_all only [beq_iff_eq]; bv_decide)"
   let .ok tactic := Parser.runParserCategory env `tactic steps | return false
   let claim ← mkEq copy code
   let goal ← mkFreshExprMVar claim
-  try
+  -- Running out of depth over the equations of a recursion shows nothing either way.
+  tryCatchRuntimeEx (handler := fun _ => return false) do
     let (open_, _) ← Elab.runTactic goal.mvarId! tactic
     let proof ← instantiateMVars goal
     if !open_.isEmpty || proof.hasSorry || proof.hasExprMVar then return false
     -- The kernel has the last word.
     addDecl (.thmDecl { name := ← mkFreshUserName `Breaks.theSame, levelParams := [], type := claim, value := proof })
     return true
-  catch _ => return false
 
 /-- The body that Lean compiles for `name`: of a recursion, the one that calls itself. Nothing for what never runs: a proof, a type,
 a match, and whatever is Lean's own. -/
@@ -295,6 +295,66 @@ def body (env : Environment) (name : Name) : MetaM (Option DefinitionVal) := do
   let .defnInfo info := info | return none
   let types ← forallTelescopeReducing info.type fun _ answer => return answer.isSort
   return if types then none else some info
+
+/-! Lean's compiled code hands a division of signed words to the processor, which kills the program when the smallest word is divided
+by -1. What ships may check for that, and a changed copy of it not. So every copy divides with these, which answer the same and leave
+that one case out of the processor's hands. -/
+
+def divInt64 (a b : Int64) : Int64 := if b == -1 then -a else a / b
+def modInt64 (a b : Int64) : Int64 := if b == -1 then 0 else a % b
+theorem divInt64_same (a b : Int64) : divInt64 a b = a / b := by
+  unfold divInt64; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int64.toInt_inj.1; simp [Int64.toInt_div, Int64.toInt_neg, Int.tdiv_neg]
+  · rfl
+theorem modInt64_same (a b : Int64) : modInt64 a b = a % b := by
+  unfold modInt64; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int64.toInt_inj.1; simp [Int64.toInt_mod, Int.tmod_neg]
+  · rfl
+
+def divInt32 (a b : Int32) : Int32 := if b == -1 then -a else a / b
+def modInt32 (a b : Int32) : Int32 := if b == -1 then 0 else a % b
+theorem divInt32_same (a b : Int32) : divInt32 a b = a / b := by
+  unfold divInt32; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int32.toInt_inj.1; simp [Int32.toInt_div, Int32.toInt_neg, Int.tdiv_neg]
+  · rfl
+theorem modInt32_same (a b : Int32) : modInt32 a b = a % b := by
+  unfold modInt32; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int32.toInt_inj.1; simp [Int32.toInt_mod, Int.tmod_neg]
+  · rfl
+
+def divInt16 (a b : Int16) : Int16 := if b == -1 then -a else a / b
+def modInt16 (a b : Int16) : Int16 := if b == -1 then 0 else a % b
+theorem divInt16_same (a b : Int16) : divInt16 a b = a / b := by
+  unfold divInt16; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int16.toInt_inj.1; simp [Int16.toInt_div, Int16.toInt_neg, Int.tdiv_neg]
+  · rfl
+theorem modInt16_same (a b : Int16) : modInt16 a b = a % b := by
+  unfold modInt16; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int16.toInt_inj.1; simp [Int16.toInt_mod, Int.tmod_neg]
+  · rfl
+
+def divInt8 (a b : Int8) : Int8 := if b == -1 then -a else a / b
+def modInt8 (a b : Int8) : Int8 := if b == -1 then 0 else a % b
+theorem divInt8_same (a b : Int8) : divInt8 a b = a / b := by
+  unfold divInt8; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int8.toInt_inj.1; simp [Int8.toInt_div, Int8.toInt_neg, Int.tdiv_neg]
+  · rfl
+theorem modInt8_same (a b : Int8) : modInt8 a b = a % b := by
+  unfold modInt8; split
+  · next h => simp only [beq_iff_eq] at h; subst h; apply Int8.toInt_inj.1; simp [Int8.toInt_mod, Int.tmod_neg]
+  · rfl
+
+def guards : List (Name × Expr) :=
+  [(`Int64, ``divInt64, ``modInt64), (`Int32, ``divInt32, ``modInt32), (`Int16, ``divInt16, ``modInt16), (`Int8, ``divInt8, ``modInt8)].flatMap fun (word, div, mod) =>
+    let last := word.getString!
+    [(word ++ `div, mkConst div), (word ++ `mod, mkConst mod),
+     (Name.mkSimple s!"instDiv{last}", mkApp2 (mkConst ``Div.mk [0]) (mkConst word) (mkConst div)),
+     (Name.mkSimple s!"instMod{last}", mkApp2 (mkConst ``Mod.mk [0]) (mkConst word) (mkConst mod))]
+
+/-- `e` with every division that can kill the program replaced by the one that cannot. -/
+def guarded (e : Expr) : Expr := e.replace fun
+  | .const name _ => (guards.find? (·.1 == name)).map (·.2)
+  | _ => none
 
 /-- Compiles again, beside each other, every definition that `tests` run. The proof files were compiled for the shipped code. Lean
 settles for each function which of its arguments the caller has to free, a broken copy may settle it differently, and a caller
@@ -315,10 +375,75 @@ partial def compiledAgain (tests : List Expr) : MetaM (List Expr) := do
     | _ => none
   let all := found.toList.map fun (name, _) => again name
   let copies := found.toList.map fun (name, info) =>
-    { info with name := again name, value := renamed info.value, safety := .unsafe, hints := .opaque, all }
+    { info with name := again name, value := guarded (renamed info.value), safety := .unsafe, hints := .opaque, all }
   -- What a proof says of the shipped code need not hold of a broken copy, and no proof runs.
   withOptions (debug.skipKernelTC.set · true) do addAndCompile (.mutualDefnDecl copies)
-  return tests.map renamed
+  return tests.map fun test => guarded (renamed test)
+
+/-- Runs `work` with the test that Lean compiled, inside the one interpreter that it is called from. Called from outside, each call gets
+an interpreter of its own, which works out every constant of the emitted module again. `kind` is the type `τ` of the test. Without a compiled test, unless there `must` be one,
+the kernel is asked. -/
+unsafe def within {τ α : Type} (kind : Expr) (tests : List Expr) (must : Bool) (work : Option τ → MetaM α) : MetaM α := do
+  let test :: _ := tests | work none
+  let call ← withLocalDeclD `work (← mkArrow kind (mkConst ``Nat)) fun work => mkLambdaFVars #[work] (.app work test)
+  let calls ← try evalExpr (List ((τ → Nat) → Nat)) (← mkAppM ``List #[← inferType call]) (← mkListLit (← inferType call) [call]) (safety := .unsafe)
+    catch e => if must then throw e else return ← work none
+  let (core, coreState, context, state) := (← readThe Core.Context, ← getThe Core.State, ← readThe Meta.Context, ← getThe Meta.State)
+  let answer ← IO.mkRef none
+  let inside := fun test => unsafeBaseIO do
+    answer.set (some (← (((work (some test)).run context state).run core coreState).toBaseIO))
+    return 1
+  if (calls.map (· inside)).sum == 0 then throwError "the statement did not run"
+  match ← answer.get with
+  | some (.ok ((said, state), coreState)) => set coreState; set state; return said
+  | some (.error e) => throw e
+  | none => throwError "the statement did not run"
+
+/-- What `work` says beside the proofs `module`, as Lean finds them and the code on its search path now. -/
+unsafe def beside (module : Name) (work : MetaM (List String)) : IO (List String × Environment) := do
+  let env ← importModules #[{ module := `Useless }, { module }] {} (loadExts := true)
+  let limits := KVMap.setNat (KVMap.setNat (KVMap.setNat {} `synthInstance.maxHeartbeats 0) `synthInstance.maxSize 100000) `maxRecDepth 100000
+  let ctx : Core.Context := { fileName := "breaks", fileMap := default, maxHeartbeats := 0, maxRecDepth := 100000, options := limits }
+  return ((← work.run'.toIO ctx { env }).1, env)
+
+/-- The types of the inputs of function number `at_`, when the module says them in one of its names, as in `less(i64,i64)`. -/
+def signature (env : Environment) (module : Name) (at_ : Nat) : Option (List String) :=
+  (((env.getModuleIdxFor? (module ++ `module)).map fun index => env.header.moduleData[index.toNat]!.constNames).getD #[]).toList.firstM fun name => do
+    let .defnInfo info ← env.find? name | none
+    guard (name.getPrefix == module && info.type.isConstOf ``Nat && (info.value.rawNatLit? == some at_ || info.value.nat? == some at_))
+    let [_, inputs] := (name.getString!.splitOn "(") | none
+    return ((inputs.dropRight 1).splitOn ",").filter (· != "")
+
+/-- The functions of its module that `value`, a function of emitted IR, calls by their numbers. -/
+partial def called (value : Expr) : List Nat :=
+  if value.isAppOfArity `LlvmSubset.Callee.fn 1 then
+    (value.appArg!.rawNatLit? <|> value.appArg!.nat?).toList
+  else value.getAppArgs.toList.flatMap called
+
+/-- The function of a module of emitted IR that a name of it stands for: `fn3` for `name := 3`. -/
+def functionOf (env : Environment) (name : Name) : Option Name :=
+  match env.find? name, Kernel.whnf env {} (mkConst name) with
+  | some (.defnInfo _), .ok (.lit (.natVal at_)) => some (name.getPrefix ++ Name.mkSimple s!"fn{at_}") |>.filter env.contains
+  | _, _ => none
+
+/-- How many milliseconds the mixes of one theorem get. Past it the theorem is undecided. -/
+def limit : Nat := 60000
+
+/-- How many pages of memory the check may hold before it gives up: eight gigabytes, of which the proofs and Lean take one or two. -/
+def pages : Nat := 2000000
+
+/-- Lean's kernel can take for ever over one 64-bit number, and nothing inside this program can stop it. So a theorem that takes
+twice its time, or all the memory, ends the program, and whoever started it goes on with the theorems that are left. `since` holds
+when the check of the present one began. Only Linux says how much memory a program holds. -/
+partial def watch (since : IO.Ref Nat) : IO Unit := do
+  IO.sleep 250
+  let held := (← (IO.FS.readFile "/proc/self/statm").toBaseIO).toOption.bind fun line => (line.splitOn " ")[1]?.bind (·.toNat?)
+  if (← IO.monoMsNow) > (← since.get) + 2 * limit then IO.eprintln "the time was up"; IO.Process.exit 3
+  if held.any (· > pages) then IO.eprintln "it took too much memory"; IO.Process.exit 3
+  watch since
+
+/-- The definitions that `names` holds between semicolons. -/
+def definitions (names : String) : List Name := (names.splitOn ";").map (·.toName)
 
 /-- The inputs of a signer in their own order first, then every way of handing them out. -/
 def tried (first : Option Expr) (others : Option (Expr × Bool)) : MetaM (Option (Expr × Bool)) := do
@@ -356,6 +481,13 @@ def sampleRuns : MetaM Unit := do
       | .ok (.int v) => decidable_of_iff (P v) ⟨fun h => ⟨v, rfl, h⟩, fun ⟨_, same, h⟩ => by cases same; exact h⟩
       | .ok (.ptr ..) | .ok (.pair ..) | .ok .poison | .error _ => .isFalse fun ⟨_, same, _⟩ => by cases same)
   compares `LlvmSubset.St
+  -- A run that is undefined promises nothing, so any answer is as good as the shipped one there.
+  liftCommandElabM <| Elab.Command.elabCommand <| ← `(command|
+    def answersAlike (shipped changed : Except ε (LlvmSubset.Val × LlvmSubset.St)) : Bool :=
+      match shipped, changed with
+      | .ok (.poison, _), _ | .error _, _ => true
+      | .ok (one, _), .ok (other, _) => decide (one = other)
+      | .ok _, .error _ => false)
 
 unsafe def run (given : Array Int) (module : Name) (codes : List Name) (sound : List String) : MetaM (List String) := do
   let env ← getEnv

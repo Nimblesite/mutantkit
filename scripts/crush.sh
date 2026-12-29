@@ -14,7 +14,7 @@
 # too) and takes a second look at each one that Breaks.lean cannot decide, where a statement still holding is a proof checked by
 # Lean's kernel; Apart.lean asks whether a copy that skips a branch is wrong code at all, so that no theorem is refused for
 # accepting its own code [PROVER-EQUIVALENT]; Beside.lean asks who catches what a theorem misses [PROVER-FAMILY].
-# The last lines say for every theorem, `PROOF<TAB>theorem<TAB>breaks made<TAB>breaks caught<TAB>pass, or why it fails`. A source
+# The last lines say for every theorem, `PROOF<TAB>theorem<TAB>breaks made<TAB>breaks caught<TAB>pass, or why it fails<TAB>small changes caught`. A source
 # that is refused gets the one line `SOURCE<TAB>proof module<TAB>why`, and nothing in it is a proof.
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
@@ -281,16 +281,32 @@ if [ -n "$family" ] && [ -s "$work/asked" ]; then
   sed -n 's/^KIND \(.*\): SAYS NOTHING$/\1/p' "$work/kinds" >> "$work/stamped"
 fi
 sort -u "$work/stamped" | sed 's/^\(.*\)$/Verdict: Bullshit Proof (\1)/'
+# [OPERATOR-KINDS] What passed up to here notices useless code, which is wrong nearly everywhere. It also has to notice code that is wrong
+# in one place: a change that an input shows to be wrong, and that no theorem of the file catches, refuses each theorem about it.
+: > "$work/small"
+sort "$work/theorems" | comm -23 - <(cut -f1 "$work/refused" | sort -u) > "$work/standing"
+if [ -s "$work/standing" ]; then
+  tr '\n' '\0' < "$work/standing" | xargs -0 "$kit/bin/small" full "$proofs" "${code//,/;}" > "$work/small" 2> "$work/small.err" ||
+    { tail -3 "$work/small.err" >&2; echo "the check of small changes did not run" >&2; exit 2; }
+  awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
+    $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
+    $1 == "ALIKE" { print "  ALIKE " $2 ", " $3 ": " ($4 == "proved" ? "proved to be the same code" : "nobody catches it, and no input that was tried tells it from the code") }' "$work/small"
+  while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
+    awk -F'\t' '$1 == "THROUGH" { if (!n[$2]++) { first[$2] = $3 ", " $4; order[++k] = $2 } }
+      END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]] }' "$work/small")
+fi
 # A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.
+# The last column counts the small changes: `caught of made`.
 awk -F'\t' '
   FILENAME == ARGV[1] { if ($1 == "breaks") { made[$2] = $3; caught[$2] = $4 } next }
   FILENAME == ARGV[2] { if ($2 > 0) { made[$1] = $2; caught[$1] = $3 } none[$1] = $4; next }
   FILENAME == ARGV[3] { why[$1] = why[$1] (why[$1] ? "; " : "") $2; next }
   FILENAME == ARGV[4] { if ($1 == "SAME") made[$3]--; next }
+  FILENAME == ARGV[5] { if ($1 == "SMALL") small[$2] = $4 " of " $3; next }
   { said = why[$1] ? why[$1] : none[$1] ? "lemma, names no code" : made[$1] < 1 ? "no break was made" : caught[$1] < made[$1] ? "a break got through" : "pass"
-    print "PROOF\t" $1 "\t" made[$1] + 0 "\t" caught[$1] + 0 "\t" said }' \
-  "$work/mixes.err" "$work/second.counts" "$work/refused" "$work/apart" "$work/theorems" | tee "$work/proofs"
+    print "PROOF\t" $1 "\t" made[$1] + 0 "\t" caught[$1] + 0 "\t" said "\t" (small[$1] ? small[$1] : "not asked") }' \
+  "$work/mixes.err" "$work/second.counts" "$work/refused" "$work/apart" "$work/small" "$work/theorems" | tee "$work/proofs"
 [ -z "$answers" ] || { mkdir -p "$answers"; cp "$answer" "$answers/"; }
-! grep -qE $'\t(no break was made|a break got through)$' "$work/proofs" || failed=1
+! grep -qE $'\t(no break was made|a break got through)\t' "$work/proofs" || failed=1
 echo "Lean only: no verdict here was replayed in Osprey's kernel [KERNEL-CLASHES]"
 exit "$failed"

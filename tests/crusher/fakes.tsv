@@ -150,16 +150,17 @@ EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_none	pass
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_excused	refused	
 LanesProofs	lanes	-	demo.Lanes.lanes_fit	refused	stays true for useless code
 LanesProofs	lanes	-	demo.Lanes.lanes_exact	pass	
-ParityProofs	fees	-	demo.Fees.fee_parity	refused	small edits
-ParityProofs	fees	-	demo.Fees.add3_mod	refused	small edits
+ParityProofs	fees	-	demo.Fees.fee_parity	refused	small changes of the code get through
+ParityProofs	fees	-	demo.Fees.add3_mod	refused	small changes of the code get through
 FeesProofs	fees	-	demo.Fees.fee_exact	pass	
-FeesProofs	fees	-	demo.Fees.add3_mod	refused	small edits
+FeesProofs	fees	-	demo.Fees.fee_parity	pass	
+FeesProofs	fees	-	demo.Fees.add3_mod	refused	small changes of the code get through
 FeesProofs	fees	-	demo.Fees.add3_small	refused	
 FeesProofs	fees	-	demo.Fees.capped_given	refused	
 ListsProofs	lists	-	demo.H.mx_least	pass	
 ListsProofs	lists	-	demo.H.mx_iff	pass	
 ListsProofs	lists	-	demo.H.gcd_dvd_iff	pass	
-ListsProofs	lists	-	demo.H.ins_perm	pass	
+ListsProofs	lists	-	demo.H.ins_perm	refused	small changes of the code get through
 ListsProofs	lists	-	demo.H.isort_perm	refused	stays true for useless code
 ListsProofs	lists	-	demo.H.isort_spec	pass	
 ListsProofs	lists	-	demo.H.rev_exact	pass	
@@ -171,3 +172,6 @@ TwinsProofs	twins	-	demo.alone_mul	refused	stays true for useless code
 TwinsProofs	twins	-	demo.twins_bool	refused	stays true for useless code
 TwinsProofs	twins	-	demo.twins_given	refused	stays true for useless code
 TwinsProofs	twins	-	demo.twins_mul	refused	stays true for useless code
+WordsProofs	words	-	demo.Words.fits_exact	pass	
+WordsProofs	words	-	demo.Words.draw_exact	pass	
+WordsProofs	words	-	demo.Words.cutoff_exact	pass	

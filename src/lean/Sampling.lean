@@ -52,6 +52,11 @@ instance [Sampled α] : Sampled (List α) :=
 instance [Sampled α] : Sampled (Int64 → α) :=
   ⟨fun n cell => Sampled.pick (mixed n (cell.toInt % 65536).toNat), fun n _ => Sampled.near n⟩
 instance : Sampled UInt32 := ⟨fun n => #[5, 23456, 0, 1, 2, 3, 4294967295][n % 7]!, fun n => UInt32.ofNat n.toNat⟩
+/-- The numbers in a source that counts without words of 64 bits: `n < 100` is told from `n < 99` by 99 alone. -/
+def natsOr (known : Array Int) : Sampled Nat :=
+  ⟨fun n => if n % 2 == 0 then known[n / 2 % known.size]!.toNat else Sampled.pick (n / 2), Int.toNat⟩
+
+def intsOr (known : Array Int) : Sampled Int := ⟨fun n => if n % 2 == 0 then known[n / 2 % known.size]! else int (n / 2), id⟩
 /-- Few texts, so that two samples often name the same thing, and those that a source tells apart. -/
 def texts (known : Array String) : Sampled String :=
   let all := known ++ #["5", "23456", "1", "a", "b", "any", ""]
@@ -184,7 +189,9 @@ def sampleSource (code : Name) (also : List Name := []) : MetaM Unit := do
   let all ← numbers.get
   let numbers := around (if (around all).length > 3 * ints.size then all.filter (·.2) else all)
   unless numbers.isEmpty || numbers.length > 3 * ints.size do
-    add `Breaks.numbersOfSource (← mkAppM ``numbersOr #[← mkArrayLit (mkConst ``Int) (numbers.map toExpr)])
+    let known ← mkArrayLit (mkConst ``Int) (numbers.map toExpr)
+    for (name, sampler) in [(`Breaks.numbersOfSource, ``numbersOr), (`Breaks.natsOfSource, ``natsOr), (`Breaks.intsOfSource, ``intsOr)] do
+      add name (← mkAppM sampler #[known])
 where
   add (name : Name) (value : Expr) : MetaM Unit := do
     addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe })

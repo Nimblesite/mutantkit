@@ -82,13 +82,6 @@ unsafe def answered (code : Name) (given : Array Int) : MetaM String := do
       else pure (" ".intercalate (← plain code answer (answers.replaceFVars parameters values)))
     return s!"{" ".intercalate types}\t{shown}"
 
-/-- What `work` says beside the proofs `module`, as Lean finds them and the code on its search path now. -/
-unsafe def beside (module : Name) (work : MetaM (List String)) : IO (List String × Environment) := do
-  let env ← importModules #[{ module := `Useless }, { module }] {} (loadExts := true)
-  let limits := KVMap.setNat (KVMap.setNat {} `synthInstance.maxHeartbeats 0) `synthInstance.maxSize 100000
-  let ctx : Core.Context := { fileName := "breaks", fileMap := default, maxHeartbeats := 0, maxRecDepth := 2048, options := limits }
-  return ((← work.run'.toIO ctx { env }).1, env)
-
 /-- Whether `code` is a shipped definition that answers something, so that it can be useless. -/
 def answering (shipped : List Name) (code : Expr) : MetaM Bool := do
   let env ← getEnv
@@ -149,9 +142,6 @@ def numbered (sizes mix : List Nat) : Nat := (sizes.zip mix).foldr (fun (size, o
 many accepted ones are told. -/
 def most (overIr : Bool) : Nat := if overIr then 20000 else 100000
 def told : Nat := 3
-/-- How many milliseconds the mixes of one theorem get. Past it the theorem is undecided. -/
-def limit : Nat := 60000
-
 /-- How many inputs the first mix gets that no sample showed to be wrong. A rule's flags and limits seldom all meet in 800. -/
 def patient : Nat := 16000
 
@@ -203,20 +193,6 @@ structure Mixed where
   groups : List (List Nat)
   /-- The statement with the module of emitted IR spelled out. -/
   statement : Expr
-
-/-- The types of the inputs of function number `at_`, when the module says them in one of its names, as in `less(i64,i64)`. -/
-def signature (env : Environment) (module : Name) (at_ : Nat) : Option (List String) :=
-  (((env.getModuleIdxFor? (module ++ `module)).map fun index => env.header.moduleData[index.toNat]!.constNames).getD #[]).toList.firstM fun name => do
-    let .defnInfo info ← env.find? name | none
-    guard (name.getPrefix == module && info.type.isConstOf ``Nat && (info.value.rawNatLit? == some at_ || info.value.nat? == some at_))
-    let [_, inputs] := (name.getString!.splitOn "(") | none
-    return ((inputs.dropRight 1).splitOn ",").filter (· != "")
-
-/-- The function of a module of emitted IR that a name of it stands for: `fn3` for `name := 3`. -/
-def functionOf (env : Environment) (name : Name) : Option Name :=
-  match env.find? name, Kernel.whnf env {} (mkConst name) with
-  | some (.defnInfo _), .ok (.lit (.natVal at_)) => some (name.getPrefix ++ Name.mkSimple s!"fn{at_}") |>.filter env.contains
-  | _, _ => none
 
 /-- What a function answers for some of its inputs, and what it got: each is `fun inputs => value`. -/
 structure Ran where
@@ -330,10 +306,10 @@ def mixing (shipped : List Name) (statement : Expr) (known : Known) (idle : List
       let env ← getEnv
       let picks ← (if all.any (overTrees env ·.1.constName!) then [] else stand).filterMapM fun (_, one) => observing? do
         let name ← mkFreshUserName `pick
-        let value ← mkLambdaFVars #[mix] one
+        let value ← mkLambdaFVars #[mix] (guarded one)
         addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe })
         return (one, mkApp (mkConst name) mix)
-      let swift ← mkLambdaFVars #[mix] (test.replace fun part => (picks.find? (·.1 == part)).map (·.2))
+      let swift ← mkLambdaFVars #[mix] (guarded (test.replace fun part => (picks.find? (·.1 == part)).map (·.2)))
       return { all, test := ← mkLambdaFVars #[mix] test, swift, whole, groups := apart, statement }
 
 /-- The mixes that Lean's kernel does not find wrong at the input that compiled code names. It takes many at a time, those with the
@@ -379,26 +355,6 @@ where
     | _ =>
       if ← isProp term then term.withApp fun _ parts => parts.forM (visit code)
       else modify (·.push term)
-
-/-- Runs `work` with the test that Lean compiled, inside the one interpreter that it is called from. Called from outside, each call gets
-an interpreter of its own, which works out every constant of the emitted module again. Without a compiled test, unless there `must` be one,
-the kernel is asked. -/
-unsafe def within {α : Type} (tests : List Expr) (must : Bool) (work : Option (Nat → Nat → Bool) → MetaM α) : MetaM α := do
-  let test :: _ := tests | work none
-  let kind ← mkArrow (mkConst ``Nat) (← mkArrow (mkConst ``Nat) (mkConst ``Bool))
-  let call ← withLocalDeclD `work (← mkArrow kind (mkConst ``Nat)) fun work => mkLambdaFVars #[work] (.app work test)
-  let calls ← try evalExpr (List (((Nat → Nat → Bool) → Nat) → Nat)) (← mkAppM ``List #[← inferType call]) (← mkListLit (← inferType call) [call]) (safety := .unsafe)
-    catch e => if must then throw e else return ← work none
-  let (core, coreState, context, state) := (← readThe Core.Context, ← getThe Core.State, ← readThe Meta.Context, ← getThe Meta.State)
-  let answer ← IO.mkRef none
-  let inside := fun test => unsafeBaseIO do
-    answer.set (some (← (((work (some test)).run context state).run core coreState).toBaseIO))
-    return 1
-  if (calls.map (· inside)).sum == 0 then throwError "the statement did not run"
-  match ← answer.get with
-  | some (.ok ((said, state), coreState)) => set coreState; set state; return said
-  | some (.error e) => throw e
-  | none => throwError "the statement did not run"
 
 /-- What `accepted` says once the test is there: `run` is the compiled one, and nothing where Lean could not compile it. `again` asks
 once more without the definitions that the theorem never runs. A `brief` one stops at the first copy that makes the theorem fall: any but
@@ -479,23 +435,7 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
   let trees := all.any (overTrees env ·.1.constName!)
   let compiled ← if trees then compiledAgain [swift] else pure [swift]
   let work := weighed shipped statement count idle (fun idle => accepted shipped statement count known brief idle) chosen wanted.flatten trees brief env
-  within compiled (trees || overIr) work
-
-/-- How many pages of memory the check may hold before it gives up: eight gigabytes, of which the proofs and Lean take one or two. -/
-def pages : Nat := 2000000
-
-/-- Lean's kernel can take for ever over one 64-bit number, and nothing inside this program can stop it. So a theorem that takes
-twice its time, or all the memory, ends the program, and whoever started it goes on with the theorems that are left. `since` holds
-when the check of the present one began. Only Linux says how much memory a program holds. -/
-partial def watch (since : IO.Ref Nat) : IO Unit := do
-  IO.sleep 250
-  let held := (← (IO.FS.readFile "/proc/self/statm").toBaseIO).toOption.bind fun line => (line.splitOn " ")[1]?.bind (·.toNat?)
-  if (← IO.monoMsNow) > (← since.get) + 2 * limit then IO.eprintln "the time was up"; IO.Process.exit 3
-  if held.any (· > pages) then IO.eprintln "it took too much memory"; IO.Process.exit 3
-  watch since
-
-/-- The definitions that `names` holds between semicolons. -/
-def definitions (names : String) : List Name := (names.splitOn ";").map (·.toName)
+  within (← mkArrow (mkConst ``Nat) (← mkArrow (mkConst ``Nat) (mkConst ``Bool))) compiled (trees || overIr) work
 
 /-- Asks about one broken copy after another, because Lean takes longer to start than to answer. Code over trees is run and may
 never end, so its file stays in memory, and the next copy is for another Lean. -/
