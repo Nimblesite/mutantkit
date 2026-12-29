@@ -135,7 +135,11 @@ while IFS=$'\t' read -r theorem why; do
   # A check that crashed or ran out of memory saw nothing: not that a break was caught, and not that one got through.
   refuse "$theorem" "no answer: the check stopped"
 done < <(cat "$work"/share.*/stopped)
-awk -F'\t' '$1 == "together" && $3 == "true" && $2 ~ /one side of its branches/ { print $4 "\t" $2 }' "$work/mixes" |
+# A theorem that lets another kind of useless code through is refused whatever such a copy is.
+awk -F'\t' -v all="$family" '$1 != "together" || $3 != "true" { next }
+  $2 ~ /one side of its branches/ { asked[++n] = $4 "\t" $2; of[n] = $4; next }
+  { weak[$4] = 1 }
+  END { for (i = 1; i <= n; i++) if (all || !weak[of[i]]) print asked[i] }' "$work/mixes" |
   "$kit/bin/apart" "$proofs" "${code//,/;}" "$seconds" > "$work/apart"
 
 : > "$work/open"
