@@ -24,6 +24,7 @@ chosen-inputs	ChosenProofs	scripts/crush.sh	s/END { for (theorem in about) print
 nothing-backs-it	Named	scripts/crush.sh	s/\$5 == "given"/$5 == "off"/
 copy-of-the-code	Unimported	scripts/crush.sh	s/^if \[ -s "\$work\/whole" \]; then$/if false; then/
 crash-on-entry	EmittedCrashes	src/lean/Breaks.lean	s/("a crash on entry", stops) :: others/others/
+leaves-a-choice	MaskAloneProofs	scripts/crush.sh	s#unique\.\[0-9\]\* | sort > #unique.[0-9]* | sed '/^choice/d' > #
 one-end-wrong	LanesProofs	src/lean/Useless.lean	s/ ++ (← oneEnd body)//
 CHECKS
 

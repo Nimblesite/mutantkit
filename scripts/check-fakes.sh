@@ -59,7 +59,7 @@ export -f judge compiled
 # What others import comes first, one after the other. Nothing else waits for a proof module, so those are compiled at once.
 cores=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 cut -f1 "$table" | sort -u > modules
-{ cut -f2,3 "$table" | tr '\t,' '\n\n' | sed 's/=.*//'; sed 's/$/.lean/' modules | tr '\n' '\0' | xargs -0 sh -c 'for one; do [ ! -f "$one" ] || sed -n "s/^import //p" "$one"; done' sh; } | tr ' ' '\n' | sort -u |
+{ cut -f2,3 "$table" | tr '\t' '\n' | tr ',' '\n' | sed 's/=.*//'; sed 's/$/.lean/' modules | tr '\n' '\0' | xargs -0 sh -c 'for one; do [ ! -f "$one" ] || sed -n "s/^import //p" "$one"; done' sh; } | tr ' ' '\n' | sort -u |
   while read -r module; do compiled "$module"; done
 tr '\n' '\0' < modules | xargs -0 -n 1 -P "$cores" bash -euc 'compiled "$@"' compiled
 cut -f1-3 "$table" | sort -u | tr '\t\n' '\0\0' | xargs -0 -n 3 -P "$cores" bash -euc 'judge "$@" > "$1.$3.rows"' judge
