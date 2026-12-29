@@ -50,3 +50,4 @@ test "tests: one that no break makes fail is named, stamped and refused; the sam
 test "tests: a break that a proof kills first leaves a silent test with no verdict, and that refuses the run" testSilentBehindAProof
 test "tests: results are read from the Test Anything Protocol by name, with a run that stopped early told apart" testTapNames
 test "tests: a suite that prints more than 64 MB is judged by its exit code and accuses nobody" testNoisySuite
+test "run: --save-baseline keeps requested workspace artifacts and baseline streams safely after cleanup" testSaveBaselineArtifacts

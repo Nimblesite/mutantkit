@@ -21,6 +21,7 @@ type RunArgs =
     maxCompileError : int
     rule : DeadlineRule
     baselineMillis : int
+    saveBaseline : List<string>
 
 // The baseline gets ten minutes a command unless `--baseline-deadline` says otherwise [RUNNER-TIMEOUT].
 defaultBaselineMillis () = 600000
@@ -62,6 +63,7 @@ flagFits(mode, flag, value) =
     match flag
         "--source" => mode != "report"
         "--exclude" => mode != "report"
+        "--save-baseline" => mode == "run"
         "--generator-deadline" => mode != "report" && wholeWithin(value, 1, maxMillis ())
         "--threshold" => mode != "list" && isPercent value
         "--max-compile-error" => mode != "list" && wholeWithin(value, 0, 100)
@@ -157,10 +159,10 @@ parseScoped(mode, rawSuffixes, rest, parseTail, build) =
     use tail <- andThen (parseTail s.rest)
     use suffixes <- andThen (parseSuffixes(mode, rawSuffixes))
     use scope <- andThen (parseScope(mode, s.options))
-    Success(value = build(s.options, suffixes, scope, tail))
+    build(s.options, suffixes, scope, tail)
 
 parseList(fixed, rest) =
-    parseScoped("list", argAt(fixed, 2), rest, listGenerator, \(o, suffixes, scope, gen) => ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 1), suffixes = suffixes, scope = scope, generator = gen, generatorMillis = generatorMillisOf o))
+    parseScoped("list", argAt(fixed, 2), rest, listGenerator, \(o, suffixes, scope, gen) => Success(value = ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 1), suffixes = suffixes, scope = scope, generator = gen, generatorMillis = generatorMillisOf o)))
 
 nonEmptyCmd(cmd, next) =
     match cmd
@@ -226,12 +228,16 @@ commandsOf rest =
 
 maxCompileErrorOf options = intOption(options, "--max-compile-error", defaultMaxCompileErrorPercent ())
 
-runArgsOf(fixed, o, suffixes, c, scope) =
+runArgsOf(fixed, o, suffixes, c, scope, save) =
     def = defaultDeadlineRule ()
     rule = DeadlineRule(factorPercent = intOption(o, "--deadline-factor", def.factorPercent), slackMillis = intOption(o, "--deadline-slack", def.slackMillis))
     commands = commandsWith(c.commands, intOption(o, "--refute-deadline", c.commands.refuteMillis), [])
-    RunArgs(list = ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 2), suffixes = suffixes, scope = scope, generator = c.generator, generatorMillis = generatorMillisOf o), out = argAt(fixed, 1), commands = commands, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()))
+    RunArgs(list = ListArgs(root = argAt(fixed, 0), language = argAt(fixed, 2), suffixes = suffixes, scope = scope, generator = c.generator, generatorMillis = generatorMillisOf o), out = argAt(fixed, 1), commands = commands, jobs = jobsOf o, threshold = thresholdOf o, maxCompileError = maxCompileErrorOf o, rule = rule, baselineMillis = intOption(o, "--baseline-deadline", defaultBaselineMillis ()), saveBaseline = save)
+
+buildRunArgs(fixed, o, suffixes, c, scope) =
+    use save <- andThen (checkedFlagItems("run", o, "--save-baseline"))
+    Success(value = runArgsOf(fixed, o, suffixes, c, scope, save))
 
 // `run`'s four fixed arguments, then options and commands; or what to print instead.
 parseRun(fixed, rest) =
-    parseScoped("run", argAt(fixed, 3), rest, commandsOf, \(o, suffixes, scope, c) => runArgsOf(fixed, o, suffixes, c, scope))
+    parseScoped("run", argAt(fixed, 3), rest, commandsOf, \(o, suffixes, scope, c) => buildRunArgs(fixed, o, suffixes, c, scope))
