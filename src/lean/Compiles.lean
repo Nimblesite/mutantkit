@@ -13,7 +13,8 @@ namespace ProofGuard.Compiles
 /-- The keywords that run code on the spot. `unsafe` lets a plain value do it, wherever Lean works that value out, and `extern` has
 a C function run in a definition's place. The last ones run a definition, or another program, instead of proving anything. -/
 def onTheSpot : List String := ["run_cmd", "run_elab", "run_meta", "run_tac", "by_elab", "#eval", "#eval!", "initialize",
-  "builtin_initialize", "unsafe", "extern", "#guard", "#guard_msgs", "native_decide", "bv_decide", "bv_check"]
+  "builtin_initialize", "unsafe", "extern", "#guard", "#guard_msgs", "native_decide", "bv_decide", "bv_check",
+  "include_str", "meta"]
 
 /-- The keywords that let a file claim whatever it likes, or have a type bring instances along. -/
 def claims : List String := ["axiom", "class"]
@@ -25,6 +26,16 @@ def handsOver : List String := ["elab", "elab_rules", "simproc", "dsimproc", "si
 /-- The attributes that hand Lean nothing to run. There is no list of those that do: any library can add one. -/
 def plain : List String := ["simp", "ext", "congr", "inline", "noinline", "always_inline", "specialize", "reducible",
   "semireducible", "irreducible", "elab_as_elim"]
+
+/-- The options that neither disable Lean's kernel nor write files on the host. Everything else (`debug.skipKernelTC`,
+`debug.proofAsSorry`, `trace.profiler.output`, etc.) is refused. -/
+def safeOptions : List String := ["autoImplicit", "relaxedAutoImplicit", "genCtorIdx", "maxHeartbeats", "maxRecDepth",
+  "synthInstance.maxHeartbeats", "synthInstance.maxSize", "diagnostics", "diagnostics.threshold", "warn.sorry"]
+
+def safeOptionPrefixes : List String := ["linter.", "pp."]
+
+def isSafeOption (name : String) : Bool :=
+  safeOptions.contains name || safeOptionPrefixes.any name.startsWith
 
 /-- The commands that run nothing of the file but the tactics of its proofs. The same holds here: any library can add another. -/
 def commands : List Name := [``Command.declaration, ``Command.mutual, ``Command.namespace, ``Command.section, ``Command.end,
@@ -46,6 +57,15 @@ def forParsing : List Name := [``Command.namespace, ``Command.section, ``Command
 /-- Whether a later line may need `stx`, which can stand after `open … in`. -/
 partial def parses (stx : Syntax) : Bool :=
   if stx.getKind == ``Command.in then parses stx[2] else forParsing.contains stx.getKind
+
+/-- Replace the body of any `elab` with `sorry` before registering its parser syntax so `Compiles` never elaborates user tactic bodies. -/
+partial def stubElab (stx : Syntax) : Syntax :=
+  match stx with
+  | .node info kind parts =>
+    if kind == ``Command.elabTail && parts.size ≥ 5 then
+      .node info kind (parts.set! 4 (mkNode ``Term.sorry #[mkAtomFrom stx "sorry"]))
+    else .node info kind (parts.map stubElab)
+  | _ => stx
 
 /-- The first word of `stx`. -/
 partial def head (stx : Syntax) : String :=
@@ -135,24 +155,42 @@ def itself? (library : Bool) (types : List String) (stx : Syntax) : Option Strin
     else none
   | _ => none
 
-/-- Whether `word` is one of Lean's own. Most words of a tactic are no words outside one, so they stand in the table of their kind and not
-among the tokens. Loading all of Lean takes a second, so this is asked only of a library that has an `elab`. -/
-def leanKnows (word : String) : IO Bool := do
-  let lean ← importModules #[{ module := `Lean }] {} (loadExts := true)
-  return ((Parser.getTokenTable lean).find? word).isSome ||
-    (Parser.parserExtension.getState lean).categories.foldl (init := false) fun found _ kind => found || kind.tables.leadingTable.contains (Name.mkSimple word)
+/-- First disallowed `set_option` anywhere in `stx` (command, term, tactic, or macro quotation). -/
+partial def badOption? (stx : Syntax) : Option (String × Option String.Pos.Raw) :=
+  let kind := stx.getKind
+  if kind == ``Command.set_option || kind == ``Term.set_option || kind == ``Tactic.set_option then
+    let opt := stx[1].getId.eraseMacroScopes.toString (escape := false)
+    if opt.isEmpty || !isSafeOption opt then
+      some (s!"`set_option {opt}` is not allowed here: it can bypass Lean's kernel or write host files", stx.getPos?)
+    else stx.getArgs.findSome? badOption?
+  else stx.getArgs.findSome? badOption?
 
 /-- What is wrong with the tactic `stx` that a library writes with `elab`. The judge reads statements with Lean's own words, so none of those
 may run code of a library: a tactic needs a first word that Lean has no use for, and nothing but tactics can be written so. -/
-def takesOver? (stx : Syntax) : IO (Option String) := do
-  if stx.getKind == ``Command.elab_rules then return some "`elab_rules` can change what a word of Lean does"
-  if stx.getKind != ``Command.elab then return none
-  let some word := (stx.find? (·.getKind == ``Parser.Syntax.atom)).bind (·[0].isStrLit?) |>.map (·.trim)
-    | return some "an `elab` without a word of its own can change what Lean does with any other"
-  if !(stx.find? (·.getKind == ``Command.elabTail)).any fun tail => tail[1].getId == `tactic then
-    return some s!"`elab \"{word}\"` writes no tactic, and nothing else may run code of a library"
-  if word.isEmpty || !(word.all fun c => c.isAlphanum || c == '_') || (← leanKnows word) then
-    return some s!"`elab \"{word}\"` takes a word that Lean already has"
+def takesOver? (known : String → Bool) (stx : Syntax) : Option String :=
+  if stx.getKind == ``Command.elab_rules then some "`elab_rules` can change what a word of Lean does"
+  else if stx.getKind != ``Command.elab then none
+  else
+    let word := (stx.find? (·.getKind == ``Parser.Syntax.atom)).bind (·[0].isStrLit?) |>.map (·.trim)
+    let tactic := (stx.find? (·.getKind == ``Command.elabTail)).any fun tail => tail[1].getId == `tactic
+    match word with
+    | none => some "an `elab` without a word of its own can change what Lean does with any other"
+    | some word =>
+      if !tactic then some s!"`elab \"{word}\"` writes no tactic, and nothing else may run code of a library"
+      else if word.isEmpty || !(word.all fun c => c.isAlphanum || c == '_') || known word then
+        some s!"`elab \"{word}\"` takes a word that Lean already has" else none
+
+/-- Check every `elab` / `elab_rules` node in `stx`, loading Lean's parser tables lazily only if needed. -/
+partial def takesOverAll? (getKnown : IO (String → Bool)) (stx : Syntax) : IO (Option (String × Option String.Pos.Raw)) := do
+  if stx.getKind == ``Command.elab_rules then
+    return some ("`elab_rules` can change what a word of Lean does", stx.getPos?)
+  if stx.getKind == ``Command.elab then
+    let known ← getKnown
+    if let some what := takesOver? known stx then
+      return some (what, stx.getPos?)
+  for arg in stx.getArgs do
+    if let some found ← takesOverAll? getKnown arg then
+      return some found
   return none
 
 /-- The first thing in `stx` that runs code of the file, or may, with the place it stands at. -/
@@ -174,30 +212,43 @@ partial def makes (stx : Syntax) : List String :=
 
 /-- The same for a whole command. -/
 def command? (library : Bool) (types : List String) (stx : Syntax) : Option (String × Option String.Pos.Raw) :=
-  problem? library types stx <|> (unknown? stx).bind fun one => (mayRun s!"`{head one}`").map (·, one.getPos?)
+  problem? library types stx <|> badOption? stx <|> (unknown? stx).bind fun one => (mayRun s!"`{head one}`").map (·, one.getPos?)
 
 /-- Why `file` is refused, or nothing. -/
 partial def problem (library : Bool) (file : String) : IO (Option String) := do
   let input := mkInputContext (← IO.FS.readFile file) file
   let at_ := fun (place : Option String.Pos.Raw) => s!"{file}:{(input.fileMap.toPosition (place.getD 0)).line}"
   let (header, start, messages) ← parseHeader input
+  if let some metaStx := header.raw.find? (fun s => s.isAtom && s.getAtomVal.trim == "meta") then
+    return some s!"{at_ metaStx.getPos?}: `meta` runs code of the file while Lean compiles it. Delete it, or do its work outside the proof files."
   let (env, messages) ← processHeader header {} messages input
   if messages.hasErrors then return some s!"{file}: Lean can't read its imports, so nothing here knows what it runs"
+  -- Load Lean's parser tables lazily: only library files that define an `elab` tactic need them.
+  let knownRef : IO.Ref (Option (String → Bool)) ← IO.mkRef none
+  let getKnown : IO (String → Bool) := do
+    match ← knownRef.get with
+    | some k => return k
+    | none =>
+      let lean ← importModules #[{ module := `Lean }] {} (loadExts := true)
+      let k : String → Bool := fun word => ((Parser.getTokenTable lean).find? word).isSome ||
+        (Parser.parserExtension.getState lean).categories.foldl (init := false) fun found _ kind => found || kind.tables.leadingTable.contains (Name.mkSimple word)
+      knownRef.set (some k)
+      return k
   let rec next (types : List String) (state : ModuleParserState) (command : Command.State) : IO (Option String) := do
     let scope := command.scopes.head!
     let (stx, state, messages) := parseCommand input
       { env := command.env, options := scope.opts, currNamespace := scope.currNamespace, openDecls := scope.openDecls } state {}
     if messages.hasErrors then return some s!"{at_ state.pos}: Lean can't parse this, so nothing here knows what it runs"
     if library then
-      if let some what ← takesOver? ((stx.find? fun one => [``Command.elab, ``Command.elab_rules].contains one.getKind).getD .missing) then
-        return some s!"{at_ stx.getPos?}: {what}. Give it a word of its own, or do its work outside the proof files."
+      if let some (what, place) ← takesOverAll? getKnown stx then
+        return some s!"{at_ place}: {what}. Give it a word of its own, or do its work outside the proof files."
     if let some (what, place) := command? library types stx then
       return some s!"{at_ place}: {what}. Delete it, or do its work outside the proof files."
     if isTerminalCommand stx then return none
     let types := makes stx ++ types
     unless parses stx do return ← next types state command
     let context := { fileName := file, fileMap := input.fileMap, snap? := none, cancelTk? := none }
-    let (_, command) ← (Command.elabCommand stx context |>.run command).toIO fun _ => IO.userError s!"{file}: Lean stopped"
+    let (_, command) ← (Command.elabCommand (stubElab stx) context |>.run command).toIO fun _ => IO.userError s!"{file}: Lean stopped"
     next types state command
   next [] start (Command.mkState env)
 

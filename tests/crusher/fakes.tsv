@@ -185,3 +185,7 @@ GivenProofs	joined	-	demo.by_nobody	refused	no theorem here that counts
 GivenProofs	joined	-	demo.round_and	refused	no theorem here that counts
 GivenProofs	joined	-	demo.round	refused	no theorem here that counts
 GivenProofs	joined	-	demo.by_refused	refused	no theorem here that counts
+StatedElabProofs	Shipped	StatedElabLib=StatedElabLib.lean	SOURCE	refused	has not been implemented
+SkipKernel	Shipped	-	SOURCE	refused	`set_option debug.skipKernelTC` is not allowed
+IncludeStr	Shipped	-	SOURCE	refused	`include_str` runs code
+

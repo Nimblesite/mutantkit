@@ -17,7 +17,8 @@ def leftOut (stx : Syntax) : Syntax :=
 partial def hasSetting (stx : Syntax) : Bool :=
   stx.getKind == ``Tactic.valConfigItem || stx.getKind == ``Tactic.config || stx.getArgs.any hasSetting
 
-/-- `stx` without its proofs: a theorem keeps its statement, and a definition loses the tactics that have settings. -/
+/-- `stx` without its proofs: a theorem keeps its statement, a definition loses tactics with settings,
+and a library `elab` registers its syntax without compiling its body. -/
 partial def unproved (stx : Syntax) : Syntax :=
   match stx with
   | .node info kind parts =>
@@ -25,9 +26,15 @@ partial def unproved (stx : Syntax) : Syntax :=
       let body := mkNode ``Command.declValSimple
         #[mkAtomFrom stx ":=", leftOut stx, mkNode ``Termination.suffix #[mkNullNode, mkNullNode], mkNullNode]
       .node info kind ((parts.set! 2 (unproved parts[2]!)).set! 3 body)
+    else if kind == ``Command.elabTail && parts.size ≥ 5 then
+      .node info kind (parts.set! 4 (leftOut stx))
     else if kind == ``Term.byTactic && hasSetting stx then leftOut stx
     else .node info kind (parts.map unproved)
   | _ => stx
+
+/-- Count every `Command.elab` inside `stx` (including those wrapped in `open … in elab`). -/
+partial def countElabs (stx : Syntax) : Nat :=
+  (if stx.getKind == ``Command.elab then 1 else 0) + stx.getArgs.foldl (init := 0) fun n a => n + countElabs a
 
 /-- The commands that define and state nothing. -/
 def silent : List Name := [``Command.check, ``Command.printAxioms, ``Command.moduleDoc]
@@ -54,7 +61,7 @@ partial def stated (file : String) (name : Name) : IO (Environment × Nat) := do
     if let some wrong := command.messages.toList.find? (·.severity matches .error) then
       throw <| IO.userError s!"without its proofs and its own tactics it has an error: {← wrong.toString}"
     next state { command with env := Tactic.tacticElabAttribute.ext.ext.setState command.env (Tactic.tacticElabAttribute.ext.ext.getState env) }
-      (tactics + if stx.getKind == ``Command.elab then 1 else 0)
+      (tactics + countElabs stx)
   next start (Command.mkState (env.setMainModule name))
 
 /-- The module's constants, and the pairs of names that were found to stand for one thing. -/
