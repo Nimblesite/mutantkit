@@ -20,10 +20,19 @@ tapName rest =
         ["-", ...name] => joinWith(name, " ")
         name => joinWith(name, " ")
 
+// The first word after ` # `, upper-cased, or `""` when there is no directive comment.
+directiveWord rest =
+    match indexOf(rest, " # ")
+        Success at =>
+            after = joinWith(split(toUpperCase (substring(rest, wrapAdd at 3, byteLength rest) ?: ""), "\t") ?: [], " ")
+            words = filterList (split(after, " ") ?: []) (\w => w != "")
+            listGet words 0 ?: ""
+        Error _ => ""
+
 // A test that is skipped or not written yet was not run, so it is not held to anything here.
 isDirective rest =
-    said = toUpperCase rest
-    contains(said, "# SKIP") || contains(said, "# TODO")
+    word = directiveWord rest
+    word == "SKIP" || word == "TODO"
 
 // The second test of the same name is `name (2)`, so that neither speaks for the other.
 withTap(acc, ok, rest) =
@@ -49,7 +58,7 @@ linesOf text = split(text, "\n") ?: []
 
 // Every test the output reports, in order. A nested test is part of the test above it.
 tapTests text =
-    (foldList (linesOf text) (TapRead(tests = [], seen = Map ())) readTapLine).tests
+    (foldList (mapList (linesOf text) trimCr) (TapRead(tests = [], seen = Map ())) readTapLine).tests
 
 tapIds tests = mapList tests (\t => t.id)
 

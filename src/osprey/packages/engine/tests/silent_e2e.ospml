@@ -91,7 +91,7 @@ shownTap t =
         false => "-${t.id}"
 
 testTapNames () =
-    cases = [["ok 1 - adds", "+adds"], ["not ok 2 - adds", "-adds"], ["ok adds", "+adds"], ["ok 3 adds two", "+adds two"], ["ok - a - b", "+a - b"], ["ok 4 - slow # time=12ms", "+slow"], ["ok 5 - x # SKIP no net", ""], ["not ok 6 - x # todo later", ""], ["    ok 1 - nested", ""], ["okay 1 - no", ""], ["# ok 1 - said", ""], ["ok 7", "+"], ["", ""], ["1..4", ""], ["ok 1 - s\nok 2 - s\nnot ok 3 - s", "+s,+s (2),-s (3)"]]
+    cases = [["ok 1 - adds", "+adds"], ["not ok 2 - adds", "-adds"], ["ok adds", "+adds"], ["ok 3 adds two", "+adds two"], ["ok - a - b", "+a - b"], ["ok 4 - slow # time=12ms", "+slow"], ["ok 5 - x # SKIP no net", ""], ["not ok 6 - x # todo later", ""], ["ok 7 - x #   SKIP\treason", ""], ["ok 8 - x # TODO", ""], ["ok 9 - x # skipped items", "+x"], ["ok 10 - x # todo_list", "+x"], ["ok 11 - keeps #skip_tag", "+keeps #skip_tag"], ["ok 1 - a\r\nnot ok 2 - b\r\nok 3 - c # SKIP\r\n", "+a,-b"], ["    ok 1 - nested", ""], ["okay 1 - no", ""], ["# ok 1 - said", ""], ["ok 7", "+"], ["", ""], ["1..4", ""], ["ok 1 - s\nok 2 - s\nnot ok 3 - s", "+s,+s (2),-s (3)"]]
     forEachList cases (\c => expect (joinWith(mapList (tapTests (at(c, 0))) shownTap, ",")) (at(c, 1)))
     names = ["a", "b", "c"]
     ended = [["ok 1 - a", "b"], ["", "a"], ["ok 1 - a\nok 2 - b\nok 3 - c", ""], ["ok 1 - a\nnot ok 2 - b\nnot ok 3 - c", "b,c"], ["not ok 1 - a", ""], ["not ok 1 - a\nok 2 - b", ""]]
