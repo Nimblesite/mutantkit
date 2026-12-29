@@ -514,8 +514,6 @@ standard error, `asked<TAB>theorem` when it starts on one and `breaks<TAB>theore
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   enableInitializersExecution
-  -- [PROVER-NATIVE] The functions that the statements run, as machine code.
-  if let some native := ← IO.getEnv "MUTANTKIT_NATIVE" then loadPlugin native
   if let "--many" :: module :: sound := args then
     Breaks.many module.toName sound
     IO.Process.exit 0
