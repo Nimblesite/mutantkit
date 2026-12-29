@@ -235,12 +235,17 @@ def isDetail (name : Name) : Bool :=
 
 /-- Every theorem of the proof module, private ones too: a private theorem is judged like any other. -/
 def theoremsOf (env : Environment) (proofs : Name) : Array Name :=
-  let found := env.constants.fold (init := #[]) fun acc name info =>
-    match info with
-    | .thmInfo _ =>
-      if codeModuleOf env name == some proofs && !isDetail (privateToUserName name) && !generated env name
-      then acc.push name else acc
-    | _ => acc
+  let keep (name : Name) : Bool :=
+    match env.find? name with
+    | some (.thmInfo _) => !isDetail (privateToUserName name) && !generated env name
+    | _ => false
+  let found : Array Name := match env.getModuleIdx? proofs with
+    | some idx =>
+      env.header.moduleData[idx.toNat]!.constNames.foldl (init := (#[] : Array Name)) fun acc name =>
+        if keep name then acc.push name else acc
+    | none =>
+      env.constants.fold (init := (#[] : Array Name)) fun acc name _ =>
+        if codeModuleOf env name == some proofs && keep name then acc.push name else acc
   found.qsort Name.lt
 
 def wanted (path : Option String) (all : Array Name) : IO (Array Name) := do

@@ -26,9 +26,24 @@ programs=(Breaks Audit Compiles Stated Holes Crush Apart Beside Small Defines)
 for module in "${libraries[@]}"; do lean -o "$module.olean" -c "$module.c" "$module.lean" >&2; done
 printf '%s\n' "${programs[@]}" | xargs -P 3 -I{} lean -c {}.c {}.lean >&2
 printf '%s\n' "${libraries[@]}" "${programs[@]}" | xargs -P 4 -I{} leanc -O2 -c -o {}.o {}.c
+# Lean worker threads default to an 8 MB stack regardless of `ulimit -s`; raise to 64/128 MB (demand-paged) for deep terms.
+cat > stack.c << 'EOF'
+#if !defined(_WIN32)
+#include <stddef.h>
+extern void _ZN4lean7lthread21set_thread_stack_sizeEm(size_t);
+__attribute__((constructor)) static void mutantkit_worker_stack(void) {
+#if defined(__APPLE__)
+  _ZN4lean7lthread21set_thread_stack_sizeEm(64UL * 1024UL * 1024UL);
+#else
+  _ZN4lean7lthread21set_thread_stack_sizeEm(128UL * 1024UL * 1024UL);
+#endif
+}
+#endif
+EOF
+leanc -O2 -c -o stack.o stack.c
 # The programs load the proofs as Lean does, so they use the toolchain's own libraries and find each other's names at run time.
 for program in "${programs[@]}"; do
-  objects=()
+  objects=(stack.o)
   while read -r module; do objects+=("$module.o"); done < <(needs() {
     sed -n 's/^import //p' "$1.lean" | while read -r one; do [ ! -f "$one.c" ] || { echo "$one"; needs "$one"; }; done; }; needs "$program" | sort -u)
   leanc -rdynamic -o "$out/bin/$(tr '[:upper:]' '[:lower:]' <<< "$program")" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
