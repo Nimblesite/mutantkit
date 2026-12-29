@@ -177,6 +177,23 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 - **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. In a statement about compiled code, the inputs are the numbers handed to the function that runs it, so a statement that runs a function with inputs and speaks of none of them lists chosen ones. A claim about the text of the code runs nothing and is not one. An assumption that pins an input to one value, `x = 0`, chooses that input too.
 - **A hypothesis the code never checks:** no published method finds this in general, so the Lean check asks for a pointer ([PROVER-GIVEN]).
 
+### Small changes decide a pass [OPERATOR-KINDS]
+
+Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and still holds for a price that is two too high. So every definition that the passing theorems reach is changed in one place at a time (`src/lean/Small.lean`), and each statement is computed for each change.
+
+- **Refused:** a change that an input shows to be wrong and that no passing theorem of the file catches refuses each theorem that names that code.
+- A change that one theorem lets through and another one catches is listed with both names (`LETS`). A complete claim may cover for a partial one beside it.
+- A change that no input tells from the code is listed as `ALIKE`. It refuses nothing: `count > 0` and `count > 1` can be the same function.
+- The last column of `PROOF` counts them: `29 of 31`.
+
+### Nothing that somebody else compiled is judged [PROVER-REBUILT]
+
+A lemma file can run code while Lean compiles it, and put other code in the place of what ships. So `scripts/rebuild.sh` compiles the code, the libraries and the proof again from their sources, each behind walls: it reaches the modules that it stands on, read-only, and its own output, and no other file, process or network. That needs Linux with `unshare`.
+
+- **Refused:** a source that does not compile there.
+- **No verdict:** a module whose source nobody shows.
+- A library may write tactics with `elab`, each with a first word that Lean has no use for. Everything else that runs code of a file is refused.
+
 ### Every hypothesis names what makes it true [PROVER-GIVEN]
 
 A statement that holds for `n < 9` says nothing when a caller passes 10. The comment of a theorem names, for each hypothesis, the function in the shipped code that makes it true: `Given fits: runtime/list.c#osp_list_grow`. Without that line the theorem is refused.
@@ -184,7 +201,7 @@ A statement that holds for `n < 9` says nothing when a caller passes 10. The com
 - A hypothesis counts wherever it hides: in front, inside the claim (`n < 9 → …`, `9 ≤ n ∨ …`, `if n < 9 then … else True`), or in the type of an argument (`Fin 9`).
 - A `match` on what the code answered is no hypothesis when it reads every other answer, a crash included, as one fixed value such as `none`: the claim is about that value.
 - One that says only that a number fits a 64-bit word narrows nothing in a statement about compiled code, and needs no line.
-- The output lists each one as `GIVEN<TAB>theorem<TAB>name<TAB>what the comment names`. MutantKit doesn't know the repository, so whoever runs it checks that the function is there.
+- The output lists each one as `GIVEN<TAB>theorem<TAB>name<TAB>what the comment names`. Refused: a file that isn't under `--root`, or a function that stands in that file only in a comment. A theorem in place of a function has to be in the same file, and to count itself, so two theorems can't hold each other up.
 
 ### Inputs left out without a word [PROVER-HOLES]
 

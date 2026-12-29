@@ -283,10 +283,12 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
   let lets : IO.Ref (List (Name × Change)) ← IO.mkRef []
   for (name, type, named) in about do
     let mine := changes.filter fun change => named.contains change.home
-    let count ← withoutModifyingEnv do
+    let count ← if mine.isEmpty then pure none else withoutModifyingEnv do
       prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module))
       let some (test, _) ← Breaks.computed #[] type | return none
       let copied ← between env (test.getUsedConstants.toList) edited
+      -- It can still speak of the code: what the changes are in may run nowhere.
+      if copied.isEmpty then return none
       compileCopies copied data changes
       running copied test fun test => do
         let mut first := []
@@ -303,7 +305,9 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
         return some count
     match count with
     | some count => IO.println s!"SMALL\t{show_ name}\t{mine.size}\t{count}"
-    | none => IO.println s!"SMALL\t{show_ name}\t{mine.size}\t0"
+    | none =>
+      for change in mine do lets.modify ((name, change) :: ·)
+      IO.println s!"SMALL\t{show_ name}\t{mine.size}\t0"
   let known ← caught.get
   let missed := changes.filter fun change => !known.contains change.at_
   let told : IO.Ref (List (Nat × Name)) ← IO.mkRef []
@@ -318,6 +322,7 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
       prepare shipped claim (within_.toList.filter ours)
       let some (test, _) ← Breaks.computed #[] claim | return
       let copied ← between env (test.getUsedConstants.toList) edited
+      if copied.isEmpty then return
       compileCopies copied data changes
       running copied test fun test => do
         for change in left do

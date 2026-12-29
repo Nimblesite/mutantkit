@@ -6,6 +6,7 @@
 #     --library <module>=<file.lean>[,...]     modules of lemmas that the proofs may stand on
 #     --unfit <module>[,...]     modules that no proof may stand on
 #     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer
+#     --root <folder>            where the shipped files are that the comments of theorems name; here when it is not said [PROVER-GIVEN]
 #     --seconds <n>              how long one question may take
 #     --jobs <n>                 how many programs may run at once, each with 1.5 GB of memory; one for each core when it is not said
 #     --verdicts                 the last lines only need a verdict: nobody asks who catches what a refused theorem misses
@@ -20,9 +21,9 @@
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--verdicts]" >&2; exit 2; }
+usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--root <folder>] [--seconds <n>] [--jobs <n>] [--verdicts]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes jobs=""
+proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes jobs="" root=.
 shift 2
 while [ $# -gt 0 ]; do
   if [ "$1" = --verdicts ]; then family="" && shift && continue; fi
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
     --library) library=$2 ;;
     --unfit) unfit=$2 ;;
     --answers) answers=$2 ;;
+    --root) root=$2 ;;
     --seconds) seconds=$2 ;;
     --jobs) jobs=$2 ;;
     *) usage ;;
@@ -282,9 +284,18 @@ fi
 while read -r theorem; do refuse "$theorem" "undecided: it names the code only behind words of the proof files"; done < <(
   awk -F'\t' 'NR == FNR { if ($4 == "none") none[$1] = 1; next } $1 == "about" && none[$2] { print $2 }' "$work/second.counts" "$answer")
 # [PROVER-GIVEN] An assumption is a claim about the callers of the code. The comment of the theorem names the check that makes it true,
-# `Given fits: runtime/list.c#osp_list_grow`, or the theorem that does: whoever runs this looks it up, from the GIVEN lines.
+# `Given fits: runtime/list.c#osp_list_grow`, or the theorem that does. Either has to be there, and that theorem has to count itself.
+: > "$work/leans"
+# there FILE FUNCTION: whether the shipped file has that name anywhere but in a comment.
+there() { [ -n "$2" ] && [ -f "$root/$1" ] && grep -vE '^[[:space:]]*(//|/?\*|--|#[^a-z]|\(\*)' "$root/$1" | sed 's#//.*##; s#/\*.*\*/##' | grep -qwF -- "$2"; }
 while IFS=$'\t' read -r theorem name says backing; do
-  if [ -n "$backing" ]; then printf 'GIVEN\t%s\t%s\t%s\n' "$theorem" "$name" "$backing"; continue; fi
+  if [ -n "$backing" ]; then
+    printf 'GIVEN\t%s\t%s\t%s\n' "$theorem" "$name" "$backing"
+    by=${backing%% *}
+    if [ "$by" = "${by#*#}" ]; then printf '%s\t%s\t%s\n' "$theorem" "$name" "$by" >> "$work/leans"
+    elif ! there "${by%%#*}" "${by#*#}"; then refuse "$theorem" "it assumes \`$name\`, and nothing in $root is \`$by\`, which its comment names for that"; fi
+    continue
+  fi
   echo "ASSUMES $theorem: $name : $says"
   refuse "$theorem" "it assumes \`$name : $says\`, and its comment names nothing in the code that makes that true"
 done < <(awk -F'\t' '$1 == "assumes" && $5 == "given" { print $2 "\t" $3 "\t" $4 "\t" $6 }' "$answer")
@@ -307,6 +318,18 @@ if [ -n "$family" ] && [ -s "$work/asked" ]; then
   sed -n 's/^KIND \(.*\): SAYS NOTHING$/\1/p' "$work/kinds" >> "$work/stamped"
 fi
 sort -u "$work/stamped" | sed 's/^\(.*\)$/Verdict: Bullshit Proof (\1)/'
+# [PROVER-GIVEN] A theorem that another one leans on has to stand without it: so what leans on nothing refused comes first.
+settle() {
+  : > "$work/stand"
+  awk -F'\t' 'FILENAME == ARGV[1] { bad[$1] = 1; next } FILENAME == ARGV[2] { on[$1] = on[$1] " " $3; next } { all[$1] = 1 }
+    END { do { more = 0; for (t in all) if (!stand[t] && !bad[t]) { n = split(on[t], by, " "); ok = 1
+        for (i = 1; i <= n; i++) { full = by[i]; if (!all[full]) { m = split(t, part, "."); lead = substr(t, 1, length(t) - length(part[m])); full = lead by[i] }
+          if (!stand[full]) ok = 0 }
+        if (ok) { stand[t] = 1; more = 1 } } } while (more)
+      for (t in all) if (!stand[t] && !bad[t]) print t "\t" on[t] }' "$work/refused" "$work/leans" "$work/theorems" > "$work/stand"
+  while IFS=$'\t' read -r theorem on; do refuse "$theorem" "its comment names$on for what it assumes, and that is no theorem here that counts"; done < "$work/stand"
+}
+settle
 # [OPERATOR-KINDS] What passed up to here notices useless code, which is wrong nearly everywhere. It also has to notice code that is wrong
 # in one place: a change that an input shows to be wrong, and that no theorem of the file catches, refuses each theorem about it.
 : > "$work/small"
@@ -321,6 +344,7 @@ if [ -s "$work/standing" ]; then
     awk -F'\t' '$1 == "THROUGH" { if (!n[$2]++) { first[$2] = $3 ", " $4; order[++k] = $2 } }
       END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]] }' "$work/small")
 fi
+settle
 # A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.
 # The last column counts the small changes: `caught of made`.
 awk -F'\t' '

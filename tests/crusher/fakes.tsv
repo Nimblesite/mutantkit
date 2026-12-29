@@ -156,7 +156,7 @@ FeesProofs	fees	-	demo.Fees.fee_exact	pass
 FeesProofs	fees	-	demo.Fees.fee_parity	pass	
 FeesProofs	fees	-	demo.Fees.add3_mod	refused	small changes of the code get through
 FeesProofs	fees	-	demo.Fees.add3_small	refused	
-FeesProofs	fees	-	demo.Fees.capped_given	refused	
+FeesProofs	fees	-	demo.Fees.capped_given	refused	nothing in . is `runtime/no_such_file.c#nobody_checks_this`
 ListsProofs	lists	-	demo.H.mx_least	pass	
 ListsProofs	lists	-	demo.H.mx_iff	pass	
 ListsProofs	lists	-	demo.H.gcd_dvd_iff	pass	
@@ -177,3 +177,11 @@ WordsProofs	words	-	demo.Words.draw_exact	pass
 WordsProofs	words	-	demo.Words.cutoff_exact	pass	
 SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
 TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has
+GivenProofs	joined	-	demo.joined_exact	pass	
+GivenProofs	joined	-	demo.by_code	pass	
+GivenProofs	joined	-	demo.by_theorem	pass	
+GivenProofs	joined	-	demo.by_comment	refused	is `runtime/list.c#osp_list_shrink`
+GivenProofs	joined	-	demo.by_nobody	refused	no theorem here that counts
+GivenProofs	joined	-	demo.round_and	refused	no theorem here that counts
+GivenProofs	joined	-	demo.round	refused	no theorem here that counts
+GivenProofs	joined	-	demo.by_refused	refused	no theorem here that counts

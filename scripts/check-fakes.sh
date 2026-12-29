@@ -13,7 +13,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 table=$work/table
 grep -v '^#' "$here/tests/crusher/fakes.tsv" > "$table"
-cp "$here"/tests/crusher/fakes/* "$work/"
+cp -R "$here"/tests/crusher/fakes/* "$work/"
 # In the repository the programs are built once, before several runs of them start.
 crush=${MUTANTKIT_CRUSH:-$here/scripts/crush.sh}
 kit=${MUTANTKIT_CRUSHER:-${MUTANTKIT_TOOL_CACHE:-$HOME/.cache/mutantkit}/crusher}
