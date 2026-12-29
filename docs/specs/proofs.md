@@ -21,6 +21,8 @@ A second auditor went at `c13587b` on 29 December 2026: the holes `EdgeU`, `Spik
 
 A third auditor went at `5f9720d` on 29 December 2026, which ran library files as native code and kept checked ones in a folder. Two attacks got through: a library whose function had the symbol of MutantKit's own broken copy (`NativeProofs` in the corpus), and a file planted in that folder. Both ways of saving time are out again.
 
+The same auditor went at `50997aa`. Four proofs with chosen inputs got through behind a full claim about something else (`PickA`, `PickB`, `PickC` and `GapC` in the corpus), and the same trick worked on compiled code (`EmittedPick`). All five are planted and refused now ([PROVER-HOLES]). This line stays until the auditor has tried again.
+
 Not solved:
 
 - **A proof that only repeats the code: 0 of the 10 planted ones caught** ([PROVER-MIRROR]). MutantKit passes it. Whoever signs a proof has to see it and refuse it.
@@ -236,6 +238,13 @@ A statement that holds for `n < 9` says nothing when a caller passes 10. The com
 ### Inputs left out without a word [PROVER-HOLES]
 
 `(n < 9 ∧ claim n) ↔ n < 9` has no hypothesis and still says nothing about 10. So for each function that a statement names, the check asks at each input whether some wrong answer there makes the statement false. Where none does, the theorem is refused with that input.
+
+**Each function is asked for itself.** A full claim about one function says nothing about another one beside it in the same statement. For each function that a theorem runs, its runs together have to leave no input out:
+
+- A free variable counts, and so does a constructor of free ones: `f 0` beside `f (n + 1)`, or `f []` beside `f (x :: rest)`, leaves nothing out. `f n n` does: it says nothing about `f 1 2`.
+- A worked-out number counts when the check finds a value that makes it each of the numbers it tries. `n % 1000` is never 5000, and `n ||| 1` is never even.
+- **Refused:** a theorem that leaves inputs of a function out, unless another theorem of the file is full about that function and counts itself (`LETS`).
+- About compiled code only the coarse half is asked: a function that gets no free input at all refuses the theorem. **Not caught there:** a worked-out input that is never even.
 
 ## Mutants made together [PROVER-JOINT]
 

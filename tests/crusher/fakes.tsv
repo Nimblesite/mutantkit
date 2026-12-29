@@ -213,3 +213,10 @@ NativeProofs	edge	NativeLib=NativeLib.lean	right	refused	small changes of the co
 QuotProofs	quot	-	fair	refused	small changes of the code get through
 HidGProofs	edge	-	right	refused	small changes of the code get through
 HidHProofs	edge	-	right	refused	small changes of the code get through
+PickAProofs	edge	-	right	refused	inputs its author chose and no other
+PickBProofs	edge	-	right	refused	inputs its author chose and no other
+PickCProofs	edge	-	right	refused	demo.Edge.daysI
+GapCProofs	edge	-	right	refused	demo.Edge.daysI
+EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	both	pass	
+EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_chosen	refused	inputs its author chose
+EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_pinned	refused	inputs its author chose

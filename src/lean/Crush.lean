@@ -43,7 +43,13 @@ def checkClaimOne (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Nam
   if let some how ← inTime clock seconds none (neverHolds? code thm) then
     lines := lines.push s!"EMPTY {privateToUserName thm}: no input ever meets its assumptions (proved by {how})"
   let type := (← getConstInfo thm).type
-  if (← picksInputs (namedCode (← getEnv) code type) type) || (← closedOverInputs code type) then
+  let env ← getEnv
+  -- The machine that runs compiled code stays as it is: written out, no call of it would be left.
+  let written ← deltaExpand type fun name => (codeModuleOf env name).any fun home => besideCode code home && home.getRoot != `LlvmSubset
+  let picked ← picksInputs (namedCode env code written) written
+  if picked.size > 0 && env.contains `LlvmSubset.Module then
+    lines := lines.push s!"PICKED {privateToUserName thm}: it asks {", ".intercalate (picked.toList.map toString)} about inputs its author chose and no other"
+  else if (picked.size > 0 && picked.size == (namedCode env code written).size) || (← closedOverInputs code type) then
     lines := lines.push s!"PICKED {privateToUserName thm}: it asks the code about inputs its author chose and no other"
   return lines
 

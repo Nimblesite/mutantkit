@@ -11,7 +11,8 @@ answer makes it false, then it has a hole there.
 asks it of each theorem but the private ones, which claim nothing by themselves, and prints `answer<TAB>theorem<TAB>definition<TAB>why` for each definition that a theorem names itself, where answer is
   holds       a wrong answer at any of the numbers makes it false, or the listed assumptions rule that number out
   hole        it stays true at one of them
-  elsewhere   it runs the definition on no free input
+  elsewhere   it runs the definition on no free input, or its runs together leave some input out: a number that nobody chose,
+              a pair of inputs that are not equal, one constructor of a type
   undecided   Lean cannot work it out -/
 
 open Lean Meta
@@ -317,7 +318,7 @@ def places (ships : Name → Bool) (claim : Expr) (values run : Array Expr) : Me
     if ← Breaks.isWidth values ((values.idxOf? one).getD values.size) then return []
     if let some i := values.idxOf? one then
       return (← slots type).zipIdx.map fun (type, slot) => ({ claim, run := run', parameter, same := some i, slot, type } : Target)
-    return if isNumber type && !type.isConstOf ``Bool then [{ claim, run := run', parameter, same := none, slot := 0, type }] else []
+    return if !type.isConstOf ``Bool then [{ claim, run := run', parameter, same := none, slot := 0, type }] else []
   return found.flatten
 where isSort (type : Expr) : MetaM Bool := return (← whnfR type).isSort
 
@@ -534,12 +535,102 @@ unsafe def seen (compiled : Bool) (code : Name) (target : Target) (point : Int) 
     return worst.getD (if tried > 0 then .unknown else .unreached)
   return found.getD .unknown
 
+/-- What one input of a run stands for: every value, or those that a constructor makes of others, or only what somebody chose. -/
+inductive Pattern where
+  | any
+  | made (constructor : Name) (fields : List Pattern)
+  | chosen
+  deriving Inhabited
+
+/-- The numbers that an input has to be able to be when a claim works it out: `n ||| 1` is no even one, `n % 1000` no larger one. -/
+def wantedOf (type claim : Expr) : MetaM (List Int) := do
+  let written := (← inClaim type claim).2
+  let near := written.flatMap fun n => [n, n + 1]
+  return (([0, 1] ++ near ++ points (hash (toString claim)).toNat (hasSign type))).eraseDups.filter fun n => hasSign type || n ≥ 0
+
+/-- Whether some value of the one variable in `e` makes it `number`. It is looked for where the usual sums leave it. -/
+unsafe def canBe (e variable_ : Expr) (number : Int) : MetaM Bool := do
+  let type ← inferType e
+  let there := ([-3, -2, -1, 0, 1, 2, 3].map (number + ·)) ++ [2 * number, number / 2, -number, number + 2 ^ 64, number % 2 ^ 64]
+  there.anyM fun one => do
+    if (← inferType variable_).isConstOf ``Nat && one < 0 then return false
+    let some (value, _) ← observing? (value (← inferType variable_) [one]) | return false
+    let some is ← observing? (do mkEq (← asInt (e.replaceFVar variable_ value) type) (toExpr number)) | return false
+    return (← holds false is) == some true
+
+/-- The pattern of an input `e` of a claim about `values`. A variable counts once in a run: `f n n` says nothing about `f 1 2`. -/
+unsafe def patternOf (values : Array Expr) (claim : Expr) (used : IO.Ref (Array Expr)) (e : Expr) : MetaM Pattern := do
+  let type ← inferType e
+  if (← isProof e) || (← whnfR type).isSort || (← isClass? type).isSome then return .any
+  if ← Breaks.isWidth values ((values.idxOf? e).getD values.size) then return .any
+  let fresh := fun one => return !(← used.get).contains one
+  if e.isFVar then
+    let free ← fresh e
+    used.modify (·.push e)
+    return if free then .any else .chosen
+  let inside := values.filter fun one => e.containsFVar one.fvarId!
+  if isNumber type && !type.isConstOf ``Bool then
+    if h : inside.size = 1 then
+      if ← fresh inside[0] then
+        if ← (← wantedOf type claim).allM (canBe e inside[0]) then
+          used.modify (·.push inside[0])
+          return .any
+  if type.isConstOf ``Nat then
+    match (← whnfR e).nat? <|> (← whnfR e).rawNatLit? <|> e.nat? with
+    | some n => return if n ≤ 64 then n.repeat (fun of => .made ``Nat.succ [of]) (.made ``Nat.zero []) else .chosen
+    | none =>
+      if e.isAppOfArity ``HAdd.hAdd 6 then
+        let some n := e.appArg!.nat? | return .chosen
+        if n > 64 then return .chosen
+        let from_ ← patternOf values claim used e.appFn!.appArg!
+        return n.repeat (fun of => .made ``Nat.succ [of]) from_
+  let made ← whnfR e
+  let some (.ctorInfo info) := made.getAppFn.constName?.bind (← getEnv).find? | return .chosen
+  if made.getAppNumArgs != info.numParams + info.numFields || isNumber type && ![``Bool, ``Nat].any type.isConstOf then return .chosen
+  return .made info.name (← (made.getAppArgs.toList.drop info.numParams).mapM (patternOf values claim used))
+
+/-- Whether the runs of a function, a row of inputs each, leave no value out. -/
+partial def leavesNothing (env : Environment) (rows : List (List Pattern)) : Bool :=
+  match rows with
+  | [] => false
+  | [] :: _ => true
+  | _ =>
+    let made := rows.firstM fun row => match row with | .made name _ :: _ => some name | _ => none
+    let kinds := made.bind fun name => match env.find? name with
+      | some (.ctorInfo info) => match env.find? info.induct with | some (.inductInfo type) => some type.ctors | _ => none
+      | _ => none
+    let whole := rows.filterMap fun row => match row with | .any :: rest => some rest | _ => none
+    leavesNothing env whole || (kinds.any fun kinds => kinds.all fun kind =>
+      let fields := match env.find? kind with | some (.ctorInfo info) => info.numFields | _ => 0
+      leavesNothing env (rows.filterMap fun row => match row with
+        | .any :: rest => some (List.replicate fields .any ++ rest)
+        | .made name inside :: rest => if name == kind then some (inside ++ rest) else none
+        | _ => none))
+
+/-- Whether the claims run `code` on every input there is, each in one of its runs. -/
+unsafe def runsAll (code : Name) (arity : Nat) (claims : List Expr) : MetaM Bool := do
+  let rows ← claims.flatMapM fun claim => do
+    let found ← opened claim fun values assumed rest => do
+      let runs ← IO.mkRef []
+      for part in rest :: assumed do
+        Meta.forEachExpr' part fun one => do
+          if one.isAppOfArity code arity && !one.hasAnyFVar (fun id => !values.any (·.fvarId! == id)) then runs.modify (one.getAppArgs :: ·)
+          return true
+      (← runs.get).eraseDups.mapM fun run => do
+        let used ← IO.mkRef #[]
+        run.toList.mapM (patternOf values rest used)
+    return found.getD []
+  return leavesNothing (← getEnv) rows
+
 /-- `answer<TAB>why` for one theorem and one definition that it names. -/
 unsafe def asked (expands ships : Name → Bool) (code : Name) (statement : Expr) : MetaM String := do
   let compiled := Breaks.overTrees (← getEnv) code
   Breaks.sampleSource code
   let spelled := fun claim => do Core.betaReduce (← deltaExpand claim expands)
-  let all ← (← (← claims expands statement).mapM spelled).flatMapM (targets ships code)
+  let arity := (← getConstInfo code).type.getForallBinderNames.length
+  if arity == 0 then return "holds\t"
+  let spelt ← (← claims expands statement).mapM spelled
+  let all ← spelt.flatMapM (targets ships code)
   if all.isEmpty then return "elsewhere\tit runs it on no input of its own"
   let stop := (← IO.monoMsNow) + longest
   let mut unknown := none
@@ -559,9 +650,10 @@ unsafe def asked (expands ships : Name → Bool) (code : Name) (statement : Expr
       if worst == some .unreached then return s!"hole\tit never runs it where {where_}, or any number of that size"
       -- Larger numbers only make it harder to work out.
       if worst == some .unknown then unknown := some where_; break
+  let whole ← runsAll code arity spelt
   return match unknown with
     | some where_ => s!"undecided\tLean cannot work out in time what it says where {where_}"
-    | none => "holds\t"
+    | none => if whole then "holds\t" else "elsewhere\tit runs it only on inputs that somebody chose"
 
 /-- Precomputed reachability table for definitions in proof modules so `expandable` is O(1). -/
 partial def reachableOwn (env : Environment) (start : Name) : NameSet :=

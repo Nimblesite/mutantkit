@@ -159,9 +159,10 @@ def pinnedBy (assumption : Expr) : Option (Expr × Expr) := do
   if b.isFVar && !a.hasFVar then return (b, a)
   none
 
-/-- Whether every call of the code in a statement is on inputs that its author chose. `x = 0 → f x ≥ 0` is `f 0 ≥ 0` in other
-words, so an input that an assumption pins to one value is chosen too. -/
-def picksInputs (code : Array Name) (statement : Expr) : MetaM Bool :=
+/-- The functions of the code that a statement calls only on inputs that its author chose. `x = 0 → f x ≥ 0` is `f 0 ≥ 0` in other
+words, so an input that an assumption pins to one value is chosen too. Each function is asked for itself: a claim about every input of one
+says nothing about another. `statement` has the definitions of the proof files written out. -/
+def picksInputs (code : Array Name) (statement : Expr) : MetaM (Array Name) :=
   forallTelescope statement fun xs shown => do
     let assumed ← xs.mapM (inferType ·)
     let pins := assumed.filterMap pinnedBy
@@ -169,11 +170,12 @@ def picksInputs (code : Array Name) (statement : Expr) : MetaM Bool :=
     let env ← getEnv
     -- A function of a compiled module goes by its number, so a call hands that number to what runs the module. Without a list of
     -- inputs that has something in it, there was nothing to choose.
-    let number (e : Expr) := e.constName?.any fun name => code.contains name && (env.find? name).any (·.type.isConstOf ``Nat)
-    let calls (e : Expr) := e.isApp && (e.getAppFn.constName?.any code.contains ||
-      (e.getAppArgs.any number && e.getAppArgs.any (·.isAppOf ``List.cons)))
-    let free (e : Expr) := calls e && e.getAppArgs.any fun arg => arg.hasLooseBVars || arg.hasFVar
-    return parts.any (·.find? calls |>.isSome) && parts.all (·.find? free |>.isNone)
+    let calls (name : Name) (numbered : Bool) (e : Expr) := e.isApp && (e.getAppFn.isConstOf name ||
+      (numbered && e.getAppArgs.any (·.isConstOf name) && e.getAppArgs.any (·.isAppOf ``List.cons)))
+    return code.filter fun name =>
+      let called := calls name ((env.find? name).any (·.type.isConstOf ``Nat))
+      let free (e : Expr) := called e && e.getAppArgs.any fun arg => arg.hasLooseBVars || arg.hasFVar
+      parts.any (·.find? called |>.isSome) && parts.all (·.find? free |>.isNone)
 
 /-- Whether a module is neither the code nor part of Lean: a proof file, a helper of one, the machine that runs compiled code. -/
 def besideCode (code : Array Name) (home : Name) : Bool := !code.contains home && ![`Init, `Std, `Lean].contains home.getRoot

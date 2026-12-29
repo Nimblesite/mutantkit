@@ -297,6 +297,7 @@ if [ -s "$work/whole" ]; then
   sed 's/^/AUDIT /' "$work/whole"
   while read -r theorem; do refuse "$theorem" "$(head -1 "$work/whole")"; done < "$work/theorems"
 fi
+: > "$work/left"
 # What the audit found out about each theorem that is about the code: whether it speaks of any input, and what it takes for granted.
 answer=$work/answers/$proofs.answer
 mkdir -p "$work/answers"
@@ -306,14 +307,15 @@ if grep -q '^about'$'\t' "$answer" && ! grep -qx compiled "$answer"; then
   # [PROVER-HOLES] `(n < 9 ∧ claim n) ↔ n < 9` says nothing about 10, and no assumption tells.
   "$kit/bin/holes" "$proofs" "$answer" > "$work/holes" || { echo "nobody knows which inputs $proofs leaves out" >&2; exit 2; }
   cat "$work/holes" >> "$answer"
+  # Asked of each function that a theorem runs: a full claim about one says nothing about another. What it leaves out of a function has
+  # to be in another theorem of the file, which has to count itself.
   while IFS=$'\t' read -r theorem why; do
     echo "HOLE $theorem: $why"
     refuse "$theorem" "$why"
-  done < <(awk -F'\t' '
-    $1 == "hole" { why[$2] = why[$2] ? why[$2] : "it says nothing about some inputs of " $3 ", and no assumption tells: " $4 }
-    $1 == "undecided" { why[$2] = why[$2] ? why[$2] : "nobody knows what it says of some inputs of " $3 ": " $4 }
-    $1 == "holds" || $1 == "elsewhere" { tells[$2] = 1 }
-    END { for (theorem in why) if (!tells[theorem]) print theorem "\t" why[theorem] }' "$answer" | sort)
+  done < <(awk -F'\t' -v left="$work/left" '
+    $1 == "holds" { full[$3] = full[$3] " " $2 }
+    $1 == "hole" || $1 == "undecided" || $1 == "elsewhere" { of[++n] = $2; about[n] = $3; said[n] = ($1 == "hole" ? "it says nothing about some inputs of " $3 ", and no assumption tells: " : $1 == "undecided" ? "nobody knows what it says of some inputs of " $3 ": " : "it asks " $3 " about inputs its author chose and no other: ") $4 }
+    END { for (i = 1; i <= n; i++) if (about[i] in full) print of[i] "\t" about[i] "\t" substr(full[about[i]], 2) > left; else if (!told[of[i]]++) print of[i] "\t" said[i] }' "$work/holes")
   # [PROVER-ASSUMPTIONS] Runs that somebody picked, however true, say nothing about the others. That is no stamp: `f [] = 0` can be one
   # honest half of a claim whose other half stands beside it.
   while read -r theorem; do
@@ -327,6 +329,19 @@ while read -r theorem; do refuse "$theorem" "undecided: it names the code only b
 # [PROVER-GIVEN] An assumption is a claim about the callers of the code. The comment of the theorem names the check that makes it true,
 # `Given fits: runtime/list.c#osp_list_grow`, or the theorem that does. Either has to be there, and that theorem has to count itself.
 : > "$work/leans"
+# leaves: refuses each theorem that leaves inputs of a function to others of which none stands.
+leaves() {
+  local theorem function others other why more=1
+  while [ "$more" = 1 ]; do
+    more=0
+    while IFS=$'\t' read -r theorem function others; do
+      ! cut -f1 "$work/refused" | grep -xF -- "$theorem" > /dev/null || continue
+      for other in $others; do cut -f1 "$work/refused" | grep -xF -- "$other" > /dev/null || continue 2; done
+      refuse "$theorem" "it leaves inputs of $function to$(printf ' %s' $others), which does not count"
+      more=1
+    done < "$work/left"
+  done
+}
 # there FILE FUNCTION: whether the shipped file has that name anywhere but in a comment.
 there() { case "$1" in /* | *..*) return 1 ;; esac; [ -n "$2" ] && [ -f "$root/$1" ] && "$kit/bin/defines" "$root/$1" "$2"; }
 while IFS=$'\t' read -r theorem name says backing; do
@@ -370,6 +385,7 @@ settle() {
       for (t in all) if (!stand[t] && !bad[t]) print t "\t" on[t] }' "$work/refused" "$work/leans" "$work/theorems" > "$work/stand"
   while IFS=$'\t' read -r theorem on; do refuse "$theorem" "its comment names$on for what it assumes, and that is no theorem here that counts"; done < "$work/stand"
 }
+leaves
 settle
 # [PROVER-SMALL] What passed up to here notices useless code, which is wrong nearly everywhere. It also has to notice code that is wrong
 # in one place: a change that an input shows to be wrong, and that no theorem of the file catches, refuses each theorem about it.
@@ -390,6 +406,14 @@ if [ -s "$work/standing" ]; then
   done
   awk -F'\t' '$1 != "SMALL" { print; next } !seen[$2]++ { order[++n] = $2 } { made[$2] += $3; caught[$2] += $4 }
     END { for (i = 1; i <= n; i++) print "SMALL\t" order[i] "\t" made[order[i]] "\t" caught[order[i]] }' "$work"/small.[0-9]* > "$work/small"
+  # The first of them that stands has to be signed too, wherever signatures count.
+  while IFS=$'\t' read -r theorem function others; do
+    for other in $others; do
+      ! cut -f1 "$work/refused" | grep -xF -- "$other" > /dev/null || continue
+      echo "  LETS $theorem: $function, inputs that it leaves out, caught by $other"
+      break
+    done
+  done < "$work/left"
   awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
     $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
     $1 == "UNDECIDED" { print "  UNDECIDED " $2 ": " $3 ", " $4 ", nobody catches it, and nothing proves that it is the same code" }
@@ -404,6 +428,7 @@ if [ -s "$work/standing" ]; then
     awk -F'\t' '$1 == "SMALL" { open[$2] += $3 - $4; next } { open[$2]-- }
       END { for (theorem in open) if (open[theorem] != 0) print theorem "\tundecided: nobody says what became of " open[theorem] " small changes" }' "$work/small")
 fi
+leaves
 settle
 # A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.
 # The last column counts the small changes: `caught of made`.
