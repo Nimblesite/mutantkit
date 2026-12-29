@@ -71,7 +71,7 @@ partial def dataChanges (mine : Nat → Bool) (asked e : Expr) : StateRefT (Nat 
     let isNat := type.isConstOf ``Nat
     let others := [n + 1, n - 1].filter fun one => !isNat || one ≥ 0
     return ← others.foldlM (init := e) fun kept one => do
-      choice type kept s!"{n} -> {one}" (if isNat then mkNatLit one.toNat else toExpr one)
+      choice type kept (pure s!"{n} -> {one}") (if isNat then mkNatLit one.toNat else toExpr one)
   let head := e.getAppFn
   let some name := head.constName? | return e
   let some (.ctorInfo made) := (← getEnv).find? name | return e
@@ -80,20 +80,22 @@ partial def dataChanges (mine : Nat → Bool) (asked e : Expr) : StateRefT (Nat 
     let words := (← getConstInfoInduct made.induct).ctors
     let plain ← words.filterM fun one => return one != name && !(← getConstInfo one).type.isForall
     return ← (if plain.length > 16 then plain.take 2 else plain).foldlM (init := e) fun kept one =>
-      choice type kept s!"{name.getString!} -> {one.getString!}" (mkConst one head.constLevels!)
-  let shown := (toString (← ppExpr e)).replace "\n" " " |>.take 80
+      choice type kept (pure s!"{name.getString!} -> {one.getString!}") (mkConst one head.constLevels!)
+  -- Written out only for a change that is made: thousands are only counted.
+  let shown : MetaM String := return (toString (← ppExpr e)).replace "\n" " " |>.take 80
   let mut new := args
   for i in [made.numParams:args.size] do new := new.set! i (← dataChanges mine asked args[i]!)
   let mut out := mkAppN head new
-  if name == ``List.cons then return ← choice type out s!"without {shown}" args[2]!
+  if name == ``List.cons then return ← choice type out (return s!"without {← shown}") args[2]!
   for i in [made.numParams:args.size - 1] do
     if args[i]! != args[i + 1]! && !(i + 2 == args.size && eitherWayInIr name args) && (← inferType args[i]!) == (← inferType args[i + 1]!) then
-      out ← choice type out s!"{shown} with inputs {i + 1} and {i + 2} swapped" (mkAppN head ((args.set! i args[i + 1]!).set! (i + 1) args[i]!))
+      out ← choice type out (return s!"{← shown} with inputs {i + 1} and {i + 2} swapped") (mkAppN head ((args.set! i args[i + 1]!).set! (i + 1) args[i]!))
   return out
 where
-  choice (type kept : Expr) (label : String) (changed : Expr) : StateRefT (Nat × Array (Nat × String)) MetaM Expr := do
+  choice (type kept : Expr) (label : MetaM String) (changed : Expr) : StateRefT (Nat × Array (Nat × String)) MetaM Expr := do
     let (at_, _) ← get
     unless mine at_ do modify (fun (_, all) => (at_ + 1, all)); return kept
+    let label ← label
     modify fun (_, all) => (at_ + 1, all.push (at_, label.replace "\t" " "))
     return picked asked at_ type changed kept
 
