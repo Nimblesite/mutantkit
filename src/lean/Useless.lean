@@ -54,7 +54,7 @@ partial def writes (shipped : List Name) (term : Expr) : StateRefT (NameSet × W
     if let .const name _ := head then
       if name == ``OfNat.ofNat then return
       let env ← getEnv
-      let theirs := (env.getModuleIdxFor? name).any fun index => shipped.contains env.header.moduleNames[index.toNat]!
+      let theirs := (env.getModuleIdxFor? name).any fun index => shipped.contains (homeOf env index)
       if (theirs || isMatcherCore env name) && !(← get).1.contains name then
         modify fun state => (state.1.insert name, state.2)
         if let some value := (env.find? name).bind (·.value?) then writes shipped value
@@ -180,7 +180,7 @@ def oneSided (shipped : List Name) (code : Expr) : MetaM (List (String × Expr))
   let env ← getEnv
   let mut body := (← getConstInfo code.constName!).value!
   for _ in [0:8] do
-    let calls := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains env.header.moduleNames[at_.toNat]!) && !isMatcherCore env name &&
+    let calls := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (homeOf env at_)) && !isMatcherCore env name &&
       (env.find? name).any fun info => info matches .defnInfo _ && !(info.value!.getUsedConstants.any fun one => one == ``WellFounded.fix || one.getString! == "brecOn")
     body ← Core.betaReduce (← deltaExpand body calls)
   -- A condition that asks nothing about the input, such as `4294967296 = 0`, has one side only.
@@ -269,7 +269,7 @@ def standIns (shipped : List Name) (known : Written) (code : Expr) : MetaM Ways 
 something that changes nothing, as whether a divisor is -1 before it takes a remainder in words that wrap. -/
 def answersTheSame (shipped : List Name) (code copy : Expr) : MetaM Bool := withCurrHeartbeats <| withTheReader Core.Context (fun at_ => { at_ with maxHeartbeats := 200000 * 1000 }) do
   let env ← getEnv
-  let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains env.header.moduleNames[at_.toNat]!) && (env.find? name).any (· matches .defnInfo _)
+  let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (homeOf env at_)) && (env.find? name).any (· matches .defnInfo _)
   let names := " ".intercalate ((code.constName! :: copy.getUsedConstants.toList).eraseDups.filter ours |>.map fun name => s!"_root_.{name}")
   let steps := s!"(repeat' (apply funext; intro)) <;> (unfold {names}) <;> (repeat' split) <;> first | with_reducible rfl | (simp_all only [beq_iff_eq]; done) | (simp_all only [beq_iff_eq]; bv_decide)"
   let .ok tactic := Parser.runParserCategory env `tactic steps | return false

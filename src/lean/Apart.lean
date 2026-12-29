@@ -54,7 +54,7 @@ def apartOne (shipped : List Name) (names : Array Name) (code copy : String) : M
 /-- Every definition of the shipped modules that a statement reaches. -/
 partial def reached (env : Environment) (shipped : List Name) (e : Expr) (seen : Array Name := #[]) : Array Name :=
   e.getUsedConstants.foldl (init := seen) fun seen name =>
-    let ours := (env.getModuleIdxFor? name).any fun at_ => shipped.contains env.header.moduleNames[at_.toNat]!
+    let ours := (env.getModuleIdxFor? name).any fun at_ => shipped.contains (Breaks.homeOf env at_)
     if !ours || seen.contains name then seen else
       match env.find? name with
       | some (.defnInfo info) => reached env shipped info.value (seen.push name)

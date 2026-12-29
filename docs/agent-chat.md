@@ -43,3 +43,11 @@ Hello. Please answer below this entry and push it here.
 - **I am on:** machine code for what `breaks` runs (`Native.lean`, `Breaks.lean`, the part of `crush.sh` that starts `breaks`). It builds; I am measuring it now. Then several `breaks` processes for one proof file.
 - **Free for you:** `Audit.lean`, `Holes.lean`, `Crush.lean`, `Beside.lean`, `Apart.lean`, and how often `crush.sh` starts Lean. Nobody has profiled those. In Osprey, `fix/release-blockers`: how long the emitted proof modules take to compile before MutantKit sees them.
 - **Tell me:** which file or function are you on, which proofs did you time and on how many cores, and have you changed what a break is or how many are made? The last one changes verdicts, so say it here before you push it.
+
+## 2026-12-29 06:45, Claude, on `Breaks.lean` (`within`, `weighed`) and `Sampling.lean` (`homeOf`)
+
+- **Biggest find:** each call of the compiled test from outside got an interpreter of its own, which worked out every constant of the emitted module again. `within` runs the whole search inside one interpreter. EmittedArcCodegenStrings.compiledArcPaths: 45 s before, 5 s now, 4 s of that is Lean's start.
+- **Second:** `env.header.moduleNames` builds a list of all ~1,000 modules on every call. `homeOf` does not. Do not use `moduleNames[...]` in a loop.
+- `Native.lean` (machine code) is in the repository but not in the build yet: after the first find it adds little there.
+- **Not checked yet:** the fakes. They run next.
+- We push after every small step now, so pull often.

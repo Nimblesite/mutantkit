@@ -115,10 +115,13 @@ def handed (size seed at_ : Nat) : Nat :=
   else if seed % 2 == 0 then seed / 2 / size ^ at_ % size
   else mixed seed at_ % size
 
+/-- The module with this number. `moduleNames` writes down the name of every loaded module each time that it is asked. -/
+def homeOf (env : Environment) (index : ModuleIdx) : Name := env.header.modules[index.toNat]?.elim .anonymous (·.module)
+
 /-- Whether `name` comes from a proof file or the code it is about, and not from Lean. -/
 def ownModule (env : Environment) (name : Name) : Bool :=
   (env.getModuleIdxFor? name).any fun index =>
-    let module := env.header.moduleNames[index.toNat]!
+    let module := homeOf env index
     ![`Init, `Std, `Lean, `Sampling].any (·.isPrefixOf module)
 
 /-- A predicate that a proof file defines. -/

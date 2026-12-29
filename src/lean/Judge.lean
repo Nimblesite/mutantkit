@@ -14,7 +14,7 @@ structure Useless where
 
 def codeModuleOf (env : Environment) (name : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? name
-  env.header.moduleNames[idx.toNat]?
+  env.header.modules[idx.toNat]?.map (·.module)
 
 /-- Whether a definition only names a type, which answers nothing: there is no useless version of it. -/
 def namesType (info : ConstantInfo) : Bool :=

@@ -93,7 +93,7 @@ unsafe def beside (module : Name) (work : MetaM (List String)) : IO (List String
 def answering (shipped : List Name) (code : Expr) : MetaM Bool := do
   let env ← getEnv
   let some name := code.constName? | return false
-  unless (env.getModuleIdxFor? name).any fun index => shipped.contains env.header.moduleNames[index.toNat]! do return false
+  unless (env.getModuleIdxFor? name).any fun index => shipped.contains (homeOf env index) do return false
   if env.isProjectionFn name || isMatcherCore env name || isAuxRecursor env name || isNoConfusion env name || (← isInstance name) ||
     !(env.find? name).any (· matches .defnInfo _ | .opaqueInfo _) then return false
   forallTelescopeReducing (← inferType code) fun _ answer => return !answer.isSort && !(← isProp answer)
@@ -115,7 +115,7 @@ partial def hides (shipped : List Name) (name : Name) : StateRefT (NameMap Bool)
   -- Until the answer is there: a definition that comes back to itself hides nothing by that.
   modify (·.insert name false)
   let env ← getEnv
-  let theirs := (env.getModuleIdxFor? name).any fun index => shipped.contains env.header.moduleNames[index.toNat]!
+  let theirs := (env.getModuleIdxFor? name).any fun index => shipped.contains (homeOf env index)
   let some (.defnInfo info) := env.find? name | return false
   if theirs || !ownModule env name then return false
   let hidden ← if (← spoken shipped info.value).isEmpty then info.value.getUsedConstants.anyM (hides shipped ·) else pure true
@@ -126,7 +126,7 @@ partial def hides (shipped : List Name) (name : Name) : StateRefT (NameMap Bool)
 partial def buries (shipped : List Name) (names : List Name) (seen : NameSet := {}) : StateRefT (NameMap Bool) MetaM (Option Name) := do
   let env ← getEnv
   let name :: rest := names | return none
-  let theirs := (env.getModuleIdxFor? name).any fun index => shipped.contains env.header.moduleNames[index.toNat]!
+  let theirs := (env.getModuleIdxFor? name).any fun index => shipped.contains (homeOf env index)
   if seen.contains name || theirs || !ownModule env name then return ← buries shipped rest (seen.insert name)
   let within ← match env.find? name with
     | some (.inductInfo info) => info.ctors.mapM fun made => return (← getConstInfo made).type
@@ -380,33 +380,36 @@ where
       if ← isProp term then term.withApp fun _ parts => parts.forM (visit code)
       else modify (·.push term)
 
-/-- [PROVER-JOINT] What one theorem accepts when any of the shipped definitions that it names are useless, each in a way of its
-own: `mix<TAB>answer`. Definitions of the proof files that hide shipped code are spelled out, unless Lean can only decide the
-statement as it is written. `count` gets how many mixes were made, and how many of them an input showed to be wrong. -/
-unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (known : Known) (idle : List Expr := []) : MetaM (List (String × String)) := do
-  sampleRuns
-  let (buried, hidden) ← (buries shipped statement.getUsedConstants.toList).run {}
-  if let some name := buried then return [(s!"{name} names shipped code out of sight", "undecidable")]
-  let some first ← mixing shipped (← (spelledOut shipped statement).run' hidden) known idle | return [("any", "undecidable")]
-  let mut chosen := first
-  unless chosen.whole do
-    if let some written ← mixing shipped statement known idle then
-      if written.whole && !written.all.isEmpty then chosen := written
-  let { all, test, swift, whole, groups, statement := inside } := chosen
-  if all.isEmpty then return [("any", "undecidable")]
+/-- Runs `work` with the test that Lean compiled, inside the one interpreter that it is called from. Called from outside, each call gets
+an interpreter of its own, which works out every constant of the emitted module again. Without a compiled test, unless there `must` be one,
+the kernel is asked. -/
+unsafe def within {α : Type} (tests : List Expr) (must : Bool) (work : Option (Nat → Nat → Bool) → MetaM α) : MetaM α := do
+  let test :: _ := tests | work none
+  let kind ← mkArrow (mkConst ``Nat) (← mkArrow (mkConst ``Nat) (mkConst ``Bool))
+  let call ← withLocalDeclD `work (← mkArrow kind (mkConst ``Nat)) fun work => mkLambdaFVars #[work] (.app work test)
+  let calls ← try evalExpr (List (((Nat → Nat → Bool) → Nat) → Nat)) (← mkAppM ``List #[← inferType call]) (← mkListLit (← inferType call) [call]) (safety := .unsafe)
+    catch e => if must then throw e else return ← work none
+  let (core, coreState, context, state) := (← readThe Core.Context, ← getThe Core.State, ← readThe Meta.Context, ← getThe Meta.State)
+  let answer ← IO.mkRef none
+  let inside := fun test => unsafeBaseIO do
+    answer.set (some (← (((work (some test)).run context state).run core coreState).toBaseIO))
+    return 1
+  if (calls.map (· inside)).sum == 0 then throwError "the statement did not run"
+  match ← answer.get with
+  | some (.ok ((said, state), coreState)) => set coreState; set state; return said
+  | some (.error e) => throw e
+  | none => throwError "the statement did not run"
+
+/-- What `accepted` says once the test is there: `run` is the compiled one, and nothing where Lean could not compile it. `again` asks
+once more without the definitions that the theorem never runs. -/
+unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (idle : List Expr) (again : List Expr → MetaM (List (String × String))) (chosen : Mixed) (wanted : List (List Nat)) (trees : Bool) (env : Environment) (run : Option (Nat → Nat → Bool)) : MetaM (List (String × String)) := do
+  let { all, test, whole, statement := inside, .. } := chosen
   let sizes := all.map (·.2.all.length + 1)
   let overIr := (← getEnv).contains `LlvmSubset.Module
-  let some wanted := groups.mapM (mixes (most overIr) (all.map (·.2)) ·)
-    | return [(s!"too many ways to be useless together to try them all: {all.map (·.2.plain)}", "undecidable")]
   let label := fun mix => ", ".intercalate ((all.zip (digits sizes mix)).filterMap fun ((_, ways), at_) => ways.all[at_]?.map (·.1))
-  let env ← getEnv
-  let trees := all.any (overTrees env ·.1.constName!)
-  let compiled ← if trees then compiledAgain [swift] else pure [swift]
-  let run ← try evalExpr (List (Nat → Nat → Bool)) (← mkAppM ``List #[← mkArrow (mkConst ``Nat) (← mkArrow (mkConst ``Nat) (mkConst ``Bool))]) (← mkListLit (← inferType test) compiled) (safety := .unsafe)
-    catch e => if trees || overIr then throw e else pure []
   let kernel := fun mix seed => holdsAt env (mkApp test (mkNatLit mix)) seed == some false
   -- Compiled code finds the input ten times as fast, and the kernel has the last word on it.
-  let said := fun mix seed => run.head?.any (!· mix seed)
+  let said := fun mix seed => run.any (!· mix seed)
   -- A statement without an input says the same for every one of them.
   let last := if !(test.beta #[mkNatLit 0]).isLambda || (test.beta #[mkNatLit 0]).bindingBody!.hasLooseBVars then (if overIr then samples else patient) else 1
   let mut found := []
@@ -414,7 +417,7 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
   let mut shown := []
   -- An input that showed one mix to be wrong often shows the next one, so it goes first.
   let mut caught := []
-  let tried := (wanted.flatten.filter fun mix => mix != all.map (·.2.all.length)).map (numbered sizes)
+  let tried := (wanted.filter fun mix => mix != all.map (·.2.all.length)).map (numbered sizes)
   if tried.isEmpty then return [("no useless version differs from what ships", "undecidable")]
   count.set (tried.length, 0)
   let stop := (← IO.monoMsNow) + limit
@@ -423,7 +426,7 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
     if found.isEmpty && (← IO.monoMsNow) > stop then return [(s!"{shown.length} of {tried.length} mixes caught, then the time was up", "undecidable")]
     let inputs := caught ++ List.range (if trees then 50000 else if found.isEmpty then last else min last samples)
     let fast := inputs.find? (said mix)
-    let seed := if trees || fast.isSome then fast else (if run.isEmpty then inputs else inputs.take 64).find? (kernel mix)
+    let seed := if trees || fast.isSome then fast else (if run.isNone then inputs else inputs.take 64).find? (kernel mix)
     match seed with
     | some seed =>
       count.modify fun (made, wrong) => (made, wrong + 1)
@@ -439,7 +442,7 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
         let own := statement.getUsedConstants.toList.filterMap fun name => if shipped.contains name.getPrefix then functionOf env name else none
         let helpers := changed.filterMap fun (code, _) => if own.isEmpty || code.constName?.any own.contains then none else some code
         for code in helpers do
-          if ← neverRuns inside code then return ← accepted shipped statement count known (code :: idle)
+          if ← neverRuns inside code then return ← again (code :: idle)
       if same then count.modify fun (made, wrong) => (made - 1, wrong) -- the same code is no break
       else found := (label mix, if whole then "true" else "undecidable") :: found
   -- Nothing rests on compiled code alone. When a mix is accepted the theorem falls anyway.
@@ -448,6 +451,29 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
     for mix in unconfirmed env test shown (if overIr then 40 else 2000) do
       unless (List.range last).any (kernel mix) do found := (label mix, if whole then "true" else "undecidable") :: found
   return if found.isEmpty then [(s!"{tried.length} mixes", "false")] else found.reverse
+
+/-- [PROVER-JOINT] What one theorem accepts when any of the shipped definitions that it names are useless, each in a way of its
+own: `mix<TAB>answer`. Definitions of the proof files that hide shipped code are spelled out, unless Lean can only decide the
+statement as it is written. `count` gets how many mixes were made, and how many of them an input showed to be wrong. -/
+unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat × Nat)) (known : Known) (idle : List Expr := []) : MetaM (List (String × String)) := do
+  sampleRuns
+  let (buried, hidden) ← (buries shipped statement.getUsedConstants.toList).run {}
+  if let some name := buried then return [(s!"{name} names shipped code out of sight", "undecidable")]
+  let some first ← mixing shipped (← (spelledOut shipped statement).run' hidden) known idle | return [("any", "undecidable")]
+  let mut chosen := first
+  unless chosen.whole do
+    if let some written ← mixing shipped statement known idle then
+      if written.whole && !written.all.isEmpty then chosen := written
+  let { all, swift, groups, .. } := chosen
+  if all.isEmpty then return [("any", "undecidable")]
+  let overIr := (← getEnv).contains `LlvmSubset.Module
+  let some wanted := groups.mapM (mixes (most overIr) (all.map (·.2)) ·)
+    | return [(s!"too many ways to be useless together to try them all: {all.map (·.2.plain)}", "undecidable")]
+  let env ← getEnv
+  let trees := all.any (overTrees env ·.1.constName!)
+  let compiled ← if trees then compiledAgain [swift] else pure [swift]
+  let work := weighed shipped statement count idle (fun idle => accepted shipped statement count known idle) chosen wanted.flatten trees env
+  within compiled (trees || overIr) work
 
 /-- How many pages of memory the check may hold before it gives up: eight gigabytes, of which the proofs and Lean take one or two. -/
 def pages : Nat := 2000000
@@ -488,6 +514,8 @@ standard error, `asked<TAB>theorem` when it starts on one and `breaks<TAB>theore
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   enableInitializersExecution
+  -- [PROVER-NATIVE] The functions that the statements run, as machine code.
+  if let some native := ← IO.getEnv "MUTANTKIT_NATIVE" then loadPlugin native
   if let "--many" :: module :: sound := args then
     Breaks.many module.toName sound
     IO.Process.exit 0

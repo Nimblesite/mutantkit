@@ -326,7 +326,7 @@ unsafe def asked (expands ships : Name → Bool) (code : Name) (statement : Expr
 
 /-- A definition that is written in a proof file, and is a predicate or leads to the code. -/
 def expandable (env : Environment) (proofs : List Name) (code : List Name) (name : Name) : Bool :=
-  !code.contains name && Breaks.spelled env name || (env.getModuleIdxFor? name).any (proofs.contains env.header.moduleNames[·.toNat]!) && !code.contains name &&
+  !code.contains name && Breaks.spelled env name || (env.getModuleIdxFor? name).any (fun at_ => proofs.contains (Breaks.homeOf env at_)) && !code.contains name &&
     (env.find? name).any (· matches .defnInfo _) && code.any fun one => Breaks.speaksOf env one (mkConst name)
 
 end Holes
@@ -345,7 +345,7 @@ unsafe def main (args : List String) : IO UInt32 := do
   let ctx : Core.Context := { fileName := "holes", fileMap := default, maxHeartbeats := 0, options := limits }
   let some index := env.getModuleIdx? module.toName | IO.eprintln s!"{module} is not loaded"; return 2
   let shown := fun (name : Name) => (privateToUserName name).toString (escape := false)
-  let ships := fun name => (env.getModuleIdxFor? name).any fun index => shipped.contains env.header.moduleNames[index.toNat]!
+  let ships := fun name => (env.getModuleIdxFor? name).any fun index => shipped.contains (Breaks.homeOf env index)
   let theirs := env.header.moduleNames.toList.filter fun name => !shipped.contains name && ![`Init, `Std, `Lean, `Sampling].any (·.isPrefixOf name)
   for name in env.header.moduleData[index.toNat]!.constNames do
     let some (.thmInfo info) := env.find? name | continue
