@@ -79,13 +79,13 @@ baselineOf(timed, tests) =
 
 contextWith(ctx, commands, deadlines, events) = ctx(commands = commands, deadlines = deadlines, events = events)
 
-// Append one event to the run folder's events file.
+// Append one event to the run folder's events file atomically so a kill mid-write never truncates it.
 recordEvent(ctx, e) =
     use line <- andThen (encodeEvent e)
     text = match ctx.events == ""
         true => line
         false => "${ctx.events}\n${line}"
-    use _ <- andThen (writePlainInVerified(ctx.realOut, eventsFileName (), text))
+    use _ <- andThen (writePlainAtomicInVerified(ctx.realOut, eventsFileName (), text))
     Success(value = contextWith(ctx, ctx.commands, ctx.deadlines, text))
 
 // The deadlines [build, test, prove, refute] a timed run of the unmutated project gives [RUNNER-TIMEOUT]. The refute

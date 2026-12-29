@@ -100,6 +100,24 @@ writePlainInVerified(realDir, name, text) =
     use path <- andThen (plainWritableAtReal(verified, name, notPlainInFolder))
     writeFile(path, text)
 
+writableTargetMode path =
+    match fileMode path
+        Error _ => Success(value = path)
+        Success mode =>
+            match isReadOnlyMode mode
+                true => Error(message = "run folder file `${lastSegment path}` is read-only")
+                false => Success(value = path)
+
+// Write `text` to a sibling `.tmp` file in verified `realDir` and rename over `name` so a kill mid-write never leaves
+// a truncated file, while preserving symlink and read-only refusals [SAFETY-SOURCE-UNTOUCHED] [REPORT-EVENTS].
+writePlainAtomicInVerified(realDir, name, text) =
+    use verified <- andThen (verifyRealDir(realDir, notPlainFolder))
+    use target <- andThen (plainWritableAtReal(verified, name, notPlainInFolder))
+    use _ <- andThen (writableTargetMode target)
+    use tmp <- andThen (plainWritableAtReal(verified, "${name}.tmp", notPlainInFolder))
+    use _ <- andThen (writeFile(tmp, text))
+    renamePath(tmp, target)
+
 readPlainInVerified(realDir, name) = readAt (plainExistingInVerified(realDir, name))
 
 readEvents folder =

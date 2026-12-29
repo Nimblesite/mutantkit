@@ -2,8 +2,8 @@
 // folder. The project is only ever read: the copy is the only tree a mutant is written to, and the original bytes
 // go back after every run, so the copy's build caches stay warm from one mutant to the next.
 
-// Version-control folders are never copied.
-neverCopied () = [".git", ".hg", ".svn", ".jj"]
+// Version-control and build-artifact folders are never discovered or copied.
+neverCopied () = [".git", ".hg", ".svn", ".jj", "target", ".lake", "node_modules", ".venv", "__pycache__", "build", "dist"]
 
 isDirEntry entry = endsWith(entry, "/")
 
@@ -32,10 +32,6 @@ toolOutput(program, args) =
             match code == 0
                 true => Success(value = dropLastByte out)
                 false => Error(message = "${program} failed: ${why}")
-
-// Copy a regular file keeping its mode and modification time (`cp -p`) without following a link (`-P`). Osprey has no
-// setFileMode (osprey#777) or fileMtime/setFileMtime (osprey#782) yet [EXEC-WORKSPACE] [DEPEND-OSPREY].
-copyFile(from, to) = toolOutput("cp", ["-Pp", "--", from, to])
 
 pad2 n = "${intDiv n 10}${n % 10}"
 
@@ -124,46 +120,66 @@ writeForEdit(ws, rel, text, minPrevSec, mode) =
 // The copy tool's flags that copy a link itself, not what it points to.
 asLink () = ["-P", "--"]
 
+// Maximum entries passed to one `cp` invocation so command lines stay well within OS limits.
+copyBatchSize () = 64
+
 // What a copy leaves out and what it keeps as it is: entries named in `skip`, anywhere, and the project's links.
 type CopyRule =
     skip : List<string>
     links : Map<string, bool>
 
-// A link is copied as a link and never read through, so the copy holds nothing from outside the project. `listDir`
-// names a link to a folder like a file, as `find` does [SAFETY-INPUT].
-copyEntry(rule, to, entry) =
-    name = entryName entry
-    target = "${to}/${name}"
-    match isSkipped(rule.skip, name)
-        true => Success(value = "")
-        false =>
-            match mapContains(rule.links, trimSlash entry)
-                true => toolOutput("cp", listConcat (asLink ()) [entry, target])
-                false => copyKind(rule, target, entry)
+// Partition one folder's entries into links, regular files (skipping FIFOs/sockets/devices) and subfolders.
+type CopyGroups =
+    links : List<string>
+    files : List<string>
+    dirs : List<string>
 
-copyKind(rule, target, entry) =
-    match isDirEntry entry
-        true => copyTree(entry, target, rule)
-        false => copyRegular(entry, target)
+// Copy a batch of regular files or links into existing folder `to`, keeping mode/mtime (`-Pp`) or link itself (`-P`)
+// [EXEC-WORKSPACE] [DEPEND-OSPREY].
+copyBatch(flags, to, entries) =
+    match entries
+        [] => Success(value = "")
+        _ =>
+            chunk = listTake entries (copyBatchSize ())
+            rest = listDrop entries (copyBatchSize ())
+            use _ <- andThen (toolOutput("cp", listConcat flags (listConcat chunk ["${to}/"])))
+            copyBatch(flags, to, rest)
 
 // Only a regular file is copied. A named pipe, socket or device is never opened: reading one can wait for ever, and
 // it is not source, so the copy simply does not have it [SAFETY-INPUT] [EXEC-WORKSPACE].
-copyRegular(entry, target) =
-    match fileSize entry
-        Success _ => copyFile(entry, target)
-        Error _ => Success(value = "")
+classifyPlain(acc, entry) =
+    match isDirEntry entry
+        true => acc(dirs = listAppend acc.dirs entry)
+        false =>
+            match fileSize entry
+                Success _ => acc(files = listAppend acc.files entry)
+                Error _ => acc
 
-copyEach(rule, to, entries) =
-    match entries
+// A link is copied as a link and never read through, so the copy holds nothing from outside the project. `listDir`
+// names a link to a folder like a file, as `find` does [SAFETY-INPUT].
+classifyEntry(rule, acc, entry) =
+    name = entryName entry
+    match isSkipped(rule.skip, name)
+        true => acc
+        false =>
+            match mapContains(rule.links, trimSlash entry)
+                true => acc(links = listAppend acc.links entry)
+                false => classifyPlain(acc, entry)
+
+copyDirs(rule, to, dirs) =
+    match dirs
         [] => Success(value = "")
         [head, ...tail] =>
-            use _ <- andThen (copyEntry(rule, to, head))
-            copyEach(rule, to, tail)
+            use _ <- andThen (copyTree(head, "${to}/${entryName head}", rule))
+            copyDirs(rule, to, tail)
 
 // Copy the tree at `from` into the folder `to`, which exists. `from` is only read.
 copyInto(from, to, rule) =
     use entries <- andThen (listDir from)
-    copyEach(rule, to, entries)
+    groups = foldList entries (CopyGroups(links = [], files = [], dirs = [])) (\(acc, e) => classifyEntry(rule, acc, e))
+    use _ <- andThen (copyBatch(["-Pp", "--"], to, groups.files))
+    use _ <- andThen (copyBatch(asLink (), to, groups.links))
+    copyDirs(rule, to, groups.dirs)
 
 copyTree(from, to, rule) =
     use _ <- andThen (makeDirExclusive to)

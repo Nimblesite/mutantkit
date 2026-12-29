@@ -189,9 +189,23 @@ checkUnicodeNormalization base =
     failsWith(listOf(pNfd, "uni-dup.json", generatedJson([uniEdit("u1", nfc), uniEdit("u2", nfd)], [])), "duplicate edit")
     failsWith(listOf(pNfd, "uni-wrong.json", generatedJson([uniEdit("u3", grave)], [])), "which it was not sent")
 
+// Build-artifact folders are never discovered or copied, folders with >64 files copy across batches, and atomic
+// events writes leave no `.tmp` file behind [EXEC-WORKSPACE] [REPORT-EVENTS].
+checkBuildSkipAndBatchCopy base =
+    proj = freshDir "${base}/batch-proj"
+    succeeds (writeFile("${proj}/calc.src", calcText ()))
+    forEachList ["target", ".lake", "node_modules", ".venv", "__pycache__", "build", "dist"] (\d => seedSubFile(proj, d, "stale.src", "ignored = 1\n"))
+    succeeds (toolOutput("sh", ["-c", "mkdir -p \"$1/many\" && i=1; while [ $i -le 70 ]; do printf 'f%d\\n' \"$i\" > \"$1/many/f$i.txt\"; i=$((i+1)); done", "_", proj]))
+    expect ((listOf(proj, "batch-list.json", generatedJson([killer ()], []))).text) "k calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 1 file, 1 to run"
+    out = runSingleJob(proj, "batch-run", [killer ()], ["sh", "-c", "for d in target .lake node_modules .venv __pycache__ build dist; do test ! -e \"$d\" || exit 1; done; test \"$(ls many | wc -l | tr -d ' ')\" = 70"], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    expectOneKilled out
+    expect (isError (fileMode "${base}/batch-run/${eventsFileName ()}.tmp")) true
+    noWorkspace "${base}/batch-run"
+
 testCleanupAndUnicodePaths () =
     project = shellProject ()
     base = wsBase ()
     checkCleanupAfterRunAndReport(project, base)
     checkUnicodeNormalization base
+    checkBuildSkipAndBatchCopy base
     finishCalcTest project
