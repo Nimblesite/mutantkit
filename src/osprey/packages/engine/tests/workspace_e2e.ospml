@@ -142,8 +142,7 @@ checkCleanupAfterRunAndReport(project, base) =
     expect (mapList ["-run/workspace", "./-run/workspace", "/abs/workspace", "rel/workspace"] safeToolPath) ["./-run/workspace", "./-run/workspace", "/abs/workspace", "./rel/workspace"]
     expect [joinParent("/", "workspace"), joinParent("/a/b", "workspace")] ["/workspace", "/a/b/workspace"]
     // M2: a read-only source file (0444) is mutated in the copy with its mode restored before and after running [EXEC-WORKSPACE].
-    roProj = freshDir "${base}/ro-src-proj"
-    succeeds (writeFile("${roProj}/calc.src", calcText ()))
+    roProj = calcProjectAt "${base}/ro-src-proj"
     chmodPath("444", "${roProj}/calc.src", roProj)
     roSrcOut = runSingleJob(roProj, "ro-src", [killer (), survivorEdit ()], ["true"], ["sh", "-c", "test ! -w calc.src && grep -q 'a + b' calc.src"])
     expect roSrcOut.code 0
@@ -164,6 +163,11 @@ checkCleanupAfterRunAndReport(project, base) =
     stuckRep = cliMain ["report", stuck]
     succeeds (toolOutput("chmod", ["u+w", stuck]))
     failsWithAll(stuckRep, ["could not remove scratch workspace", "[SAFETY-CLEANUP]"])
+
+calcProjectAt path =
+    dir = freshDir path
+    succeeds (writeFile("${dir}/calc.src", calcText ()))
+    dir
 
 uniEdit(id, file) = edit(id, file, 6, 7, "+", "-")
 
@@ -192,8 +196,7 @@ checkUnicodeNormalization base =
 // Build-artifact folders are never discovered or copied, folders with >64 files copy across batches, and atomic
 // events writes leave no `.tmp` file behind [EXEC-WORKSPACE] [REPORT-EVENTS].
 checkBuildSkipAndBatchCopy base =
-    proj = freshDir "${base}/batch-proj"
-    succeeds (writeFile("${proj}/calc.src", calcText ()))
+    proj = calcProjectAt "${base}/batch-proj"
     forEachList ["target", ".lake", "node_modules", ".venv", "__pycache__", "build", "dist"] (\d => seedSubFile(proj, d, "stale.src", "ignored = 1\n"))
     succeeds (toolOutput("sh", ["-c", "mkdir -p \"$1/many\" && i=1; while [ $i -le 70 ]; do printf 'f%d\\n' \"$i\" > \"$1/many/f$i.txt\"; i=$((i+1)); done", "_", proj]))
     expect ((listOf(proj, "batch-list.json", generatedJson([killer ()], []))).text) "k calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 1 file, 1 to run"

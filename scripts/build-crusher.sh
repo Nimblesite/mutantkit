@@ -13,10 +13,15 @@ PATH=$(lean --print-prefix)/bin:$PATH # `lean` alone can be a wrapper with no co
 sources=("$here"/src/lean/*.lean)
 want=$(cat "$here/scripts/pins" "$0" "${sources[@]}" | git hash-object --stdin)
 [ "$(cat "$out/BUILD" 2> /dev/null || true)" != "$want" ] || exit 0
+if command -v flock > /dev/null 2>&1; then
+  exec 9> "$out/.build.lock"
+  flock 9
+  [ "$(cat "$out/BUILD" 2> /dev/null || true)" != "$want" ] || exit 0
+fi
 
-work=$(mktemp -d)
+work=$(mktemp -d "$out/.work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$out/bin" "$out/lib"
+mkdir -p "$out/bin" "$out/lib" "$work/bin"
 cp "${sources[@]}" "$work/"
 
 cd "$work"
@@ -46,8 +51,15 @@ for program in "${programs[@]}"; do
   objects=(stack.o)
   while read -r module; do objects+=("$module.o"); done < <(needs() {
     sed -n 's/^import //p' "$1.lean" | while read -r one; do [ ! -f "$one.c" ] || { echo "$one"; needs "$one"; }; done; }; needs "$program" | sort -u)
-  leanc -rdynamic -o "$out/bin/$(tr '[:upper:]' '[:lower:]' <<< "$program")" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
+  lower=$(tr '[:upper:]' '[:lower:]' <<< "$program")
+  leanc -rdynamic -o "$work/bin/$lower" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
+  mv -f "$work/bin/$lower" "$out/bin/$lower"
 done
-cp Sampling.olean Useless.olean "$out/lib/"
-lean --version | sed -E 's/.*version ([0-9.]+).*/\1/' > "$out/lib/LEAN_VERSION"
-echo "$want" > "$out/BUILD"
+for olean in Sampling.olean Useless.olean; do
+  cp "$olean" "$work/$olean.stage"
+  mv -f "$work/$olean.stage" "$out/lib/$olean"
+done
+lean --version | sed -E 's/.*version ([0-9.]+).*/\1/' > "$work/LEAN_VERSION"
+mv -f "$work/LEAN_VERSION" "$out/lib/LEAN_VERSION"
+echo "$want" > "$work/BUILD"
+mv -f "$work/BUILD" "$out/BUILD"
