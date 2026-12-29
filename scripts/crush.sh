@@ -366,7 +366,7 @@ if [ -s "$work/standing" ]; then
   running=()
   for ((share = 0; share < jobs; share++)); do
     # shellcheck disable=SC2016 # the words of the inner shell
-    { tr '\n' '\0' < "$work/standing" | xargs -0 bash -c 'status=0; "$0" "$@" || status=$?; [ "$status" -ne 3 ] || echo STOPPED; [ "$status" -eq 0 ] || [ "$status" -eq 3 ]' \
+    { tr '\n' '\0' < "$work/standing" | xargs -0 bash -c 'status=0; "$0" "$@" || status=$?; [ "$status" -ne 3 ] && [ "$status" -lt 128 ] || { echo; echo STOPPED; status=0; }; exit "$status"' \
       "$kit/bin/small" "full:$share/$jobs" "$proofs" "${code//,/;}"; } > "$work/small.$share" 2> "$work/small.err.$share" & running+=($!)
   done
   for ((share = 0; share < jobs; share++)); do

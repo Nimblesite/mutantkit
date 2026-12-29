@@ -49,8 +49,9 @@ def renamed (copied : NameSet) (asked left e : Expr) : Expr :=
       if copied.contains name then some (mkApp2 (.const (copyOf name) levels) asked left) else none
     | _ => none
 
-/-- Every definition of the proof files and the code between `names` and the `changed` definitions, those included. -/
-partial def between (env : Environment) (names : List Name) (changed : NameSet) : MetaM NameSet := do
+/-- Every definition of the proof files and the code between `names` and the `changed` definitions, those included. With `dividing` also the
+way to each one that divides signed words: a change can take away the check in front of a division, and only a copy divides safely. -/
+partial def between (env : Environment) (names : List Name) (changed : NameSet) (dividing : Bool := false) : MetaM NameSet := do
   let mut uses : Std.HashMap Name (List Name) := {}
   let mut open_ := names
   repeat
@@ -65,6 +66,8 @@ partial def between (env : Environment) (names : List Name) (changed : NameSet) 
   for (name, used) in uses do for one in used do callers := callers.insert one (name :: callers.getD one [])
   let mut found : NameSet := {}
   open_ := changed.toList.filter uses.contains
+  if dividing && !open_.isEmpty then
+    open_ := open_ ++ (uses.toList.filter fun (_, used) => used.any fun one => Breaks.guards.any (·.1 == one)).map (·.1)
   repeat
     let name :: rest := open_ | break
     open_ := rest

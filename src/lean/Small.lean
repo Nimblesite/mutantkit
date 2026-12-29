@@ -246,7 +246,7 @@ unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipp
     let count ← if mine.isEmpty then pure none else withoutModifyingEnv do
       prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module))
       let some (test, _) ← Breaks.computed #[] type | return none
-      let copied ← between env (test.getUsedConstants.toList) edited
+      let copied ← between env (test.getUsedConstants.toList) edited (dividing := true)
       -- It can still speak of the code: what the changes are in may run nowhere.
       if copied.isEmpty then return none
       since.set (← IO.monoMsNow)
@@ -283,7 +283,7 @@ unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipp
       let some claim ← sameAnswer name | return
       prepare shipped claim (within_.toList.filter ours)
       let some (test, _) ← Breaks.computed #[] claim | return
-      let copied ← between env (test.getUsedConstants.toList) edited
+      let copied ← between env (test.getUsedConstants.toList) edited (dividing := true)
       if copied.isEmpty then return
       since.set (← IO.monoMsNow)
       compileCopies copied data changes
