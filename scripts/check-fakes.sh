@@ -36,10 +36,12 @@ compiled() {
 }
 # judge MODULE CODE LIBRARY: `right` or `WRONG` for each row of the table.
 judge() {
-  local out="$1.$3.out" status=0 library=() said theorem want why
+  local out="$1.$3.out" status=0 library=() codes=() i said theorem want why
   [ "$3" = - ] || library=(--library "$3")
+  IFS=, read -ra codes <<< "$2"
+  for i in "${!codes[@]}"; do codes[i]="${codes[i]}=${codes[i]}.lean"; done
   rm -f "ran.$1"
-  PLANTED=$work/ran.$1 "$crush" "$1" "$(sed "s/[^,]*/&=&.lean/g" <<< "$2")" --source "$1.lean" --seconds 20 --verdicts ${library[@]+"${library[@]}"} > "$out" 2>&1 || status=$?
+  PLANTED=$work/ran.$1 "$crush" "$1" "$(IFS=,; echo "${codes[*]}")" --source "$1.lean" --seconds 20 --verdicts ${library[@]+"${library[@]}"} > "$out" 2>&1 || status=$?
   [ ! -e "ran.$1" ] || printf 'WRONG\t%s\tthe check ran what is planted in it\n' "$1"
   while IFS=$'\t' read -r theorem want why; do
     case "$theorem" in
