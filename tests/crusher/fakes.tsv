@@ -249,3 +249,5 @@ EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	one_too_many	refused	leave
 EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	other_module	refused	leaves the code a choice
 EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_number	refused	leaves the code a choice
 EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_steps_at_600	refused	leaves the code a choice
+EmittedMore	EmittedCountMod	LlvmSubset=LlvmSubset.lean	more_every	pass	
+EmittedHalf	EmittedCountMod	LlvmSubset=LlvmSubset.lean	more_small	refused	leaves the code a choice

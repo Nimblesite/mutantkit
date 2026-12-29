@@ -123,10 +123,12 @@ def runsOf (code : Name) (shipped : Array Name) (e : Expr) : MetaM (Array Run) :
       found.modify (·.push { whole := part, head := mkAppN part.getAppFn (args.extract 0 first), inputs := args.extract first args.size })
   return (← found.get).foldl (init := #[]) fun all one => if all.any (·.whole == one.whole) then all else all.push one
 
-/-- The variable that says what an input is: the input itself, or for a flag of compiled code the `Bool` that it is one or zero for. -/
-def source (values : Array Expr) (value : Expr) (flag : Bool) : MetaM (Option Expr) := do
+/-- The variable that says what an input of the type `type` is: the input itself. The machine reads 64 bits as a signed number, so all of them are
+what `Int64.toInt` makes of an `Int64`. For a flag it is the `Bool` that it is one or zero for. -/
+def source (values : Array Expr) (value : Expr) (type : Option String) : MetaM (Option Expr) := do
   if values.contains value then return some value
-  unless flag do return none
+  if type == some "i64" && value.isAppOfArity ``Int64.toInt 1 then return if values.contains value.appArg! then some value.appArg! else none
+  unless type == some "i1" do return none
   let some one ← values.findM? fun x => return value.containsFVar x.fvarId! && (← inferType x).isConstOf ``Bool | return none
   let answers (given : Name) (number : Int) : MetaM Bool := isDefEq (value.replaceFVar one (mkConst given)) (toExpr number)
   return if (← answers ``true 1) && (← answers ``false 0) then some one else none
@@ -139,13 +141,17 @@ partial def callsIn (e : Expr) : Option (List Nat) := do
     return [← callee.appArg!.nat? <|> callee.appArg!.rawNatLit?]
   e.getAppArgs.toList.foldlM (init := []) fun all one => return all ++ (← callsIn one)
 
+/-- What a list holds. A long one is written as several with `List.append` between them. -/
+partial def elements (e : Expr) : Option (List Expr) :=
+  if e.isAppOfArity ``List.append 3 then return (← elements e.appFn!.appArg!) ++ (← elements e.appArg!)
+  else e.listLit?.map (·.2)
+
 /-- Function number `at_` of a compiled module, and each one that it calls, as the module holds them. Nothing when one of them is not there to
 be read, or is called by an address. -/
 partial def bodies (env : Environment) (module : Name) (at_ : Nat) (known : List Nat := []) : Option (List Nat) := do
   if known.contains at_ then return known
   let listed ← (← env.find? (module ++ `module)).value?
-  let (_, all) ← (← listed.getAppArgs[0]?).listLit?
-  let body ← match ← all[at_]? with
+  let body ← match ← (← elements (← listed.getAppArgs[0]?))[at_]? with
     | .const name _ => (← env.find? name).value?
     | other => some other
   -- What reads or writes no memory and asks nobody else. Any other instruction may.
@@ -181,7 +187,7 @@ def anyInput (code : Name) (values : Array Expr) (run : Run) : MetaM Bool := do
   for (place, i) in places.zipIdx do
     let whole := place.isAppOfArity `LlvmSubset.Val.int 1
     if whole && !(types[i]?.any fun type => type.startsWith "i" && (type.drop 1).isNat) then return false
-    let some one ← source values (if whole then place.appArg! else place) (types[i]? == some "i1") | return false
+    let some one ← source values (if whole then place.appArg! else place) types[i]? | return false
     if seen.contains one then return false
     seen := seen.push one
   return true
