@@ -62,12 +62,31 @@ def isPredicate : Expr → Bool
 inductive Keep where
   | whole | typeOnly | nothing
 
+/-- Run `f` across `xs` in parallel when there are multiple items, preserving exact order. -/
+def parMap (xs : List α) (f : α → IO β) : IO (List β) := do
+  match xs with
+  | [] => return []
+  | [x] => return [← f x]
+  | _ =>
+    let tasks ← xs.mapM fun x => IO.asTask (prio := .default) (f x)
+    tasks.mapM fun t => IO.ofExcept t.get
+
 structure Rebuilt where
   kernel : Kernel.Environment
   /-- Each declaration tried, with the reason it did not go in. -/
   tried : NameMap (Option String) := {}
+  /-- Theorems whose proof body checking is deferred to parallel Phase 2, paired with the exact pre-declaration kernel env. -/
+  pending : Array (TheoremVal × Kernel.Environment) := #[]
+  /-- Names of theorems currently deferred to Phase 2. -/
+  deferred : NameSet := {}
+  /-- Whether any non-theorem declaration depended on a deferred theorem. -/
+  nonThmUsedDeferred : Bool := false
 
 abbrev Rebuild := StateT Rebuilt IO
+
+def formatRefusal (refusal : Kernel.Exception) : IO String := do
+  let why ← (refusal.toMessageData options).toString
+  return (why.takeWhile (· != '\n') |> toString)
 
 def try! (names : List Name) (declaration : Declaration) : Rebuild Bool := do
   let state ← get
@@ -76,13 +95,23 @@ def try! (names : List Name) (declaration : Declaration) : Rebuild Bool := do
     set { state with kernel, tried := names.foldl (fun tried name => tried.insert name none) state.tried }
     return true
   | .error refusal =>
-    let why ← (refusal.toMessageData options).toString
-    let why := why.takeWhile (· != '\n') |> toString
+    let why ← formatRefusal refusal
     modify fun state => { state with tried := names.foldl (fun tried name => tried.insert name (some why)) state.tried }
     return false
 
-/-- Puts `name` in, after everything it uses. True when the kernel took it. -/
-partial def rebuild (own : NameMap ConstantInfo) (keep : ConstantInfo → Keep) (name : Name) : Rebuild Bool := do
+/-- Pre-index recursors in `own` by their inductive type name prefix so `rebuild` avoids scanning `own` per inductive. -/
+def indexRecursors (own : List ConstantInfo) : NameMap (List ConstantInfo) :=
+  own.foldl (init := {}) fun acc one =>
+    match one with
+    | .recInfo _ =>
+      let key := one.name.getPrefix
+      acc.insert key (one :: (acc.find? key).getD [])
+    | _ => acc
+
+/-- Puts `name` in, after everything it uses. True when the kernel took it. When `deferThms` is true, theorem proof bodies
+are deferred to parallel Phase 2 (after checking their types as placeholders, since Lean's kernel never unfolds theorems). -/
+partial def rebuild (own : NameMap ConstantInfo) (recursorsByPrefix : NameMap (List ConstantInfo))
+    (keep : ConstantInfo → Keep) (deferThms : Bool) (name : Name) : Rebuild Bool := do
   let some info := own.find? name | return true
   if let some answer := (← get).tried.find? name then return answer.isNone
   let refuse (names : List Name) (why : String) : Rebuild Bool := do
@@ -91,19 +120,22 @@ partial def rebuild (own : NameMap ConstantInfo) (keep : ConstantInfo → Keep) 
   let uses (names : List Name) (used : List Name) : Rebuild Bool := do
     for one in used do
       if !names.contains one then
-        unless ← rebuild own keep one do return ← refuse names s!"it uses {shown one}"
+        unless ← rebuild own recursorsByPrefix keep deferThms one do return ← refuse names s!"it uses {shown one}"
     return true
   match info with
-  | .ctorInfo held => rebuild own keep held.induct
-  | .recInfo held => rebuild own keep (held.all.headD .anonymous)
+  | .ctorInfo held => rebuild own recursorsByPrefix keep deferThms held.induct
+  | .recInfo held => rebuild own recursorsByPrefix keep deferThms (held.all.headD .anonymous)
   | .quotInfo _ => return true
   | .inductInfo held =>
     let types := held.all.filterMap own.find?
     let builds := types.flatMap fun type => (type.inductiveVal!.ctors.filterMap own.find?)
-    let recursors := own.toList.map (·.2) |>.filter fun one => one matches .recInfo _ && (one.name.getPrefix == held.name || held.all.contains one.name.getPrefix)
+    let recursors := (held.name :: held.all).eraseDups.flatMap fun pfx => (recursorsByPrefix.find? pfx).getD []
     let names := (types ++ builds ++ recursors).map (·.name)
     if keep info matches .nothing then return ← refuse names "its definition is taken away"
-    unless ← uses names ((types ++ builds).flatMap (·.type.getUsedConstants.toList)) do return false
+    let used := (types ++ builds).flatMap (·.type.getUsedConstants.toList)
+    unless ← uses names used do return false
+    if deferThms && used.any (← get).deferred.contains then
+      modify fun s => { s with nonThmUsedDeferred := true }
     let shapes := types.map fun type =>
       { name := type.name, type := type.type,
         ctors := type.inductiveVal!.ctors.filterMap own.find? |>.map fun build => { name := build.name, type := build.type } }
@@ -113,22 +145,68 @@ partial def rebuild (own : NameMap ConstantInfo) (keep : ConstantInfo → Keep) 
     match keep info with
     | .nothing => refuse [name] "its definition is taken away"
     | .typeOnly =>
-      unless ← uses [name] info.type.getUsedConstants.toList do return false
+      let used := info.type.getUsedConstants.toList
+      unless ← uses [name] used do return false
+      if deferThms && used.any (← get).deferred.contains then
+        modify fun s => { s with nonThmUsedDeferred := true }
       try! [name] (.axiomDecl { name, levelParams := info.levelParams, type := info.type, isUnsafe := false })
     | .whole =>
-      unless ← uses [name] info.getUsedConstantsAsSet.toList do return false
+      let used := info.getUsedConstantsAsSet.toList
+      unless ← uses [name] used do return false
       match info with
-      | .axiomInfo held => try! [name] (.axiomDecl held)
-      | .defnInfo held => try! [name] (.defnDecl held)
-      | .thmInfo held => try! [name] (.thmDecl held)
-      | .opaqueInfo held => try! [name] (.opaqueDecl held)
+      | .thmInfo held =>
+        if deferThms then
+          let envBefore := (← get).kernel
+          let ok ← try! [name] (.axiomDecl { name, levelParams := held.levelParams, type := held.type, isUnsafe := false })
+          if ok then
+            modify fun s => { s with pending := s.pending.push (held, envBefore), deferred := s.deferred.insert name }
+          return ok
+        else
+          try! [name] (.thmDecl held)
+      | .axiomInfo held =>
+        if deferThms && used.any (← get).deferred.contains then modify fun s => { s with nonThmUsedDeferred := true }
+        try! [name] (.axiomDecl held)
+      | .defnInfo held =>
+        if deferThms && used.any (← get).deferred.contains then modify fun s => { s with nonThmUsedDeferred := true }
+        try! [name] (.defnDecl held)
+      | .opaqueInfo held =>
+        if deferThms && used.any (← get).deferred.contains then modify fun s => { s with nonThmUsedDeferred := true }
+        try! [name] (.opaqueDecl held)
       | _ => return false
 
-/-- `wanted`, with everything of `own` they use, put into an environment that holds only the libraries. -/
+/-- `wanted`, with everything of `own` they use, put into an environment that holds only the libraries.
+Checks theorem proof bodies in parallel across cores; every theorem is verified against the exact kernel environment
+preceding it (earlier theorems have opaque types, which Lean's kernel never unfolds). -/
 def rebuildAll (libraries : Environment) (own wanted : List ConstantInfo) (keep : ConstantInfo → Keep) : IO Rebuilt := do
   let held := own.foldl (fun held info => held.insert info.name info) ({} : NameMap ConstantInfo)
-  let (_, state) ← (wanted.forM fun info => discard <| rebuild held keep info.name).run { kernel := libraries.toKernelEnv }
-  return state
+  let recursors := indexRecursors own
+  let (_, state) ← (wanted.forM fun info => discard <| rebuild held recursors keep true info.name).run { kernel := libraries.toKernelEnv }
+  if state.pending.isEmpty then return state
+  let results : Array (TheoremVal × Except Kernel.Exception Kernel.Environment) ←
+    match state.pending.toList with
+    | [(thm, envBefore)] => pure #[(thm, envBefore.addDecl options (.thmDecl thm))]
+    | _ =>
+      let tasks := state.pending.map fun (thm, envBefore) =>
+        Task.spawn (prio := .default) fun _ => (thm, envBefore.addDecl options (.thmDecl thm))
+      pure (tasks.map Task.get)
+  if results.all fun (_, r) => r.isOk then return state
+  if state.nonThmUsedDeferred then
+    let (_, seqState) ← (wanted.forM fun info => discard <| rebuild held recursors keep false info.name).run { kernel := libraries.toKernelEnv }
+    return seqState
+  let mut tried := state.tried
+  let mut failed : NameSet := {}
+  for (thm, res) in results do
+    if let some bad := (ConstantInfo.thmInfo thm).getUsedConstantsAsSet.toList.find? failed.contains then
+      tried := tried.insert thm.name (some s!"it uses {shown bad}")
+      failed := failed.insert thm.name
+    else
+      match res with
+      | .ok _ => pure ()
+      | .error refusal =>
+        let why ← formatRefusal refusal
+        tried := tried.insert thm.name (some why)
+        failed := failed.insert thm.name
+  return { state with tried }
 
 /-- Every declaration of `own` the kernel turned away for a fault of its own, not for one of something it uses. -/
 def refusals (module : Name) (own : List ConstantInfo) (again : Rebuilt) : List String :=
@@ -218,18 +296,33 @@ the number it holds. A theorem that spells out one function gets more: every cas
 mirror that needs some is not caught here. -/
 def restates (env : Environment) (code : Name → Bool) (type : Expr) : IO Bool := do
   let by' := fun (tactic : MetaM (TSyntax `tactic)) (goal : MVarId) => return (← runTactic goal (← tactic)).1.isEmpty
-  if ← closes env code type (by' `(tactic| first
-      | rfl
-      | (simp only [*, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_false,
-          Bool.false_eq_true, Bool.and_true, Bool.true_and, Bool.or_false, Bool.false_or, Bool.and_assoc, Bool.or_assoc, and_assoc,
-          or_assoc, decide_eq_true_eq, decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq, not_false_eq_true, not_true_eq_false,
-          ite_true, ite_false, if_true, if_false, reduceIte, apply_ite, and_self, or_self, and_true, true_and, implies_true,
-          Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, ← Int64.toInt_inj, Int64.reduceToInt, UInt64.lt_iff_toNat_lt,
-          UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, BitVec.lt_def, BitVec.le_def]; done))) then return true
-  unless ← (try core env (spellsOut code type).run' catch _ => return false) do return false
-  closes env code type <| everyFlag (left := 6) <| by' `(tactic| first
-    | decide
-    | ((repeat' split) <;> simp_all [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, and_assoc]; done))
+  let attempt : MetaM Bool := do
+    let expanded ← deltaExpand type code
+    let check (close : MVarId → MetaM Bool) : MetaM Bool := do
+      let saved ← saveState
+      let ok ← try
+        withCurrHeartbeats <| withTheReader Core.Context (fun c => { c with maxHeartbeats := 20000 * 1000 }) do
+          let goal ← mkFreshExprMVar expanded
+          let (_, inner) ← goal.mvarId!.intros
+          let closed ← close inner
+          let proof ← instantiateMVars goal
+          pure (closed && !proof.hasSorry && !proof.hasExprMVar)
+      catch _ => pure false
+      saved.restore
+      return ok
+    if ← check (by' `(tactic| first
+        | rfl
+        | (simp only [*, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_false,
+            Bool.false_eq_true, Bool.and_true, Bool.true_and, Bool.or_false, Bool.false_or, Bool.and_assoc, Bool.or_assoc, and_assoc,
+            or_assoc, decide_eq_true_eq, decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq, not_false_eq_true, not_true_eq_false,
+            ite_true, ite_false, if_true, if_false, reduceIte, apply_ite, and_self, or_self, and_true, true_and, implies_true,
+            Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, ← Int64.toInt_inj, Int64.reduceToInt, UInt64.lt_iff_toNat_lt,
+            UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, BitVec.lt_def, BitVec.le_def]; done))) then return true
+    unless ← (try spellsOut code type catch _ => return false) do return false
+    check <| everyFlag (left := 6) <| by' `(tactic| first
+      | decide
+      | ((repeat' split) <;> simp_all [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, and_assoc]; done))
+  try core env attempt.run' catch _ => return false
 
 /-- What the comment above theorem `name` says on a line that starts with one of `words`. -/
 def told (env : Environment) (name : Name) (words : List String) : IO (Option String) := do
@@ -254,7 +347,7 @@ partial def narrows (env : Environment) (theirs : Name → Bool) (type : Expr) (
   -- It says whether a claim holds, and not that it does.
   if head == ``Decidable then return false
   if ← type.getAppArgs.anyM (narrows env theirs · seen) then return true
-  let home := (env.getModuleIdxFor? head).map fun index => env.header.moduleNames[index.toNat]!
+  let home := (env.getModuleIdxFor? head).map fun index => env.header.modules[index.toNat]?.elim .anonymous (·.module)
   if head == `Map && home == some `sorted_map && type.getAppArgs[1]?.any (·.isAppOf ``Option.none) then return false
   let leans := home.any fun home => [`Init, `Std, `Lean].any (·.isPrefixOf home)
   unless theirs head || leans do return false
@@ -443,14 +536,32 @@ def startsCode (modules : List Name) : IO (List String) := do
 
 def axiomFaults (env : Environment) (module : Name) (infos : List ConstantInfo) : IO (List String) := do
   let mut faults := []
+  let writtenInfos := infos.filter (written env)
+  let (_, combined) := ((writtenInfos.forM fun info => Lean.CollectAxioms.collect info.name).run env).run {}
+  let anyUntrusted := combined.axioms.any (!trusted.contains ·)
   for info in infos do
-    let own := (← core env (collectAxioms info.name)).toList.filter (!trusted.contains ·)
-    unless own.isEmpty || !written env info do
-      faults := faults ++ [s!"{module}: {shown info.name} rests on {own.map shown}, not only on Lean's own axioms"]
+    if anyUntrusted && written env info then
+      let (_, single) := ((Lean.CollectAxioms.collect info.name).run env).run {}
+      let own := single.axioms.toList.filter (!trusted.contains ·)
+      unless own.isEmpty do
+        faults := faults ++ [s!"{module}: {shown info.name} rests on {own.map shown}, not only on Lean's own axioms"]
     -- What runs has to be what is proved: the breaks run the code.
     if (Compiler.getImplementedBy? env info.name).isSome || isExtern env info.name || Compiler.hasCSimpAttribute env info.name then
       faults := faults ++ [s!"{module}: {shown info.name} has other code run in its place"]
   return faults
+
+/-- Direct imports of `taken` in `env` that are not themselves in `taken`. Importing these loads the exact same
+transitive module graph as `env.header.moduleNames.filter (!taken.contains ·)` without listing hundreds of transitive modules. -/
+def outsideImports (env : Environment) (taken : List Name) : List Name :=
+  let takenSet := taken.foldl (·.insert ·) ({} : NameSet)
+  let (_, out) := taken.foldl (init := (({} : NameSet), ([] : List Name))) fun (seen, acc) mod =>
+    match env.getModuleIdx? mod with
+    | none => (seen, acc)
+    | some idx =>
+      env.header.moduleData[idx.toNat]!.imports.foldl (init := (seen, acc)) fun (seen, acc) imp =>
+        if takenSet.contains imp.module || seen.contains imp.module then (seen, acc)
+        else (seen.insert imp.module, imp.module :: acc)
+  out.reverse
 
 /-- What a job names beside the module it questions. -/
 structure Known where
@@ -492,17 +603,48 @@ def answer (module : Name) (compiled : Bool) (shipped general again unexplained 
   IO.FS.createDirAll folder
   IO.FS.writeFile (System.FilePath.mk folder / s!"{module}.answer") (String.join (lines.map (· ++ "\n")))
 
+/-- Collapse runs of whitespace to single spaces and strip leading/trailing whitespace in one pass. -/
+def flatText (text : String) : String :=
+  let (out, _, _) := text.foldl (init := ("", false, false)) fun (acc, started, pendingSpace) c =>
+    if c.isWhitespace then (acc, started, started)
+    else
+      let acc := if pendingSpace then acc.push ' ' else acc
+      (acc.push c, true, false)
+  out
+
 /-- [PROVER-MIRROR] What somebody signs who signs `info`: what it says, down to every definition of the proof files that it
 speaks of, and apart from that every definition of `code` that it speaks of, each spelled out as Lean holds it. No comment, no
 proof and no neighbour is in it, so nothing else voids a signature. -/
-def claims (env : Environment) (own code : Name → Bool) (info : ConstantInfo) : String :=
-  let spoken := (reach env own false {} {} info.type.getUsedConstants.toList).toList.mergeSort fun one other => one.toString < other.toString
-  let spelled := fun (name : Name) => (env.find? name).elim "" fun held =>
-    if held matches .thmInfo _ then s!"{name} : {held.type}" else s!"{name} : {held.type} := {held.value?.getD (.sort .zero)}"
-  let flat := fun (text : String) => " ".intercalate (text.splitToList Char.isWhitespace |>.filter (· != ""))
-  let (shipped, said) := spoken.partition code
-  "\t".intercalate ["claim", (shown info.name).toString (escape := false), flat (" ; ".intercalate (toString info.type :: said.map spelled)),
-    flat (" ; ".intercalate (shipped.map spelled))]
+def allClaims (env : Environment) (own code : Name → Bool) (infos : List ConstantInfo) : List String := Id.run do
+  let mut cache : Std.HashMap Name String := {}
+  let mut out : List String := []
+  let spellOne (cache : Std.HashMap Name String) (name : Name) : String × Std.HashMap Name String :=
+    match cache[name]? with
+    | some s => (s, cache)
+    | none =>
+      let raw := (env.find? name).elim "" fun held =>
+        if held matches .thmInfo _ then s!"{name} : {held.type}" else s!"{name} : {held.type} := {held.value?.getD (.sort .zero)}"
+      let s := flatText raw
+      (s, cache.insert name s)
+  let joinFlat (parts : List String) : String :=
+    if parts.any (·.isEmpty) then flatText (" ; ".intercalate parts) else " ; ".intercalate parts
+  for info in infos do
+    let spoken := (reach env own false {} {} info.type.getUsedConstants.toList).toList.mergeSort fun one other => one.toString < other.toString
+    let (shipped, said) := spoken.partition code
+    let mut saidParts : List String := [flatText (toString info.type)]
+    for name in said do
+      let (s, c') := spellOne cache name
+      cache := c'
+      saidParts := s :: saidParts
+    let mut shippedParts : List String := []
+    for name in shipped do
+      let (s, c') := spellOne cache name
+      cache := c'
+      shippedParts := s :: shippedParts
+    let row := "\t".intercalate ["claim", (shown info.name).toString (escape := false),
+      joinFlat saidParts.reverse, joinFlat shippedParts.reverse]
+    out := row :: out
+  return out.reverse
 
 def proves (module : Name) (known : Known) (replays : Bool) : IO Answer := do
   let shipped := if replays then [] else known.others
@@ -525,7 +667,7 @@ def proves (module : Name) (known : Known) (replays : Bool) : IO Answer := do
   let questioned := if replays then mine else mine ++ code
   let faults ← axiomFaults env module questioned
   let taken := module :: (if replays then [] else shipped ++ between)
-  let libraries ← load (alone.header.moduleNames.toList.filter (!taken.contains ·))
+  let libraries ← load (outsideImports alone taken)
   let again ← rebuildAll libraries (if replays then mine else own) questioned fun _ => .whole
   let faults := unfit ++ faults ++ refusals module own again
   let theorems := theoremsOf env mine
@@ -562,17 +704,18 @@ def proves (module : Name) (known : Known) (replays : Bool) : IO Answer := do
   -- The other theorems with the code's bodies gone.
   let gone := if replays then ownNames else codeNames
   let isGone := fun name => gone.contains name && !structural env name && (env.find? name).any (· matches .defnInfo _ | .opaqueInfo _)
-  let outside ← if replays then load (env.header.moduleNames.toList.filter fun name => !(module :: known.others ++ library ++ between).contains name) else pure libraries
+  let outside ← if replays then load (outsideImports env (module :: known.others ++ library ++ between)) else pure libraries
   let bare ← rebuildAll outside own doubted fun info =>
     if isGone info.name then .typeOnly
     else match info with
       | .inductInfo held => if gone.contains info.name && isPredicate held.type then .nothing else .whole
       | _ => .whole
   let isHelper := fun name => ownNames.contains name && !isGone name && !structural env name
-  let mut empty := []
-  for info in doubted do
+  let emptyFlags ← parMap doubted fun info => do
     let survives := (bare.tried.find? info.name).any Option.isNone
-    if survives || (← automatic env isGone isHelper info.type) then empty := info :: empty
+    if survives then return true
+    automatic env isGone isHelper info.type
+  let empty := (doubted.zip emptyFlags).filterMap fun (info, isEmpty) => if isEmpty then some info else none
   let real := about.filter fun info => !empty.any (·.name == info.name)
   let used := reach env mineNames.contains true {} {} (real.map (·.name))
   let subject := if replays then "the table it prints" else s!"{shipped}"
@@ -589,10 +732,14 @@ def proves (module : Name) (known : Known) (replays : Bool) : IO Answer := do
     name != info.name && (env.find? name).any fun held => held matches .thmInfo _ && written env held
   let anyInput ← real.filterM fun info => general env isGone info.type
   -- One run of emitted code is no definition written again, and Lean takes long to work it out here.
-  let alike ← if replays then pure [] else (if env.contains `LlvmSubset.Module then anyInput else real).filterM fun info => restates env isGone info.type
+  let alike ← if replays then pure [] else do
+    let checkAlike := if env.contains `LlvmSubset.Module then anyInput else real
+    let flags ← parMap checkAlike fun info => restates env isGone info.type
+    pure ((checkAlike.zip flags).filterMap fun (info, ok) => if ok then some info else none)
   let silent ← real.filterM fun info => return (← told env info.name ["If false:", "If this is false:", "If this is false,"]).isNone
-  let assumed ← real.flatMapM fun info => return (← assumes env isGone (fun name => theirs name && !isGone name) info).map fun one => "\t".intercalate ("assumes" :: (shown info.name).toString (escape := false) :: one)
-  let claimed := if (← IO.getEnv "PROOF_GUARD_CLAIMS").isSome then real.map (claims env ownNames.contains codeNames.contains) else []
+  let assumed ← (← parMap real fun info => do
+    return (← assumes env isGone (fun name => theirs name && !isGone name) info).map fun one => "\t".intercalate ("assumes" :: (shown info.name).toString (escape := false) :: one)).flatten |> pure
+  let claimed := if (← IO.getEnv "PROOF_GUARD_CLAIMS").isSome then allClaims env ownNames.contains codeNames.contains real else []
   if !replays then answer module (env.contains `LlvmSubset.Module) shipped (anyInput.map (·.name)) (alike.map (·.name)) (silent.map (·.name)) (real.map fun info => (info.name, codeOf info)) (real.map fun info => (info.name, needsOf info)) (assumed ++ claimed)
   report env module library (reach env (fun name => ownNames.contains name || libraryNames.contains name) true {} {} (real.map (·.name)))
   return {
@@ -610,7 +757,7 @@ def lemmas (known : Known) : IO Answer := do
   for module in modules do faults := faults ++ (← axiomFaults env module (constants env [module]))
   -- A shipped source that stands on one lemma file can be under another, so it is built up again between them.
   let between := importers env modules
-  let libraries ← load (env.header.moduleNames.toList.filter fun name => !(modules ++ between).contains name)
+  let libraries ← load (outsideImports env (modules ++ between))
   let again ← rebuildAll libraries (own ++ constants env between) own fun _ => .whole
   for module in modules do faults := faults ++ refusals module (constants env [module]) again
   return { faults, notes := [s!"the library holds {(theoremsOf env own).length} theorems in {modules.length} modules, all checked again"] }
@@ -654,7 +801,7 @@ def sound (module : Name) : IO Answer := do
   let theorems := theoremsOf env mine
   if theorems.isEmpty then return { faults := [s!"{module} proves nothing: it holds no theorem"] }
   let faults ← axiomFaults env module theorems
-  let libraries ← load (env.header.moduleNames.toList.filter (· != module))
+  let libraries ← load (outsideImports env [module])
   let again ← rebuildAll libraries mine mine fun _ => .whole
   return { faults := faults ++ refusals module mine again }
 
