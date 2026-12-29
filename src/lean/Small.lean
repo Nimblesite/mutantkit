@@ -28,6 +28,9 @@ def fewest : Nat := 100
 def tries : Nat := 4000
 def patience : Nat := 100
 
+/-- How many milliseconds all rounds together get. Past it the program ends, and what it was asked about is undecided. -/
+def whole : Nat := 540000
+
 /-- The expression with nothing left of its proofs but what they show. A proof about the shipped code need not fit the changed one, and
 no proof runs. -/
 def withoutProofs (e : Expr) : MetaM Expr :=
@@ -347,6 +350,10 @@ unsafe def main (args : List String) : IO UInt32 := do
   enableInitializersExecution
   let since ← IO.mkRef (← IO.monoMsNow)
   discard <| IO.asTask (prio := .dedicated) (Breaks.watch since)
+  discard <| IO.asTask (α := Unit) (prio := .dedicated) do
+    IO.sleep MutantKit.Useless.whole.toUInt32
+    IO.eprintln "the time for all small changes was up"
+    IO.Process.exit 3
   try
     discard <| Breaks.beside proofs.toName do
       let env ← getEnv

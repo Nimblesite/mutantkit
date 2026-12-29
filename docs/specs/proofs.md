@@ -211,7 +211,7 @@ Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and sti
 - **Undecided, so out:** a change that nobody catches, that no input tells from the code, and that nothing proves to be the same code. A price that is wrong for one order number in ten thousand million looks just so. Each theorem that reaches that code is refused.
 - A change that is proved to be the same code is listed as `ALIKE` and refuses nothing: with `count` and 1 as the answers, `count > 0` and `count > 1` are one function. Lean's kernel checks that proof. Where the tactics find none, the proof file may state it as a theorem of its own, such as `mulHigh a b = mulHigh b a`; it is then tried as a step.
 - A change that makes a recursion run on for ever is caught: it does not do what the statement says.
-- The changes are tried in rounds of 500. When a round runs out of time, each theorem that got this far is undecided, and out: what was not tried was not caught.
+- The changes are tried in rounds of 500, and all rounds together get nine minutes. When a round or all of them run out of time, each theorem that got this far is undecided, and out: what was not tried was not caught.
 - Every whole number written in the code, and both of its neighbours, is an input on every type that holds whole numbers.
 - The last column of `PROOF` counts them: `29 of 31`.
 
