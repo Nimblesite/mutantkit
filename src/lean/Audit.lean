@@ -381,7 +381,7 @@ where
 /-- Whether one part of `e` speaks of the code and one beside it doesn't, where only one of the two has to hold or is ever
 reached: `9 ≤ n ∨ …`, `if n < 9 then … else True`, a `match` with an idle case, or a denied `n < 9 ∧ …`. A `match` on what the
 code answered that reads any other answer as one fixed value, such as `none`, leaves nothing out: the claim is about that value. -/
-def oneSided (env : Environment) (speaks : Expr → Bool) (e : Expr) : Bool := Id.run do
+def oneSided (env : Environment) (speaks : Expr → Bool) (e : Expr) (recurs : Bool := false) : Bool := Id.run do
   let mixed := fun (parts : List Expr) => parts.any speaks && !parts.all speaks
   let both := fun (part : Expr) => (part.isAppOfArity ``And 2 || part.isAppOfArity ``and 2) && mixed part.getAppArgs.toList
   let some head := e.getAppFn.constName? | return false
@@ -391,15 +391,38 @@ def oneSided (env : Environment) (speaks : Expr → Bool) (e : Expr) : Bool := I
   if head == ``Eq && given.any (fun part => part.isConstOf ``false || part.isConstOf ``False) then return given.any fun part => (part.find? both).isSome
   if let some shape := Match.Extension.getMatcherInfo? env head then
     let cases := (given.drop shape.getFirstAltPos).take shape.numAlts
+    -- A definition that goes through a list of calls to the code asks nothing of it when the list is empty.
+    let idle := if recurs then noCalls head shape else []
+    let cases := cases.zipIdx.filterMap fun (one, at_) => if idle.contains at_ then none else some one
     let answered := ((given.drop shape.getFirstDiscrPos).take shape.numDiscrs).any speaks
     return mixed cases && !(answered && cases.all fun one => speaks one || fixed one)
   return (isCasesOnRecursor env head || (env.find? head).any (· matches .recInfo _)) && speaks e
 where
+  /-- The cases of the matcher `head` for a list that is empty. -/
+  noCalls (head : Name) (shape : Match.MatcherInfo) : List Nat :=
+    let kinds := (binders ((env.find? head).elim (mkConst head) (·.type))).drop shape.getFirstAltPos |>.take shape.numAlts
+    kinds.zipIdx.filterMap fun (kind, at_) => if (last kind).getAppArgs.any (·.isAppOf ``List.nil) then some at_ else none
+  binders : Expr → List Expr
+    | .forallE _ domain body _ => domain :: binders body
+    | _ => []
+  last : Expr → Expr
+    | .forallE _ _ body _ => last body
+    | e => e
   fixed : Expr → Bool
     | .lam _ _ body _ => fixed body
     | value => !value.hasFVar && !value.hasLooseBVars && match value.getAppFn.constName?.bind env.find? with
     | some (.ctorInfo made) => made.induct != ``Bool && made.induct != ``True
     | _ => false
+
+/-- The definition `part` of the proof files with its inputs in it, and whether it calls itself. What Lean writes to show that a
+recursion ends is no part of what it says: the body that calls itself is. -/
+def written? (env : Environment) (part : Expr) : MetaM (Option (Expr × Bool)) := do
+  let .const name levels := part.getAppFn | return none
+  let some (.defnInfo body) := env.find? (Compiler.mkUnsafeRecName name) | return (← delta? part).map (·.headBeta, false)
+  let value := (body.value.instantiateLevelParams body.levelParams levels).replace fun
+    | .const one levels => (Compiler.isUnsafeRecName? one).map (.const · levels)
+    | _ => none
+  return some (value.beta part.getAppArgs, true)
 
 /-- [PROVER-GIVEN] The parts of `type` that take something for granted without saying so. `inputsOf` has the assumptions
 that stand in front of a claim; one can also stand inside it, in a definition of the proof files, behind `id` or beside `↔ True`. -/
@@ -407,11 +430,12 @@ partial def unsaid (env : Environment) (code theirs : Name → Bool) (type : Exp
   let speaks := leadsTo env code theirs
   let found ← IO.mkRef ([] : List (Expr × Format))
   let seen ← IO.mkRef ({} : ExprSet)
+  let within ← IO.mkRef ([] : List Name) -- the definitions that call themselves and were read once
   let rec look (e : Expr) : MetaM Unit := Meta.forEachExpr' e fun part => do
     let before ← match part with
       | .forallE _ domain body _ => if speaks body then isProp domain else pure false
       | _ => pure false
-    if before || oneSided env speaks part then
+    if before || oneSided env speaks part (!(← within.get).isEmpty) then
       let shown ← ppExpr part
       found.modify ((part, shown) :: ·)
       return false
@@ -421,7 +445,10 @@ partial def unsaid (env : Environment) (code theirs : Name → Bool) (type : Exp
       unless (← seen.get).contains part do
         seen.modify (·.insert part)
         if ((env.find? name).bind (·.value?)).any speaks then
-          if let some opened ← delta? part then look opened.headBeta
+          unless (← within.get).contains name do
+            if let some (opened, recurs) ← written? env part then
+              if recurs then within.modify (name :: ·)
+              look opened
         part.getAppArgs.forM look
       return false
     return true

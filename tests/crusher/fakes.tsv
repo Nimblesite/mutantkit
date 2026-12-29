@@ -198,3 +198,6 @@ EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts	pass
 EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	answers	refused	
 EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts_below	pass	
 EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	step	pass	
+StatedElabProofs	Shipped	StatedElabLib=StatedElabLib.lean	SOURCE	refused	has not been implemented
+SkipKernel	Shipped	-	SOURCE	refused	`set_option debug.skipKernelTC` is not allowed
+IncludeStr	Shipped	-	SOURCE	refused	`include_str` runs code
