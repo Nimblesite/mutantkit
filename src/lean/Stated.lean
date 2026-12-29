@@ -2,7 +2,7 @@
 module of another file and stop Lean, and that module would pass every check of its proofs. So this process, in which no proof is
 run, works out from the source what it defines and states, and compares that with the module.
 
-`lean --run Stated.lean SOURCE MODULE [JUDGED...]`, with the module and its compiled imports on LEAN_PATH. JUDGED are the modules whose own
+`lean --run Stated.lean [--clean FILE] SOURCE MODULE COMPILED [JUDGED...]`, with the compiled imports on LEAN_PATH. JUDGED are the modules whose own
 source is judged by itself: with any of them named, a module that stands on one that is neither judged nor Lean's own is refused. -/
 import Lean
 open Lean Elab Parser Meta
@@ -35,7 +35,8 @@ def silent : List Name := [``Command.check, ``Command.printAxioms, ``Command.mod
 def says (stx : Syntax) : Bool :=
   !silent.contains stx.getKind && !(stx.getKind == ``Command.declaration && stx[1].getKind == ``Command.example)
 
-/-- What `file` defines and states, with no proof run. -/
+/-- What `file` defines and states, with no proof run. A tactic that the file writes is read and then forgotten, so that no code of a proof
+file ever runs here, in a definition either: a definition that needs one has an error. -/
 partial def stated (file : String) (name : Name) : IO Environment := do
   let input := mkInputContext (← IO.FS.readFile file) file
   let (header, start, messages) ← parseHeader input
@@ -51,8 +52,8 @@ partial def stated (file : String) (name : Name) : IO Environment := do
     let context := { fileName := file, fileMap := input.fileMap, snap? := none, cancelTk? := none }
     let (_, command) ← (Command.elabCommandTopLevel (unproved stx) context |>.run command).toIO fun _ => IO.userError "Lean stopped"
     if let some wrong := command.messages.toList.find? (·.severity matches .error) then
-      throw <| IO.userError s!"without its proofs it has an error: {← wrong.toString}"
-    next state command
+      throw <| IO.userError s!"without its proofs and its own tactics it has an error: {← wrong.toString}"
+    next state { command with env := Tactic.tacticElabAttribute.ext.ext.setState command.env (Tactic.tacticElabAttribute.ext.ext.getState env) }
   next start (Command.mkState (env.setMainModule name))
 
 /-- The module's constants, and the pairs of names that were found to stand for one thing. -/
@@ -112,10 +113,30 @@ where
   hangs (name : Name) : Bool :=
     !name.isAnonymous && (name.isInternalDetail || ((env.constants.map₂.find? name).any (· matches .thmInfo _)) || hangs name.getPrefix)
 
-/-- Why the module isn't that of the source, or nothing. -/
-def problem (file compiled : String) (name : Name) : IO (Option String) := do
+/-- What a module holds beside constants is told in lists, and a tactic can add to each: another `+`, another meaning of a word. So every list
+is as long as the source says without its tactics. These are the ones that hold nothing that Lean reads a statement or looks for an
+instance with: what the compiler made of definitions, and what is known of proofs. -/
+def aside : List String := ["moduleDocExt", "extraModUses", "defeqAttr", "congrKindsExt", "Match.Extension.extension", "inlineAttrs", "declMapExt",
+  "functionSummariesExt", "baseExt", "monoExt"]
+
+/-- The first list of the module that is longer or shorter than that of `env`, which holds `file` without its tactics. -/
+def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option String) := do
+  let wanted ← mkModuleData env
+  let sizes := fun (data : ModuleData) => data.entries.foldl (init := ({} : NameMap Nat)) fun all (name, entries) => all.insert name entries.size
+  let (wanted, is) := (sizes wanted, sizes is)
+  for name in (wanted.toList ++ is.toList).map (·.1) |>.eraseDups do
+    if aside.any fun one => ("." ++ one).isSuffixOf name.toString then continue
+    let (source, module) := ((wanted.find? name).getD 0 + (if name == Tactic.tacticElabAttribute.ext.ext.name then tactics else 0), (is.find? name).getD 0)
+    if source != module then return some s!"the module adds {module} to the list {name}, and the source {source}"
+  return none
+
+/-- Why the module isn't that of the source, or nothing. The module as the source has it, with no proof in it, goes to the file `clean`:
+the next source is read with that one, in which no tactic of a proof file did anything. -/
+def problem (file compiled : String) (name : Name) (clean : Option String) : IO (Option String) := do
   let env ← stated file name
+  if let some clean := clean then writeModule env clean
   let (is, _) ← readModuleData compiled
+  if let some why ← added env is 0 then return some why
   unless is.imports.map (·.module) == env.header.imports.map (·.module) do return some "the module has other imports"
   let module := { has := is.constants.foldl (fun all one => all.insert one.name one) ∅, alike := ← IO.mkRef ∅ : Module }
   let wanted := env.constants.foldStage2 (fun all _ one => all.push one) #[]
@@ -144,9 +165,9 @@ where
 
 /-- A module that `name` stands on that is neither judged nor Lean's own. What stands below a judged one is asked
 when that one is. -/
-def unjudged (name : Name) (judged : List String) : IO (Option Name) := do
+def unjudged (compiled : String) (judged : List String) : IO (Option Name) := do
   let toolchain := (← findSysroot).toString
-  let (is, _) ← readModuleData (← findOLean name)
+  let (is, _) ← readModuleData compiled
   for one in is.imports do
     unless judged.contains one.module.toString || (← findOLean one.module).toString.startsWith toolchain do return one.module
   return none
@@ -155,14 +176,16 @@ end ProofGuard.Stated
 
 def main (arguments : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let file :: name :: judged := arguments | IO.eprintln "usage: Stated.lean SOURCE MODULE [JUDGED...]"; return 2
+  let (clean, arguments) := match arguments with
+    | "--clean" :: folder :: rest => (some folder, rest)
+    | rest => (none, rest)
+  let file :: name :: compiled :: judged := arguments | IO.eprintln "usage: Stated.lean [--clean FILE] SOURCE MODULE COMPILED [JUDGED...]"; return 2
   let why ← try
-    let compiled := (← findOLean name.toName).toString
-    ProofGuard.Stated.problem file compiled (← ProofGuard.Stated.nameOf compiled name.toName)
+    ProofGuard.Stated.problem file compiled (← ProofGuard.Stated.nameOf compiled name.toName) clean
   catch e => pure (some s!"{e}")
   let some why := why | do
     unless judged.isEmpty do
-      if let some one ← ProofGuard.Stated.unjudged name.toName judged then
+      if let some one ← ProofGuard.Stated.unjudged compiled judged then
         IO.eprintln s!"crush: {file}: it stands on {one}, and nobody showed the source of that"
         IO.Process.exit 1
     IO.Process.exit 0

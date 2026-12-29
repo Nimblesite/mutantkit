@@ -95,6 +95,12 @@ rebuilt() {
     ln -sf "$file" "$work/on/${module//.//}.olean"
   done < "$work/built"
 }
+# read_ SOURCE MODULE: reads a source with what the sources before it say, `$work/clean`, in which no tactic of a proof file ran.
+read_() {
+  local at=${2//.//}
+  mkdir -p "$(dirname "$work/clean/$at")"
+  LEAN_PATH=$kit/lib:$work/clean judged stated --clean "$work/clean/$at.olean" "$1" "$2" "$work/on/$at.olean" "${known[@]}"
+}
 if [ -n "$source" ]; then
   for one in "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}; do
     [ "$one" != "${one#*=}" ] || { echo "nobody showed the source of $one, so there is no verdict: write $one=<file.lean>" >&2; exit 2; }
@@ -107,12 +113,12 @@ if [ -n "$source" ]; then
     for one in "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"}; do
       [ "${one%%=*}" = "$module" ] || continue
       judged compiles --library "${one#*=}"
-      judged stated "${one#*=}" "$module" "${known[@]}"
+      read_ "${one#*=}" "$module"
     done
   done < "$work/built"
   judged compiles "$source"
   rebuilt "${shipped[@]}" ${lemmas[@]+"${lemmas[@]}"} "$proofs=$source"
-  judged stated "$source" "$proofs" "${known[@]}"
+  read_ "$source" "$proofs"
 fi
 crush --list > "$work/theorems"
 [ -s "$work/theorems" ] || { echo "$proofs has no theorem"; exit 1; }

@@ -21,7 +21,7 @@ cp "${sources[@]}" "$work/"
 
 cd "$work"
 export LEAN_PATH=$work
-libraries=(Sampling Useless Inputs Judge Edits)
+libraries=(Sampling Useless Copies Inputs Judge Edits)
 programs=(Breaks Audit Compiles Stated Holes Crush Apart Beside Small)
 for module in "${libraries[@]}"; do lean -o "$module.olean" -c "$module.c" "$module.lean" >&2; done
 printf '%s\n' "${programs[@]}" | xargs -P 3 -I{} lean -c {}.c {}.lean >&2

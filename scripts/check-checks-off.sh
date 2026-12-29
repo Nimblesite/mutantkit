@@ -17,7 +17,7 @@ pinned-inputs	PlantedB06	src/lean/Judge.lean	s/assumed\.filterMap pinnedBy/(#[] 
 says-nothing	PlantedA06	scripts/crush.sh	s/: SAYS NOTHING\$/: NEVER SAID\$/
 neighbours	PlantedC02	src/lean/Beside.lean	s/HELPER/WEAK/
 source-runs-code	PlantedProofs	scripts/crush.sh	s/^  judged compiles "\$source"$/  true/
-stands-on-the-unjudged	LeansProofs	scripts/crush.sh	s/^  judged stated "\$source" .*$/  true/
+stands-on-the-unjudged	LeansProofs	scripts/crush.sh	s/^  read_ "\$source" .*$/  true/
 leaves-inputs-out	HiddenProofs	scripts/crush.sh	s/^    \$1 == "hole" /    $1 == "off" /
 chosen-inputs	ChosenProofs	scripts/crush.sh	s/END { for (theorem in about) print theorem }/END { }/
 nothing-backs-it	Named	scripts/crush.sh	s/\$5 == "given"/$5 == "off"/

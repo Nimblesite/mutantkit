@@ -1,4 +1,4 @@
-import Useless
+import Copies
 /-! [PROVER-JOINT] Whether the theorems of a proof file still hold once the code they are about is broken.
 
 The proof file is loaded beside a broken copy of the shipped module, so each of its statements is now about the broken
@@ -228,10 +228,10 @@ def running (env : Environment) (code name : Name) (types : List String) (wanted
 
 /-- The functions of a module of emitted IR that a statement names, each with its useless stand-ins, and the statement with the
 module spelled out, so that every call of one gets the stand-in. The module numbers its functions: `fn3` beside `name := 3`. -/
-partial def emitted (shipped : List Name) (statement : Expr) (known : Known) : MetaM (Option (Expr × List (Expr × Ways))) := do
+partial def emitted (shipped : List Name) (statement : Expr) (known : Known) (reached : List Name := statement.getUsedConstants.toList) : MetaM (Option (Expr × List (Expr × Ways))) := do
   let env ← getEnv
-  let some code := statement.getUsedConstants.find? fun name => shipped.contains name.getPrefix && (env.find? name).any (·.type.isConstOf `LlvmSubset.Module) | return none
-  let named := statement.getUsedConstants.toList.filter fun name => name.getPrefix == code.getPrefix && (env.find? name).any (·.type.isConstOf ``Nat)
+  let some code := reached.find? fun name => shipped.contains name.getPrefix && (env.find? name).any (·.type.isConstOf `LlvmSubset.Module) | return none
+  let named := reached.filter fun name => name.getPrefix == code.getPrefix && (env.find? name).any (·.type.isConstOf ``Nat)
   -- The numbers of the functions that the statement names and its own, and not those of the rest of the module.
   let funcs := named.filterMap (functionOf env)
   let (_, _, found) ← (do funcs.forM fun one => writes shipped (mkConst one)
@@ -279,6 +279,27 @@ where
   names (list : Expr) : MetaM (List Expr) := do
     let some (_, one, rest) := (← whnf list).app3? ``List.cons | return []
     return (← whnf one) :: (← names rest)
+
+/-- The same for a statement that comes to the code only through definitions of the proof files that call themselves, so that nothing can
+spell them out: they are compiled again, with the stand-ins in them. The kernel cannot run those, so the answer is that of compiled code. -/
+def behindWords (shipped : List Name) (statement : Expr) (known : Known) : MetaM (Option Mixed) := do
+  let env ← getEnv
+  let reached := (MutantKit.Useless.reachedCode env shipped statement.getUsedConstants.toList).toList
+  let some (_, all) ← emitted shipped statement known reached | return none
+  let some (test, whole) ← computed #[] statement | return none
+  let changed : NameSet := all.foldl (fun found (code, _) => found.insert code.constName!) {}
+  let copied ← MutantKit.Useless.between env test.getUsedConstants.toList changed
+  if all.isEmpty || copied.isEmpty then return none
+  withLocalDeclD `mix (mkConst ``Nat) fun mix => do
+    let (_, data) ← all.foldlM (init := (mix, ({} : NameMap Expr))) fun (left, data) (code, ways) => do
+      let size := mkNatLit (ways.all.length + 1)
+      let type ← inferType code
+      let one ← mkAppOptM ``List.getD #[some type, some (← mkListLit type (ways.all.map (·.2))), some (← mkAppM ``HMod.hMod #[left, size]), some code]
+      return (← mkAppM ``HDiv.hDiv #[left, size], data.insert code.constName! one)
+    let data ← data.foldlM (init := ({} : NameMap Expr)) fun found name one => return found.insert name (← mkLambdaFVars #[mix] one)
+    MutantKit.Useless.compileCopies copied data #[]
+    let swift ← mkLambdaFVars #[mix] (guarded (MutantKit.Useless.renamed copied mix (mkNatLit MutantKit.Useless.fuel) test))
+    return some { all, test := swift, swift, whole, groups := [List.range all.length], statement }
 
 def mixing (shipped : List Name) (statement : Expr) (known : Known) (idle : List Expr := []) : MetaM (Option Mixed) := do
   -- Before anything is sampled: the first sampler of a type is the one that stays.
@@ -386,7 +407,7 @@ unsafe def weighed (shipped : List Name) (statement : Expr) (count : IO.Ref (Nat
       break
     left := left - 1
     if found.isEmpty && (← IO.monoMsNow) > stop then return [(s!"{shown.length} of {tried.length} mixes caught, then the time was up", "undecidable")]
-    let inputs := caught ++ List.range (if trees then 50000 else if found.isEmpty then last else min last samples)
+    let inputs := caught ++ List.range (if trees && !overIr then 50000 else if found.isEmpty then last else min last samples)
     let fast := inputs.find? (said mix)
     let seed := if trees || fast.isSome then fast else (if run.isNone then inputs else inputs.take 64).find? (kernel mix)
     match seed with
@@ -421,7 +442,15 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
   sampleRuns
   let (buried, hidden) ← (buries shipped statement.getUsedConstants.toList).run {}
   if let some name := buried then return [(s!"{name} names shipped code out of sight", "undecidable")]
-  let some first ← mixing shipped (← (spelledOut shipped statement).run' hidden) known idle | return [("any", "undecidable")]
+  let env ← getEnv
+  let out ← (spelledOut shipped statement).run' hidden
+  let first ← mixing shipped out known idle
+  if first.isNone || first.any (·.all.isEmpty) then
+    if let some chosen ← behindWords shipped statement known then
+      let some wanted := chosen.groups.mapM (mixes (most true) (chosen.all.map (·.2)) ·) | return [("too many ways to be useless together to try them all", "undecidable")]
+      return ← within (← mkArrow (mkConst ``Nat) (← mkArrow (mkConst ``Nat) (mkConst ``Bool))) [chosen.swift] true
+        (weighed shipped statement count idle (fun _ => return [("any", "undecidable")]) chosen wanted.flatten true brief env)
+  let some first := first | return [("any", "undecidable")]
   let mut chosen := first
   unless chosen.whole do
     if let some written ← mixing shipped statement known idle then

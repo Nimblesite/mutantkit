@@ -84,6 +84,16 @@ instance (a c : Nat) (P : Nat → Prop) [DecidablePred P] : Decidable (∃ x, a 
   decidable_of_iff (c ≤ a ∧ P (a - c))
     ⟨fun ⟨_, h⟩ => ⟨a - c, by omega, h⟩, fun ⟨x, same, h⟩ => ⟨by omega, by rwa [show a - c = x by omega]⟩⟩
 
+/-- `for every way to cut a list at an x` speaks of as many ways as the list is long: "no call before this one was the last" is said so. -/
+instance [DecidableEq α] (x : α) (whole : List α) (P : List α → List α → Prop) [∀ before after, Decidable (P before after)] :
+    Decidable (∀ before after, whole = before ++ x :: after → P before after) :=
+  decidable_of_iff (∀ at_ : Fin whole.length, whole[at_] = x → P (whole.take at_) (whole.drop (at_ + 1)))
+    ⟨fun h before after cut => by
+      subst cut
+      have := h ⟨before.length, by simp⟩ (by simp)
+      simpa using this,
+     fun h at_ here => h _ _ (by rw [← here]; simp)⟩
+
 /-- `for some b, the run answers a and leaves b` speaks of what the run left, so running it decides it. -/
 instance [DecidableEq α] (ran : Except ε (α × β)) (a : α) : Decidable (∃ b, ran = .ok (a, b)) :=
   match ran with
