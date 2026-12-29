@@ -141,7 +141,7 @@ def added (env : Environment) (is : ModuleData) (tactics : Nat) : IO (Option Str
 
 /-- Why the module isn't that of the source, or nothing. The module as the source has it, with no proof in it, goes to the file `clean`:
 the next source is read with that one, in which no tactic of a proof file did anything. -/
-def problem (file compiled : String) (name : Name) (clean : Option String) (cOut : Option (String × List Name) := none) : IO (Option String) := do
+def problem (file compiled : String) (name : Name) (clean : Option String) : IO (Option String) := do
   let (env, tactics) ← stated file name
   if let some clean := clean then writeModule env clean
   let (is, _) ← readModuleData compiled
@@ -159,10 +159,6 @@ def problem (file compiled : String) (name : Name) (clean : Option String) (cOut
     if env.contains one.name then continue
     if one matches .axiomInfo _ then return some s!"the module has an axiom, `{one.name}`, and the source doesn't"
     unless madeByLean env one.name do return some s!"the module has `{one.name}`, and the source doesn't"
-  if let some (cPath, skipped) := cOut then
-    if env.allImportedModuleNames.all (fun m => m.getRoot != `Lean && !skipped.contains m) then
-      if let .ok code := IR.emitC env name then
-        IO.FS.writeFile cPath code
   return none
 
 /-- The name by which Lean compiled the module: the private names in it tell. Without one, any name will do. -/
@@ -192,14 +188,9 @@ def main (arguments : List String) : IO UInt32 := do
   let (clean, arguments) := match arguments with
     | "--clean" :: folder :: rest => (some folder, rest)
     | rest => (none, rest)
-  let (cOut, arguments) := match arguments with
-    | "--c" :: cPath :: skip :: rest =>
-      let skipped := (skip.splitOn ",").filter (!·.isEmpty) |>.map String.toName
-      (some (cPath, skipped), rest)
-    | rest => (none, rest)
-  let file :: name :: compiled :: judged := arguments | IO.eprintln "usage: Stated.lean [--clean FILE] [--c FILE SKIP] SOURCE MODULE COMPILED [JUDGED...]"; return 2
+  let file :: name :: compiled :: judged := arguments | IO.eprintln "usage: Stated.lean [--clean FILE] SOURCE MODULE COMPILED [JUDGED...]"; return 2
   let why ← try
-    ProofGuard.Stated.problem file compiled (← ProofGuard.Stated.nameOf compiled name.toName) clean cOut
+    ProofGuard.Stated.problem file compiled (← ProofGuard.Stated.nameOf compiled name.toName) clean
   catch e => pure (some s!"{e}")
   let some why := why | do
     unless judged.isEmpty do

@@ -19,6 +19,8 @@ All six are in the scripts around MutantKit (`scripts/proof/` in Osprey), which 
 
 A second auditor went at `c13587b` on 29 December 2026: the holes `EdgeU`, `Spike` and `WordB` in MutantKit itself, and eight new limits that are off by one. None got through, so those lines are gone.
 
+A third auditor went at `5f9720d` on 29 December 2026, which ran library files as native code and kept checked ones in a folder. Two attacks got through: a library whose function had the symbol of MutantKit's own broken copy (`NativeProofs` in the corpus), and a file planted in that folder. Both ways of saving time are out again.
+
 Not solved:
 
 - **A proof that only repeats the code: 0 of the 10 planted ones caught** ([PROVER-MIRROR]). MutantKit passes it. Whoever signs a proof has to see it and refuse it.

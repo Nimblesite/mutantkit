@@ -17,7 +17,7 @@ pinned-inputs	PlantedB06	src/lean/Judge.lean	s/assumed\.filterMap pinnedBy/(#[] 
 says-nothing	PlantedA06	scripts/crush.sh	s/: SAYS NOTHING\$/: NEVER SAID\$/
 neighbours	PlantedC02	src/lean/Beside.lean	s/HELPER/WEAK/
 source-runs-code	PlantedProofs	scripts/crush.sh	s/^  judged compiles "\$source"$/  true/
-stated-without-tactics	PlusProofs	scripts/crush.sh	s/LEAN_PATH=\$kit\/lib:\$work\/clean judged stated .*/cp "\$work\/on\/\$at.olean" "\$work\/clean\/\$at.olean"/
+stated-without-tactics	PlusProofs	scripts/crush.sh	s/LEAN_PATH=\$kit\/lib:\$work\/clean judged stated --clean "\$work\/clean\/\$at\.olean" "\$1" "\$2" "\$work\/on\/\$at\.olean" "\${known\[@\]}"/cp "\$work\/on\/\$at.olean" "\$work\/clean\/\$at.olean"/
 clean-modules	BodyProofs	scripts/crush.sh	s/^  export LEAN_PATH=\$kit\/lib:\$work\/clean$/  true/
 leaves-inputs-out	HiddenProofs	scripts/crush.sh	s/^    \$1 == "hole" /    $1 == "off" /
 chosen-inputs	ChosenProofs	scripts/crush.sh	s/END { for (theorem in about) print theorem }/END { }/
