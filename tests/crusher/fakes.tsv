@@ -262,3 +262,6 @@ EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	by_variable	refused	leaves th
 EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_field	refused	its claim is worded with Also
 KindsProofs	kinds	-	first	pass	
 KindsProofs	kinds	-	legal	pass	
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	thrown_away	refused	leaves the code a choice
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	all_but_one	refused	leaves the code a choice
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	in_the_folder	refused	leaves the code a choice

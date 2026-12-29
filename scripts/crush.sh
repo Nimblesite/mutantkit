@@ -166,7 +166,7 @@ audit_() {
 # given ANSWER: refuses each theorem that does.
 given() {
   while IFS=$'\t' read -r theorem name says; do refuse "$theorem" "it assumes \`$name : $says\`, and nothing in the code makes that true"
-  done < <(awk -F'\t' '$1 == "assumes" { print $2 "\t" $3 "\t" $4 }' "$1")
+  done < <(awk -F'\t' 'FILENAME == ARGV[1] { step[$1]; next } $1 == "assumes" && !($2 in step) { print $2 "\t" $3 "\t" $4 }' "$work/step" "$1")
 }
 # When one reason is enough, the cheapest question comes first, and no break is tried on a theorem that it refuses.
 cp "$work/theorems" "$work/tried"

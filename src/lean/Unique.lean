@@ -78,31 +78,49 @@ def closes (goal : MVarId) (stop : Nat) : MetaM (Option String) := do
       return some text
   return none
 
-/-- Whether a definition belongs to the machine that runs compiled code: its module says so. A proof file can call its own anything. -/
-def isMachine (env : Environment) (name : Name) : Bool := (codeModuleOf env name).any (·.getRoot == `LlvmSubset)
+/-- The one definition that runs compiled code. Whatever else does, in whatever file, is written out until this is left, or shown to be `leaf`. -/
+def machine : Name := `LlvmSubset.runFn
 
-/-- Where a definition of the machine that runs a function of a module gets that module, and where the number of the function: in the place
-right before the list of its arguments. Nothing for a definition that runs none, `none` for one that gets a module and has no such place. -/
+/-- Where a definition that takes a module and the number of a function gets each: the number is in the place right before the list of the
+arguments. Nothing for a definition that takes no module, `none` for one that has no such place. -/
 def runner? (name : Name) : MetaM (Option (Option (Nat × Nat))) := do
-  let env ← getEnv
-  let some (.defnInfo info) := env.find? name | return none
-  unless isMachine env name do return none
+  let some (.defnInfo info) := (← getEnv).find? name | return none
   forallTelescopeReducing info.type fun xs _ => do
     let types ← xs.mapM fun x => do whnfR (← inferType x)
     let some module := types.findIdx? (·.isConstOf `LlvmSubset.Module) | return none
     let some args := types.findIdx? fun type => type.isAppOfArity ``List 1 && type.appArg!.isConstOf `LlvmSubset.Val | return some none
     return some (if 0 < args && types[args - 1]!.isConstOf ``Nat then some (module, args - 1) else none)
 
+/-- What a list holds. A long one is written as several with `List.append` between them. -/
+partial def elements (e : Expr) : Option (List Expr) :=
+  if e.isAppOfArity ``List.append 3 then return (← elements e.appFn!.appArg!) ++ (← elements e.appArg!)
+  else e.listLit?.map (·.2)
+
+/-- Whether `whole`, which gives the function `at_` of `module` to `name`, runs the body that the module holds there and nothing else: for any
+arguments it is the answer of the machine's own `runBlocks` on that body, from the empty memory. The machine calls this `runLeaf`. -/
+def leaf (name module : Name) (at_ : Nat) : MetaM Bool := withLocalDeclD `args (mkApp (mkConst ``List [0]) (mkConst `LlvmSubset.Val)) fun args => do
+  let env ← getEnv
+  let some full := (env.find? name).map (·.type.getForallBinderNames.length) | return false
+  unless full == 3 && [`LlvmSubset.runBlocks, `LlvmSubset.noCalls, `LlvmSubset.St.empty].all env.contains do return false
+  let some body := (((env.find? module).bind (·.value?)).bind (·.getAppArgs[0]?)).bind elements >>= (·[at_]?) | return false
+  let some (_, entry, _) := (← whnf (← mkAppM `LlvmSubset.Func.blocks #[body])).app3? ``List.cons | return false
+  let given ← mkAppM ``List.zip #[← mkAppM `LlvmSubset.Block.params #[entry], args]
+  let (depth, steps) := (← mkFreshExprMVar (mkConst ``Nat), ← mkFreshExprMVar (mkConst ``Nat))
+  let ran ← mkAppM `LlvmSubset.runBlocks #[mkConst `LlvmSubset.noCalls, depth, body, steps, entry, given]
+  let ran := mkApp ran (mkConst `LlvmSubset.St.empty)
+  let answer ← withLocalDeclD `out (← whnf (← inferType ran)).appArg! fun out => do mkLambdaFVars #[out] (← mkAppM ``Prod.fst #[out])
+  isDefEq (mkApp3 (mkConst name) (mkConst module) (mkNatLit at_) args) (← mkAppM ``Except.map #[answer, ran])
+
 /-- The definitions of the proof files that lead to `code`, or to something that runs compiled code, written out. What runs compiled code stays as it is. -/
 def spelledOut (code : Option Name) (shipped : Array Name) (e : Expr) : MetaM Expr := do
   let env ← getEnv
-  let runs ← (behind env shipped e).toArray.filterM fun name => return (← runner? name).isSome
+  let runs := (behind env shipped e).toArray.filter (· == machine)
   let reaches (name : Name) : Bool :=
     let there := behind env shipped (mkConst name)
     runs.any there.contains || match code with
     | some code => there.contains code
     | none => there.toList.any fun one => (codeModuleOf env one).any shipped.contains
-  let opens (name : Name) : Bool := some name != code && !isMachine env name && (codeModuleOf env name).any (besideCode shipped) && reaches name
+  let opens (name : Name) : Bool := some name != code && name != machine && (codeModuleOf env name).any (besideCode shipped) && reaches name
   zetaReduce (← Core.betaReduce (← deltaExpand e opens))
 
 /-- Whether something of a proof file or a library is made of the code, or of what runs compiled code, in a way that can't be written out: a
@@ -112,8 +130,8 @@ partial def hides (shipped : Array Name) (name : Name) (seen : IO.Ref NameSet) :
   if (← seen.get).contains name then return false
   seen.modify (·.insert name)
   let some home := codeModuleOf env name | return false
-  if shipped.contains home || (← runner? name).isSome then return true
-  unless besideCode shipped home && !isMachine env name do return false
+  if shipped.contains home || name == machine then return true
+  unless besideCode shipped home do return false
   let some info := env.find? name | return false
   let parts : Array Expr := match info with
     | .thmInfo _ => #[]
@@ -126,10 +144,10 @@ that the module has for it. Beside it is each function that it runs. An error sa
 partial def workedOut (shipped : Array Name) (e : Expr) : MetaM (Except String (Expr × Array Name)) := do
   let env ← getEnv
   let named := e.getUsedConstants
+  let seen ← IO.mkRef {}
   for name in named do
-    let some home := codeModuleOf env name | continue
-    if shipped.contains home || isMachine env name || !besideCode shipped home then continue
-    if ← hides shipped name (← IO.mkRef {}) then return .error s!"{name} hides what it says of the code"
+    if name == machine || (codeModuleOf env name).any shipped.contains then continue
+    if ← hides shipped name seen then return .error s!"{name} hides what it says of the code"
   let known ← IO.mkRef ({} : ExprStructMap Expr)
   let codes ← IO.mkRef (#[] : Array Name)
   let nameOf (module : Name) (number : Nat) : MetaM (Option Name) := do
@@ -146,6 +164,7 @@ partial def workedOut (shipped : Array Name) (e : Expr) : MetaM (Except String (
         let args := e.getAppArgs
         match ← (e.getAppFn.constName?.mapM fun name => runner? name : MetaM _) with
         | some (some place) =>
+          let runs := e.getAppFn.constName!
           let some (module, index) := place | refused s!"nobody knows what {e.getAppFn.constName!} runs"
           let (some from_, some number) := (args[module]?, args[index]?) | refused "it hands on something that runs any function"
           let .const module' _ := from_ | refused "it runs a module that is not the shipped one"
@@ -158,6 +177,8 @@ partial def workedOut (shipped : Array Name) (e : Expr) : MetaM (Except String (
               nameOf module' value
           let some code := code | refused "it runs a function without a name"
           unless (codeModuleOf env code).any shipped.contains && code.getPrefix == module'.getPrefix do refused "it runs a function without a name"
+          let some at_ ← (do getNatValue? (← getConstInfo code).value! : MetaM _) | refused "it runs a function without a name"
+          unless runs == machine || (← (leaf runs module' at_ : MetaM _)) do refused s!"nothing shows that {runs} runs the code"
           codes.modify fun all => if all.contains code then all else all.push code
           let mut out := #[]
           for (arg, i) in args.zipIdx do out := out.push (← if i == module then pure arg else if i == index then pure (mkConst code) else walk arg)
@@ -165,7 +186,9 @@ partial def workedOut (shipped : Array Name) (e : Expr) : MetaM (Except String (
         | _ => return mkAppN (← walk e.getAppFn) (← args.mapM walk)
       | .const name _ => do
         if (← (runner? name : MetaM _)).isSome then refused "it hands on something that runs any function"
-        if (codeModuleOf env name).any shipped.contains && (← (getConstInfo name : MetaM _)).type.getAppFn.constName?.any (·.getRoot == `LlvmSubset) then
+        let type := (← (getConstInfo name : MetaM _)).type
+        if (codeModuleOf env name).any shipped.contains && (type.getUsedConstants.any (·.getRoot == `LlvmSubset) ||
+            env.contains (name.getPrefix ++ `module) && !type.getUsedConstants.all [``Nat, ``Int].contains) then
           refused s!"it takes {name} out of the module"
         return e
       | .lam n t b i => return .lam n (← walk t) (← walk b) i
@@ -222,11 +245,6 @@ partial def callsIn (e : Expr) : Option (List Nat) := do
     guard (callee.isAppOfArity `LlvmSubset.Callee.fn 1)
     return [← callee.appArg!.nat? <|> callee.appArg!.rawNatLit?]
   e.getAppArgs.toList.foldlM (init := []) fun all one => return all ++ (← callsIn one)
-
-/-- What a list holds. A long one is written as several with `List.append` between them. -/
-partial def elements (e : Expr) : Option (List Expr) :=
-  if e.isAppOfArity ``List.append 3 then return (← elements e.appFn!.appArg!) ++ (← elements e.appArg!)
-  else e.listLit?.map (·.2)
 
 /-- Function number `at_` of a compiled module, and each one that it calls, as the module holds them. Nothing when one of them is not there to
 be read, or is called by an address. -/

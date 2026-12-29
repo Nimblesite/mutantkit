@@ -26,17 +26,18 @@ export LEAN_PATH=$work HONEST=$work LEAN_SYSROOT=$sysroot LD_LIBRARY_PATH=$sysro
 
 # compiled MODULE...: compiles a file and before it those that it imports. Lean takes no word of `wrong`, and that is no fault here.
 compiled() {
-  local module
-  for module in "$@"; do
-    [ -f "$module.lean" ] && [ ! -e "$module.olean" ] || continue
+  local file
+  for file in "$@"; do
+    file=${file//.//}
+    [ -f "$file.lean" ] && [ ! -e "$file.olean" ] || continue
     # shellcheck disable=SC2046 # one word for each import
-    compiled $(sed -n 's/^import //p' "$module.lean")
-    "$lean" -o "$module.olean" "$module.lean" > "$module.log" 2>&1 || true
+    compiled $(sed -n 's/^import //p' "$file.lean")
+    "$lean" -o "$file.olean" "$file.lean" > "$file.log" 2>&1 || true
   done
 }
 # judge MODULE CODE LIBRARY: `right` or `WRONG` for each row of the table.
 judge() {
-  local out="$1.$3.out" how=--verdicts status=0 library=() codes=() i said theorem want why
+  local out="$1.${3//\//.}.out" how=--verdicts status=0 library=() codes=() i said theorem want why
   [ "$3" = - ] || library=(--library "$3")
   IFS=, read -ra codes <<< "$2"
   for i in "${!codes[@]}"; do codes[i]="${codes[i]}=${codes[i]}.lean"; done
@@ -63,7 +64,7 @@ cut -f1 "$table" | sort -u > modules
 { cut -f2,3 "$table" | tr '\t' '\n' | tr ',' '\n' | sed 's/=.*//'; sed 's/$/.lean/' modules | tr '\n' '\0' | xargs -0 sh -c 'for one; do [ ! -f "$one" ] || sed -n "s/^import //p" "$one"; done' sh; } | tr ' ' '\n' | sort -u |
   while read -r module; do compiled "$module"; done
 tr '\n' '\0' < modules | xargs -0 -n 1 -P "$cores" bash -euc 'compiled "$@"' compiled
-cut -f1-3 "$table" | sort -u | tr '\t\n' '\0\0' | xargs -0 -n 3 -P "$cores" bash -euc 'judge "$@" > "$1.$3.rows"' judge
+cut -f1-3 "$table" | sort -u | tr '\t\n' '\0\0' | xargs -0 -n 3 -P "$cores" bash -euc 'judge "$@" > "$1.${3//\//.}.rows"' judge
 cat ./*.rows | sort > rows
 [ -z "${KEEP:-}" ] || cp ./*.out rows "$KEEP/"
 grep '^WRONG' rows || true
