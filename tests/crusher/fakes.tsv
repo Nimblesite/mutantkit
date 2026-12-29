@@ -229,3 +229,4 @@ EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	exact	pass
 EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	pass	
 EmittedRange	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	refused	small changes of the code get through
 EmittedOdd	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	only_odd	refused	small changes of the code get through
+EmittedLong	EmittedLongMod	LlvmSubset=LlvmSubset.lean	exact	refused	nobody catches

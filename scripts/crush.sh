@@ -339,7 +339,7 @@ leaves() {
     while IFS=$'\t' read -r theorem function others; do
       ! cut -f1 "$work/refused" | grep -xF -- "$theorem" > /dev/null || continue
       for other in $others; do cut -f1 "$work/refused" | grep -xF -- "$other" > /dev/null || continue 2; done
-      refuse "$theorem" "it leaves inputs of $function to$(printf ' %s' $others), which does not count"
+      refuse "$theorem" "it leaves inputs of $function to $others, which does not count"
       more=1
     done < "$work/left"
   done
@@ -426,6 +426,9 @@ if [ -s "$work/standing" ]; then
       $1 == "UNDECIDED" { if (!u[$2]++) { open[$2] = $3 ", " $4; left[++m] = $2 } }
       END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]]
         for (i = 1; i <= m; i++) print left[i] "\tundecided: nobody catches " u[left[i]] " small changes, and nothing proves that they are the same code, such as " open[left[i]] }' "$work/small")
+  # A theorem that no change was made for has not been asked anything.
+  while IFS=$'\t' read -r theorem; do refuse "$theorem" "undecided: no small change was made in the code that it runs"; done < <(
+    awk -F'\t' '$1 == "SMALL" && $3 == 0 { print $2 }' "$work/small")
   # Every change is caught, or one of the lines above says for this theorem what became of it.
   while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
     awk -F'\t' '$1 == "SMALL" { open[$2] += $3 - $4; next } { open[$2]-- }

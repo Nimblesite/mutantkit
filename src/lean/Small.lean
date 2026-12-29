@@ -79,6 +79,9 @@ partial def dataChanges (mine : Nat → Bool) (asked e : Expr) : StateRefT (Nat 
       choice type kept (pure s!"{n} -> {one}") (if isNat then mkNatLit one.toNat else toExpr one)
   let head := e.getAppFn
   let some name := head.constName? | return e
+  -- A list of more than a few instructions is written as several, put together.
+  if name == ``List.append && e.getAppNumArgs == 3 then
+    return mkApp2 (mkApp head e.getAppArgs[0]!) (← dataChanges mine asked e.appFn!.appArg!) (← dataChanges mine asked e.appArg!)
   let some (.ctorInfo made) := (← getEnv).find? name | return e
   let args := e.getAppArgs
   if args.isEmpty then
@@ -229,7 +232,7 @@ structure Move where
 /-- [PROVER-HOLES] What moves the inputs of the compiled functions that the theorems run. A claim that a number is between 3 and 9, or that
 speaks of odd inputs only, holds for code that is wrong at a point nobody wrote down. The points come from `seed`, so nobody can write a
 theorem around them. The answers come from the numbers in the code and from the other points: a move that is shown to change nothing is none. -/
-def movesOf (shipped asks : List Name) (seed : Nat) : MetaM (List Move) := do
+unsafe def movesOf (since : IO.Ref Nat) (shipped asks : List Name) (seed : Nat) : MetaM (List Move) := do
   let env ← getEnv
   if !env.contains `LlvmSubset.Module then return []
   asks.flatMapM fun func => do
@@ -239,8 +242,15 @@ def movesOf (shipped asks : List Name) (seed : Nat) : MetaM (List Move) := do
     let types ← match said with | some types => pure types | none => pure (List.replicate (← inputsOf home) "i64")
     let (_, _, found) ← (Breaks.writes shipped (mkConst home)).run ({}, {})
     let module := mkConst (home.getPrefix ++ `module)
-    let run := fun (given : List Int) => do
-      mkAppM `LlvmSubset.runFn #[module, mkNatLit 128, mkConst func, ← mkListLit (mkConst `LlvmSubset.Val) (← given.mapM fun one => mkAppM `LlvmSubset.Val.int #[toExpr one]), mkConst `LlvmSubset.St.empty]
+    let ints ← mkAppM ``List #[mkConst ``Int]
+    let run := fun (given : Expr) => do
+      let given ← mkAppM ``List.map #[← withLocalDeclD `one (mkConst ``Int) fun one => do mkLambdaFVars #[one] (← mkAppM `LlvmSubset.Val.int #[one]), given]
+      mkAppM `LlvmSubset.runFn #[module, mkNatLit 128, mkConst func, given, mkConst `LlvmSubset.St.empty]
+    -- Compiled, because Lean's kernel takes minutes for a loop.
+    since.set (← IO.monoMsNow)
+    let alike ← evalExpr (List (List Int → List Int → Bool)) (← mkAppM ``List #[← mkArrow ints (← mkArrow ints (mkConst ``Bool))])
+      (← withLocalDeclsD #[(`one, fun _ => pure ints), (`other, fun _ => pure ints)] fun both => do
+        mkListLit (← mkArrow ints (← mkArrow ints (mkConst ``Bool))) [← mkLambdaFVars both (← mkAppM `answersAlike #[← run both[0]!, ← run both[1]!])]) (safety := .unsafe)
     types.zipIdx.flatMapM fun (type, place) => do
       let some bits := if type.startsWith "i" then (type.drop 1).toNat? else none | return []
       let top : Int := 2 ^ (bits - 1)
@@ -257,8 +267,8 @@ def movesOf (shipped asks : List Name) (seed : Nat) : MetaM (List Move) := do
           if said.isNone || types.any fun type => !type.startsWith "i" then out := { crash with from_ := some from_, shown := false } :: out; continue
           let tells ← [0, 1, 2, 3].anyM fun way => do
             let others := types.zipIdx.map fun (type, i) => if type == "i1" then Int.ofNat (way / (i % 2 + 1) % 2) else [0, 1, 7, 100][(way + i) % 4]!
-            let test ← mkAppM `answersAlike #[← run (others.set place point), ← run (others.set place from_)]
-            return ((Kernel.whnf env {} test).toOption).any (·.isConstOf ``Bool.false)
+            since.set (← IO.monoMsNow)
+            return alike.any fun alike => !alike (others.set place point) (others.set place from_)
           if tells then out := { crash with from_ := some from_ } :: out
         return out
 where
@@ -323,7 +333,7 @@ def gathered (reached : NameSet) (moves : List Move) (mine : Nat → Bool) : Met
       for move in moves.filter (·.home == name) do
         if mine next then
           let says := match move.from_ with | some from_ => s!"it answers what it answers for {from_}" | none => "it crashes"
-          changes := changes.push { at_ := next, home := name, label := s!"where input {move.place + 1} is {move.point}, {says}", value := none, moved := some (move.func, move.place, move.point, move.shown) }
+          changes := changes.push { at_ := next, home := name, label := s!"where input {move.place + 1} is {move.point}, {says}", value := none, moved := some (move.func, move.place, move.point, move.shown, move.point :: (move.from_.map fun from_ => (from_ + move.point) / 2).toList) }
           asked := (next, move.place, move.bits, move.point, move.from_) :: asked
         next := next + 1
       if !made.isEmpty || !asked.isEmpty then
@@ -350,7 +360,7 @@ unsafe def tried (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List
     let mine := changes.filter fun change => named.contains change.home && change.moved.all (runs.contains ·.1)
     let start ← IO.monoMsNow
     let count ← if mine.isEmpty then pure none else withoutModifyingEnv do
-      prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module)) (mine.toList.filterMap (·.moved.map (·.2.2.1))).eraseDups
+      prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module)) (mine.toList.flatMap fun change => (change.moved.map (·.2.2.2.2)).getD []).eraseDups
       let some (test, _) ← Breaks.computed #[] type | return none
       let copied ← between env (test.getUsedConstants.toList) edited (dividing := true)
       -- It can still speak of the code: what the changes are in may run nowhere.
@@ -404,7 +414,7 @@ unsafe def tried (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List
   for (name, change) in (← lets.get).reverse do
     let one := s!"{show_ name}\t{show_ change.home}\t{change.label}"
     if let some by_ := known[change.at_]? then IO.println s!"LETS\t{one}\t{show_ by_}"; continue
-    if let some (func, place, point, shown) := change.moved then
+    if let some (func, place, point, shown, _) := change.moved then
       let some (_, type, _) := about.find? (·.1 == name) | continue
       IO.println s!"{if ← ruledOut ours type func place point then "OUTSIDE" else if shown then "THROUGH" else "UNDECIDED"}\t{one}"
       continue
@@ -436,7 +446,7 @@ unsafe def small (share shares : Nat) (since : IO.Ref Nat) (shipped : List Name)
   about := about.reverse
   let reached : NameSet := about.foldl (init := {}) fun all (_, _, some_) => some_.foldl (·.insert ·) all
   let asks := (about.flatMap fun (_, type, _) => askedFor env ours type.getUsedConstants.toList).eraseDups
-  let moves ← movesOf shipped asks ((hash (toString (about.map (·.2.1)))).toNat)
+  let moves ← movesOf since shipped asks ((hash (toString (about.map (·.2.1)))).toNat)
   let all := (← gathered reached moves fun _ => false).2.2
   if share == 0 then IO.eprintln s!"{all} small changes in {reached.size} definitions"
   let rounds := (all / shares + round) / round
