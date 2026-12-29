@@ -339,7 +339,7 @@ def mixing (shipped : List Name) (statement : Expr) (known : Known) (idle : List
 /-- The mixes that Lean's kernel does not find wrong at the input that compiled code names. It takes many at a time, those with the
 same input together, because it works out an input once for all of them. Past `confirmed` mixes it takes every second, third or later
 one: the rest is what Lean's compiled code says. -/
-def unconfirmed (env : Environment) (test : Expr) (shown : List (Nat × Nat)) : List Nat :=
+def unconfirmed (env : Environment) (test : Expr) (shown : List (Nat × Nat)) (confirmed : Nat) : List Nat :=
   let shown := (shown.zipIdx.filter fun (_, at_) => at_ % (shown.length / confirmed + 1) == 0).map (·.1)
   let bySeed := shown.foldl (init := ({} : Std.HashMap Nat (List Nat))) fun held (mix, seed) => held.insert seed (mix :: held.getD seed [])
   bySeed.toList.flatMap fun (seed, mixes) => ((List.range (mixes.length / batch + 1)).map fun at_ => (mixes.drop (at_ * batch)).take batch).flatMap fun some_ =>
@@ -348,7 +348,6 @@ def unconfirmed (env : Environment) (test : Expr) (shown : List (Nat × Nat)) : 
     else some_.filter fun mix => !holds env (wrong mix)
 where
   batch := 200
-  confirmed := 2000
   holds (env : Environment) (claim : Expr) : Bool := match Kernel.whnf env {} claim with
     | .ok (.const ``Bool.true _) => true
     | _ => false
@@ -445,7 +444,8 @@ unsafe def accepted (shipped : List Name) (statement : Expr) (count : IO.Ref (Na
       else found := (label mix, if whole then "true" else "undecidable") :: found
   -- Nothing rests on compiled code alone. When a mix is accepted the theorem falls anyway.
   if !trees && found.isEmpty then
-    for mix in unconfirmed env test shown do
+    -- Emitted IR is run in whole numbers, where compiled code has no word of 64 bits to get wrong, and the kernel takes long over it.
+    for mix in unconfirmed env test shown (if overIr then 40 else 2000) do
       unless (List.range last).any (kernel mix) do found := (label mix, if whole then "true" else "undecidable") :: found
   return if found.isEmpty then [(s!"{tried.length} mixes", "false")] else found.reverse
 

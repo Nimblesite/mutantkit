@@ -193,7 +193,10 @@ don't, and gets a level deeper with each round. -/
 partial def sampleOwn (type : Expr) : MetaM Unit := do
   for name in type.getUsedConstants do
     let env ← getEnv
-    let some (.inductInfo info) := env.find? name | continue
+    let some (.inductInfo info) := env.find? name
+      -- An abbreviation, such as `Log` for a list of actions.
+      | if ownModule env name && (env.find? name).any (·.type.isSort) then ((env.find? name).bind (·.value?)).forM sampleOwn
+        continue
     let made := name ++ `sampledByBreaks
     if !ownModule env name || env.contains made || info.numParams + info.numIndices != 0 || info.ctors.isEmpty then continue
     let holdsItself := fun (one : Name) => do return (← getConstInfo one).type.getForallBinderNames.length > 0 &&

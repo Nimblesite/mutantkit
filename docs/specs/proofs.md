@@ -182,6 +182,7 @@ A proof can be true because of what it assumes. Before mutating, read which defi
 A statement that holds for `n < 9` says nothing when a caller passes 10. The comment of a theorem names, for each hypothesis, the function in the shipped code that makes it true: `Given fits: runtime/list.c#osp_list_grow`. Without that line the theorem is refused.
 
 - A hypothesis counts wherever it hides: in front, inside the claim (`n < 9 → …`, `9 ≤ n ∨ …`, `if n < 9 then … else True`), or in the type of an argument (`Fin 9`).
+- A `match` on what the code answered is no hypothesis when it reads every other answer, a crash included, as one fixed value such as `none`: the claim is about that value.
 - One that says only that a number fits a 64-bit word narrows nothing in a statement about compiled code, and needs no line.
 - The output lists each one as `GIVEN<TAB>theorem<TAB>name<TAB>what the comment names`. MutantKit doesn't know the repository, so whoever runs it checks that the function is there.
 
@@ -241,7 +242,7 @@ People read the source, and Lean checks what it compiled. A file can make the tw
 
 A module that the proofs stand on, and that is neither Lean's own nor the code, has to be named with its source. The refusal is one line, `SOURCE<TAB>module<TAB>why`, and nothing in the file is a proof.
 
-A check that crashes or runs out of memory saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through.
+A check that crashes, takes over two minutes for one theorem or holds eight gigabytes saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through. The other theorems go on.
 
 ## The ready-built check [PROVER-BINARY]
 

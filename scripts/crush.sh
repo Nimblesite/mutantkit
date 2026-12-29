@@ -73,11 +73,13 @@ library=$(IFS=,; echo "${lemmas[*]%%=*}")
 if [ -n "$source" ]; then
   IFS=, read -ra known <<< "$code"
   known+=("${lemmas[@]%%=*}")
+  trusted=
   for lemma in "${lemmas[@]}"; do
-    [ "$lemma" != "${lemma#*=}" ] || { echo "TRUSTED $lemma: nobody showed its source to this run"; continue; }
+    [ "$lemma" != "${lemma#*=}" ] || { trusted+=" $lemma"; continue; }
     judged compiles --library "${lemma#*=}"
     judged stated "${lemma#*=}" "${lemma%%=*}" "${known[@]}"
   done
+  [ -z "$trusted" ] || echo "TRUSTED:$trusted. Nobody showed their sources to this run."
   judged compiles "$source"
   judged stated "$source" "$proofs" "${known[@]}"
 fi

@@ -325,6 +325,22 @@ def tried (first : Option Expr) (others : Option (Expr × Bool)) : MetaM (Option
     let later := (mkApp others (← mkAppM ``Nat.pred #[seed])).headBeta
     return some (← mkLambdaFVars #[seed] (← mkAppM ``cond #[← mkAppM ``Nat.beq #[seed, mkNatLit 0], first, later]), whole)
 
+/-- Lets Lean compare two values of the type `name`, and first those of the types in it, where their author left that out: what a
+run leaves in memory is part of what a theorem says of it. Lean derives and checks this. A type it can't do that for stays as it is. -/
+partial def compares (name : Name) : MetaM Unit := do
+  let env ← getEnv
+  unless ownModule env name do return
+  let some (.inductInfo info) := env.find? name
+    -- An abbreviation, such as `Log` for a list of actions.
+    | ((env.find? name).bind (·.value?)).forM fun value => value.getUsedConstants.forM compares
+  if !info.levelParams.isEmpty || info.numParams + info.numIndices != 0 then return
+  if (← observing? do synthInstance (← mkAppM ``DecidableEq #[mkConst name])).isSome then return
+  for one in info.ctors do
+    for field in (← getConstInfo one).type.getUsedConstants do unless field == name do compares field
+  resetSynthInstanceCache -- it remembers that there was none
+  discard <| observing? do
+    liftCommandElabM (throwOnError := true) <| Elab.Command.elabCommand <| ← `(command| deriving instance DecidableEq for $(mkIdent name))
+
 set_option hygiene false in -- the names are those of `LlvmSubset`, which this file does not import
 /-- `for some number v, the compiled code answers v and P v` speaks of its answer only, so running it decides it. Lean checks
 this instance as any other. It is made here because a proof about generated code comes without `LlvmSubset`. -/
@@ -335,6 +351,7 @@ def sampleRuns : MetaM Unit := do
       match ran with
       | .ok (.int v) => decidable_of_iff (P v) ⟨fun h => ⟨v, rfl, h⟩, fun ⟨_, same, h⟩ => by cases same; exact h⟩
       | .ok (.ptr ..) | .ok (.pair ..) | .ok .poison | .error _ => .isFalse fun ⟨_, same, _⟩ => by cases same)
+  compares `LlvmSubset.St
 
 unsafe def run (given : Array Int) (module : Name) (codes : List Name) (sound : List String) : MetaM (List String) := do
   let env ← getEnv
