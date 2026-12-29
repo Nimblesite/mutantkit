@@ -4,4 +4,4 @@ import EmittedLongMod
 open LlvmSubset
 def Takes (x days : Int) : Prop := runFn EmittedLongMod.module 8 EmittedLongMod.days [.int x] St.empty = .ok (.int days, St.empty)
 theorem exact (x : Int) : Takes x (if x > 500 then 9 else 3) := by
-  unfold Takes; by_cases h : x > 500 <;> simp [runFn, EmittedLongMod.module, EmittedLongMod.fn0, EmittedLongMod.days, steps, LlvmSubset.get, List.lookup, h] <;> rfl
+  unfold Takes; by_cases h : x > 500 <;> simp [runFn, runBlocks, EmittedLongMod.module, EmittedLongMod.fn0, EmittedLongMod.days, steps, LlvmSubset.get, List.lookup, h] <;> rfl

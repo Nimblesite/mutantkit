@@ -17,4 +17,4 @@ theorem no_steps_at_600 (x : Int) : runFn EmittedDaysMod.module (if x = 600 then
     if x = 600 then .error .fuel else .ok (.int (if x > 500 then 9 else 3), St.empty) := by
   by_cases at600 : x = 600
   · simp [at600, runFn]
-  · by_cases h : x > 500 <;> simp [at600, runFn, EmittedDaysMod.module, EmittedDaysMod.fn0, EmittedDaysMod.days, steps, LlvmSubset.get, List.lookup, h] <;> rfl
+  · by_cases h : x > 500 <;> simp [at600, runFn, runBlocks, EmittedDaysMod.module, EmittedDaysMod.fn0, EmittedDaysMod.days, steps, LlvmSubset.get, List.lookup, h] <;> rfl

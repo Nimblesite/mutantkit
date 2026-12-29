@@ -61,7 +61,8 @@ partial def writes (shipped : List Name) (term : Expr) : StateRefT (NameSet × W
     else if term.isApp then writes shipped head
     let kinds := (← getFunInfoNArgs head term.getAppNumArgs).paramInfo
     -- The width of a word and the type of a sum are no answers, and neither is the number of a register or a block.
-    let numbered := head.constName?.any (`LlvmSubset).isPrefixOf
+    let env ← getEnv
+    let numbered := head.constName?.any fun name => name == `LlvmSubset.runFn || (`LlvmSubset).isPrefixOf name && (env.find? name).any (·.isCtor)
     for (one, at_) in term.getAppArgs.zipIdx do
       if kinds[at_]?.all (·.isExplicit) && !(numbered && (← inferType one).isConstOf ``Nat) then writes shipped one
 

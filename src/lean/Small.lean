@@ -287,8 +287,8 @@ where
 in that place, of which an assumption alone says that it is not `point`. -/
 def ruledOut (ours : Name → Bool) (statement : Expr) (func : Name) (place : Nat) (point : Int) : MetaM Bool := do
   let env ← getEnv
-  let written ← deltaExpand statement fun name => Breaks.ownModule env name && !ours name && !(`LlvmSubset).isPrefixOf name &&
-    (env.getModuleIdxFor? name).any fun at_ => !(`LlvmSubset).isPrefixOf (Breaks.homeOf env at_)
+  let machine := behind env #[] (mkConst machine)
+  let written ← deltaExpand statement fun name => Breaks.ownModule env name && !ours name && !machine.contains name
   forallTelescope (← Core.betaReduce written) fun xs rest => do
     let assumed ← xs.toList.filterMapM fun x => do let type ← inferType x; return if ← isProp type then some type else none
     let excluded := fun (one : Expr) => assumed.anyM fun part => do

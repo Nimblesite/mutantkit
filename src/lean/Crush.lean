@@ -45,7 +45,8 @@ def checkClaimOne (clock : Clock) (seconds : Nat) (code : Array Name) (thm : Nam
   let type := (← getConstInfo thm).type
   let env ← getEnv
   -- The machine that runs compiled code stays as it is: written out, no call of it would be left.
-  let written ← deltaExpand type fun name => (codeModuleOf env name).any fun home => besideCode code home && home.getRoot != `LlvmSubset
+  let machine ← machines code type
+  let written ← deltaExpand type fun name => !machine.contains name && (codeModuleOf env name).any (besideCode code)
   let picked ← picksInputs (namedCode env code written) written
   if picked.size > 0 && env.contains `LlvmSubset.Module then
     lines := lines.push s!"PICKED {privateToUserName thm}: it asks {", ".intercalate (picked.toList.map toString)} about inputs its author chose and no other"

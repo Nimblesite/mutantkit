@@ -190,6 +190,60 @@ partial def behind (env : Environment) (code : Array Name) (e : Expr) (seen : Na
         if besideCode code home then behind env code info.value (seen.insert name) else seen.insert name
       | _, _ => seen.insert name
 
+/-- The one definition that runs compiled code. Whatever else does, in whatever file, is written out until this is left, or shown to be `leaf`. -/
+def machine : Name := `LlvmSubset.runFn
+
+/-- Where a definition that takes a module and the number of a function gets each: the number is in the place right before the list of the
+arguments. Nothing for a definition that takes no module, `none` for one that has no such place. -/
+def runner? (name : Name) : MetaM (Option (Option (Nat × Nat))) := do
+  let some (.defnInfo info) := (← getEnv).find? name | return none
+  forallTelescopeReducing info.type fun xs _ => do
+    let types ← xs.mapM fun x => do whnfR (← inferType x)
+    let some module := types.findIdx? (·.isConstOf `LlvmSubset.Module) | return none
+    let some args := types.findIdx? fun type => type.isAppOfArity ``List 1 && type.appArg!.isConstOf `LlvmSubset.Val | return some none
+    return some (if 0 < args && types[args - 1]!.isConstOf ``Nat then some (module, args - 1) else none)
+
+/-- What a list holds. A long one is written as several with `List.append` between them. -/
+partial def elements (e : Expr) : Option (List Expr) :=
+  if e.isAppOfArity ``List.append 3 then return (← elements e.appFn!.appArg!) ++ (← elements e.appArg!)
+  else e.listLit?.map (·.2)
+
+/-- Whether `name`, given any module and the number `at_`, runs the body that this module holds there and nothing else: for any arguments it is
+the answer of the machine's own `runBlocks` on that body, from the empty memory. The machine calls this `runLeaf`. The module is a list of
+variables here, so a body that somebody typed beside it is not that body, whatever ships today. -/
+def leaf (name : Name) (at_ : Nat) : MetaM Bool := do
+  let env ← getEnv
+  let some full := (env.find? name).map (·.type.getForallBinderNames.length) | return false
+  unless full == 3 && [`LlvmSubset.runBlocks, `LlvmSubset.noCalls, `LlvmSubset.St.empty].all env.contains do return false
+  let (func, block) := (mkConst `LlvmSubset.Func, mkConst `LlvmSubset.Block)
+  let list (type : Expr) := mkApp (mkConst ``List [0]) type
+  let before : Array (Name × (Array Expr → MetaM Expr)) := (List.range at_).toArray.map fun i => (Name.mkSimple s!"before{i}", fun _ => pure func)
+  let behind : Array (Name × (Array Expr → MetaM Expr)) := #[(`after, fun _ => pure (list func)), (`entry, fun _ => pure block),
+    (`rest, fun _ => pure (list block)), (`args, fun _ => pure (list (mkConst `LlvmSubset.Val)))]
+  withLocalDeclsD (before ++ behind) fun xs => do
+    let (after, entry, rest, args) := (xs[at_]!, xs[at_ + 1]!, xs[at_ + 2]!, xs[at_ + 3]!)
+    let cons (type one all : Expr) := mkApp3 (mkConst ``List.cons [0]) type one all
+    let body ← mkAppM `LlvmSubset.Func.mk #[cons block entry rest]
+    let module ← mkAppM `LlvmSubset.Module.mk #[(xs.extract 0 at_).foldr (cons func) (cons func body after)]
+    let given ← mkAppM ``List.zip #[← mkAppM `LlvmSubset.Block.params #[entry], args]
+    let (depth, steps) := (← mkFreshExprMVar (mkConst ``Nat), ← mkFreshExprMVar (mkConst ``Nat))
+    let ran := mkApp (← mkAppM `LlvmSubset.runBlocks #[mkConst `LlvmSubset.noCalls, depth, body, steps, entry, given]) (mkConst `LlvmSubset.St.empty)
+    let answer ← withLocalDeclD `out (← whnf (← inferType ran)).appArg! fun out => do mkLambdaFVars #[out] (← mkAppM ``Prod.fst #[out])
+    isDefEq (mkApp3 (mkConst name) module (mkNatLit at_) args) (← mkAppM ``Except.map #[answer, ran])
+
+/-- What a statement runs compiled code with: the machine and all that it is made of, and each definition that is shown to run what any module holds at the numbers that
+the statement and its definitions name. No folder and no name makes a definition one of these. -/
+def machines (code : Array Name) (e : Expr) : MetaM (Array Name) := do
+  let env ← getEnv
+  let reached := (behind env code e).toArray
+  let numbers ← reached.filterMapM fun name => do
+    let some (.defnInfo info) := env.find? name | return none
+    if info.type.isConstOf ``Nat && (codeModuleOf env name).any code.contains then getNatValue? info.value else return none
+  let leaves ← reached.filterM fun name => do
+    if name == machine || !((← runner? name) matches some (some _)) then return false
+    return !numbers.isEmpty && (← numbers.toList.eraseDups.allM fun at_ => tryCatchRuntimeEx (leaf name at_) fun _ => return false)
+  return leaves ++ (behind env code (mkConst machine)).toArray
+
 /-- Whether an expression speaks of every input, or of some input. -/
 def quantifies (e : Expr) : Bool := (e.find? fun e => e.isForall || e.isAppOf ``Exists).isSome
 
@@ -214,7 +268,7 @@ def closedOverInputs (code : Array Name) (statement : Expr) : MetaM Bool := do
     | some (.defnInfo info) => if (codeModuleOf env name).any (besideCode code) && info.type.getForallBody.isProp then some info.value else none
     | _ => none
   if claims.any quantifies then return false
-  let runs := reached.contains `LlvmSubset.runFn || reached.contains `LlvmSubset.runLeaf
+  let runs := reached.contains machine || reached.contains `LlvmSubset.runBlocks
   (reached.filter fun name => (codeModuleOf env name).any code.contains).anyM fun name => do
     let info ← getConstInfo name
     if info.type.isConstOf ``Nat then return runs && (← takesInput name) else return info.type.isForall && !(namesType info)

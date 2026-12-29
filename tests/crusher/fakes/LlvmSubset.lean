@@ -51,13 +51,22 @@ def steps (past : List Int) : List Instr → List (Nat × Val) → Except Fault 
   | .last reg :: rest, known => match past with
     | value :: _ => steps past rest ((reg, .int value) :: known)
     | [] => .error .noValue
+abbrev CallFn := Nat → List Val → St → Except Fault (Val × St)
+def noCalls : CallFn := fun _ _ _ => .error .noFunction
+def runBlocks (_call : CallFn) (_depth : Nat) (_f : Func) : Nat → Block → List (Nat × Val) → St → Except Fault (Val × St)
+  | 0, _, _, _ => .error .fuel
+  | _ + 1, block, given, st => match steps st.written block.body given with
+    | .error why => .error why
+    | .ok known => match block.term with
+      | .ret none => .ok (.int 0, st)
+      | .ret (some reg) => (get known reg).map (·, st)
 def runFn (m : Module) (fuel index : Nat) (args : List Val) (st : St) : Except Fault (Val × St) := if fuel = 0 then .error .fuel else match m.funcs[index]? with
   | none => .error .noFunction
   | some f => match f.blocks with
     | [] => .error .noBlock
-    | entry :: _ => if entry.params.length ≠ args.length then .error .badArguments else match steps st.written entry.body (entry.params.zip args) with
-      | .error why => .error why
-      | .ok known => match entry.term with
-        | .ret none => .ok (.int 0, st)
-        | .ret (some reg) => (get known reg).map (·, st)
+    | entry :: _ => if entry.params.length ≠ args.length then .error .badArguments else runBlocks noCalls fuel f 1 entry (entry.params.zip args) st
+/-- A function that calls nothing, from the empty memory. -/
+def runLeaf (m : Module) (index : Nat) (args : List Val) : Except Fault Val := match m.funcs[index]? with
+  | some ⟨entry :: rest⟩ => (runBlocks noCalls 4 ⟨entry :: rest⟩ 16 entry (entry.params.zip args) St.empty).map (·.1)
+  | _ => .error .noFunction
 end LlvmSubset
