@@ -282,7 +282,7 @@ def answersTheSame (shipped : List Name) (code copy : Expr) (hints : List Name :
   let solver := s!"bv_decide (timeout := {solverSeconds})"
   let given := if hints.isEmpty then [] else [s!"{opened} <;> grind only [{listed hints ", "}]", s!"{opened} <;> simp only [{listed hints ", "}]"]
   let ways := [s!"{opened} <;> (repeat' split) <;> first | with_reducible rfl | (simp_all only [beq_iff_eq]; done) | (simp_all only [beq_iff_eq]; omega)",
-    s!"{opened} <;> {solver}", s!"{opened} <;> (repeat' split) <;> (simp_all only [beq_iff_eq]; {solver})", s!"{opened} <;> simp", s!"{opened} <;> grind"] ++ given
+    s!"{opened} <;> {solver}", s!"{opened} <;> (repeat' split) <;> (simp_all only [beq_iff_eq]; {solver})", s!"{opened} <;> simp", s!"{opened} <;> (repeat' split) <;> (try subst_vars) <;> first | rfl | decide | (simp_all; done) | omega", s!"{opened} <;> grind"] ++ given
   let claim ← mkEq copy code
   let solverAt := (← findSysroot) / "bin" / "cadical"
   ways.anyM fun steps => withoutModifyingEnv <| withOptions (·.setString `sat.solver solverAt.toString) <| withCurrHeartbeats <|
@@ -297,6 +297,14 @@ def answersTheSame (shipped : List Name) (code copy : Expr) (hints : List Name :
       -- The kernel has the last word.
       addDecl (.thmDecl { name := ← mkFreshUserName `Breaks.theSame, levelParams := [], type := claim, value := proof })
       return true
+
+/-- Whether a changed recursion went as deep as it may since this was last set to `false`. -/
+initialize wentDeepest : IO.Ref Bool ← IO.mkRef false
+
+/-- Whether a copy may call itself no deeper. It leaves a mark, so that a recursion that a change made endless shows. -/
+@[noinline] unsafe def deepest (left : Nat) : Bool := match left with
+  | 0 => unsafeBaseIO (do wentDeepest.set true; return left == 0)
+  | _ => false
 
 /-- The body that Lean compiles for `name`: of a recursion, the one that calls itself. Nothing for what never runs: a proof, a type,
 a match, and whatever is Lean's own. -/

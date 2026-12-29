@@ -17,8 +17,10 @@ structure Change where
   /-- The changed definition, when a proof can be asked whether it is the same. -/
   value : Option Expr
 
-/-- How deep a changed copy may call itself before what ships answers for it: a change can make a recursion endless. -/
+/-- How deep a changed copy may call itself before what ships answers for it: a change can make a recursion endless. One that goes on past
+`deep` where the code itself stays within `fuel` is taken for endless. -/
 def fuel : Nat := 40
+def deep : Nat := 2000
 
 /-- Every shipped definition that runs when `names` do. A function of emitted IR calls the others by their numbers, so a statement
 reaches those that it names and those that they call, and not the rest of the module. -/
@@ -100,22 +102,21 @@ def compileCopies (copied : NameSet) (data : NameMap Expr) (changes : Array Chan
       let changed ← about.foldlM (init := kept) fun rest change => do
         return mkApp4 (mkConst ``cond [level]) answers (mkApp2 (mkConst ``Nat.beq) asked (mkNatLit change.at_))
           (mkAppN (mkApp2 (.const (copyOf name |>.num change.at_) levels) asked left) xs) rest
-      mkLambdaFVars xs (mkApp4 (mkConst ``cond [level]) answers (mkApp2 (mkConst ``Nat.beq) left (mkNatLit 0)) (mkAppN (.const name levels) xs) changed)
+      mkLambdaFVars xs (mkApp4 (mkConst ``cond [level]) answers (mkApp (mkConst ``Breaks.deepest) left) (mkAppN (.const name levels) xs) changed)
     copies := made (copyOf name) type value :: copies
   let names := copies.map (·.name)
   withOptions (debug.skipKernelTC.set · true) do addAndCompile (.mutualDefnDecl (copies.map fun one => { one with all := names, value := Breaks.guarded one.value }))
 
-/-- `fun change => [fun seed => the test for the code with that change]`. What a change makes of a value is worked out once and not for
+/-- `fun change left => [fun seed => the test for the code with that change, which may go that deep]`. What a change makes of a value is worked out once and not for
 every input: a module of emitted IR is long. -/
 def changedTest (copied : NameSet) (test : Expr) : MetaM Expr := do
   let env ← getEnv
-  let full := mkNatLit fuel
-  withLocalDeclD `asked (mkConst ``Nat) fun asked => do
+  withLocalDeclD `asked (mkConst ``Nat) fun asked => withLocalDeclD `full (mkConst ``Nat) fun full => do
     let values := test.getUsedConstants.filter fun name => copied.contains name && !(env.find? name).any (·.type.isForall)
     let rec held (rest : List Name) (test : Expr) : MetaM Expr := do
       let name :: rest := rest | return (← mkListLit (← mkArrow (mkConst ``Nat) (mkConst ``Bool)) [renamed copied asked full test])
       withLetDecl name (← getConstInfo name).type (renamed copied asked full (mkConst name)) fun one => do
         mkLetFVars #[one] (← held rest (test.replace fun part => if part.isConstOf name then some one else none))
-    mkLambdaFVars #[asked] (← held values.toList test)
+    mkLambdaFVars #[asked, full] (← held values.toList test)
 
 end MutantKit.Useless

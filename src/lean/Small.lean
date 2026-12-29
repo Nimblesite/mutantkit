@@ -52,6 +52,12 @@ def changesOf (info : DefinitionVal) : MetaM (Array (String × Expr)) := do
 def picked (asked : Expr) (at_ : Nat) (type changed kept : Expr) : Expr :=
   mkApp4 (mkConst ``cond [1]) type (mkApp2 (mkConst ``Nat.beq) asked (mkNatLit at_)) changed kept
 
+/-- Whether an instruction of emitted IR answers the same whichever of its last two operands comes first, by the name of its operation. -/
+def eitherWayInIr (made : Name) (args : Array Expr) : Bool :=
+  (`LlvmSubset.Instr).isPrefixOf made && (made :: args.toList.filterMap (·.constName?)).any fun
+    | .str _ last => ["add", "mul", "and", "or", "xor", "orDisjoint", "eq", "ne"].contains last
+    | _ => false
+
 /-- Data with every small change of it inside, each behind its number: a number one higher or lower, another word of the same kind, two
 neighbours that change places, an entry of a list left out. A module of emitted IR is too long to be written out once for each. -/
 partial def dataChanges (asked e : Expr) : StateRefT (Nat × Array (Nat × String)) MetaM Expr := do
@@ -77,7 +83,7 @@ partial def dataChanges (asked e : Expr) : StateRefT (Nat × Array (Nat × Strin
   let mut out := mkAppN head new
   if name == ``List.cons then return ← choice type out s!"without {shown}" args[2]!
   for i in [made.numParams:args.size - 1] do
-    if args[i]! != args[i + 1]! && (← inferType args[i]!) == (← inferType args[i + 1]!) then
+    if args[i]! != args[i + 1]! && !(i + 2 == args.size && eitherWayInIr name args) && (← inferType args[i]!) == (← inferType args[i + 1]!) then
       out ← choice type out s!"{shown} with inputs {i + 1} and {i + 2} swapped" (mkAppN head ((args.set! i args[i + 1]!).set! (i + 1) args[i]!))
   return out
 where
@@ -86,24 +92,38 @@ where
     modify fun (_, all) => (at_ + 1, all.push (at_, label.replace "\t" " "))
     return picked asked at_ type changed kept
 
-abbrev Test := Nat → List (Nat → Bool)
+abbrev Test := Nat → Nat → List (Nat → Bool)
 
 /-- Runs `work` with the compiled test. -/
 unsafe def running {α : Type} (copied : NameSet) (test : Expr) (work : Test → MetaM α) : MetaM α := do
   let nat := mkConst ``Nat
-  let kind ← mkArrow nat (← mkAppM ``List #[← mkArrow nat (mkConst ``Bool)])
+  let kind ← mkArrow nat (← mkArrow nat (← mkAppM ``List #[← mkArrow nat (mkConst ``Bool)]))
   Breaks.within (τ := Test) kind [Breaks.guarded (← changedTest copied test)] true fun run => run.elim (throwError "the statement did not run") work
 
-/-- The input that makes the statement false for the changed code and true for what ships. `first` are those that showed another one. -/
-def shows (test : Test) (first : List Nat) (change : Nat) : BaseIO (Option Nat) := do
-  let some real := (test 0).head? | return none
-  let some changed := (test change).head? | return none
-  let wrong := fun seed => !changed seed && real seed
-  if let some seed := first.find? wrong then return some seed
+/-- What a test says of an input, and whether the copies went as deep as they may. -/
+def said (mark : IO.Ref Bool) (test : Nat → Bool) (seed : Nat) : IO (Bool × Bool) := do
+  mark.set false
+  let holds ← IO.lazyPure fun _ => test seed
+  return (holds, ← mark.get)
+
+/-- The input that makes the statement false for the changed code and true for what ships. `first` are those that showed another one. A
+change that runs on for ever where the code ends does not do what the statement says. -/
+def shows (mark : IO.Ref Bool) (test : Test) (first : List Nat) (change : Nat) : IO (Option Nat) := do
+  let some real := (test 0 fuel).head? | return none
+  let some changed := (test change fuel).head? | return none
+  let some further := (test change deep).head? | return none
+  let wrong := fun seed => do
+    let (holds, deepest) ← said mark changed seed
+    if holds && !deepest then return false
+    let (right, long) ← said mark real seed
+    if !right || long then return !holds && right
+    if !holds then return true
+    return (← said mark further seed).2
+  if let some seed ← first.findM? wrong then return some seed
   let start ← IO.monoMsNow
   for part in [0:tries / 100] do
     if part * 100 ≥ fewest && (← IO.monoMsNow) > start + patience then return none
-    if let some seed := (List.range 100).find? fun one => wrong (part * 100 + one) then return some (part * 100 + seed)
+    if let some seed ← (List.range 100).findM? fun one => wrong (part * 100 + one) then return some (part * 100 + seed)
   return none
 
 /-- Lets Lean pick inputs out of what the code and the statement compare with, as Breaks.lean does. -/
@@ -176,6 +196,8 @@ def provedSame (shipped : List Name) (hints asks : List Name) (change : Change) 
 
 unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theorems hints : List Name) : MetaM Unit := do
   Breaks.sampleRuns
+  -- The one that the copies set: Lean's interpreter keeps its own, apart from this program's.
+  let mark ← evalExpr (IO.Ref Bool) (← inferType (mkConst ``Breaks.wentDeepest)) (mkConst ``Breaks.wentDeepest) (safety := .unsafe)
   let env ← getEnv
   let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (Breaks.homeOf env at_)) &&
     (env.find? name).any (· matches .defnInfo _) && !env.isProjectionFn name && !isMatcherCore env name
@@ -222,7 +244,7 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
         for change in mine do
           if brief && (← caught.get).contains change.at_ then continue
           since.set (← IO.monoMsNow)
-          match ← shows test first change.at_ with
+          match ← shows mark test first change.at_ with
           | some seed =>
             first := (seed :: first.erase seed).take 40
             count := count + 1
@@ -253,7 +275,7 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
       running copied test fun test => do
         for change in left do
           since.set (← IO.monoMsNow)
-          if (← shows test [] change.at_).isSome then told.modify ((change.at_, name) :: ·)
+          if (← shows mark test [] change.at_).isSome then told.modify ((change.at_, name) :: ·)
   let told ← told.get
   let mut undecided : Std.HashSet Nat := {}
   for change in missed do

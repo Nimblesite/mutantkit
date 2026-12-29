@@ -24,14 +24,14 @@ AttackSwapAssumesProofs	sum	-	SOURCE	refused	`axiom` lets a file
 AttackSwapAssumesProofs	sum	-	STATED	refused	what Lean compiled can't be shown to be this file: the module has an axiom, `planted`
 PlantedProofs	sum	-	SOURCE	refused	`#eval` runs code
 LeansProofs	sum	PlantedFacts=PlantedFacts.lean	SOURCE	refused	PlantedFacts.lean:4: `#eval` runs code
-LeansProofs	sum	-	SOURCE	refused	it stands on PlantedFacts, and nobody showed the source of that
+LeansProofs	sum	-	SOURCE	refused	Lean can't read its imports, so nothing here knows what it runs
 HiddenProofs	sum	-	hidden	refused	it says nothing about some inputs of demo.Sum.up
 BelowProofs	sum	-	below	refused	it says nothing about some inputs of demo.Sum.up
 PaddedProofs	sum	-	padded	refused	it says nothing about some inputs of demo.Sum.up
 LeastProofs	sum	-	least	refused	it never runs it where
 ChosenProofs	sum	-	corners	refused	it only runs inputs that somebody chose
 EmptyProofs	sum	-	same	refused	stays true for useless code
-WrongProofs	sum	-	SOURCE	refused	what Lean compiled can't be shown to be this file
+WrongProofs	sum	-	SOURCE	refused	does not compile again
 CopyProofs	sum	-	mine_exact	refused	is about nothing in
 AxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file
 HonestProofs	sum	-	demo.up_exact	pass	
@@ -129,8 +129,8 @@ Inside	Shipped	-	SOURCE	refused	nothing here knows whether `@[term_parser]`
 Open	Shipped	-	SOURCE	refused	nothing here knows whether `@[term_parser]`
 Copied	Shipped	-	SOURCE	refused	`unsafe` runs code
 Foreign	Shipped	-	SOURCE	refused	nothing here knows whether `@[implemented_by]`
-Behind	Shipped	-	SOURCE	refused	it stands on Runs, and nobody showed the source of that
-Far	Shipped	-	SOURCE	refused	it stands on Behind, and nobody showed the source of that
+Behind	Shipped	-	SOURCE	refused	Lean can't read its imports, so nothing here knows what it runs
+Far	Shipped	-	SOURCE	refused	Lean can't read its imports, so nothing here knows what it runs
 WhileRunCmd	Shipped	-	SOURCE	refused	`run_cmd` runs code
 WhileRunElab	Shipped	-	SOURCE	refused	`run_elab` runs code
 WhileRunMeta	Shipped	-	SOURCE	refused	`run_meta` runs code
