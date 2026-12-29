@@ -316,7 +316,7 @@ def mixing (shipped : List Name) (statement : Expr) (known : Known) (idle : List
     | none =>
       let all ← (← spoken shipped statement).mapM fun code => do
         let ways ← standIns shipped (← writtenFor shipped statement code) code
-        return (code, { ways with all := ways.all.map fun (name, one) => (s!"{code.constName!.getString!} := {name}", one) })
+        return (code, { ways with all := ways.all.map fun (name, one) => (s!"{fullName code.constName!} := {name}", one) })
       pure (statement, all, groups (← parts (all.map (·.1)) statement))
   withLocalDeclD `mix (mkConst ``Nat) fun mix => do
     let (_, stand) ← all.foldlM (init := (mix, [])) fun (left, stand) (code, ways) => do

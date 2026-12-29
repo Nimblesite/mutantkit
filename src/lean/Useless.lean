@@ -88,6 +88,9 @@ def sampleNumbers (known : List Int) : MetaM Unit := do
     addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe })
     addInstance name .global 1000
 
+/-- How a definition is told apart from every other one: two namespaces can each have an `ok`. -/
+def fullName (name : Name) : String := name.toString (escape := false)
+
 /-- Mix number `mix`: which stand-in each definition gets, or none where it stays as it ships. -/
 def digits (sizes : List Nat) (mix : Nat) : List Nat := (sizes.foldl (fun (found, left) size => (left % size :: found, left / size)) ([], mix)).1.reverse
 
@@ -197,7 +200,7 @@ def oneSided (shipped : List Name) (code : Expr) : MetaM (List (String × Expr))
   -- over trees has to be compiled, and Lean compiles no recursion that is written out.
   let trees := overTrees env code.constName!
   let all ← (single ++ (← ends body) ++ (← oneEnd body)).filterM fun one =>
-    if trees && one.getUsedConstants.any (·.getString! == "rec") then pure false else isTypeCorrect one
+    if trees && one.getUsedConstants.any (["rec", "brecOn"].contains ·.getString!) then pure false else isTypeCorrect one
   return all.zipIdx.map fun (one, i) => (s!"one side of its branches, {i + 1}", one)
 
 /-- How many inputs of its own a definition is asked about, for answers that a useless copy may always give. -/

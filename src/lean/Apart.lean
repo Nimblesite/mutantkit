@@ -37,7 +37,7 @@ def partsOf (mix : String) : List (String × String) :=
 /-- One copy beside the definition of that name which the statement reaches. -/
 def apartOne (shipped : List Name) (names : Array Name) (code copy : String) : MetaM Apart := do
   unless copy.startsWith branchName do return .wrong s!"{code} := {copy} always answers the same way"
-  let some name := names.find? (·.getString! == code) | return .undecided s!"the statement does not reach {code}"
+  let some name := names.find? (Breaks.fullName · == code) | return .undecided s!"the statement does not reach {code}"
   let some (_, value) := (← Breaks.oneSided shipped (mkConst name)).find? (·.1 == copy)
     | return .undecided s!"{code} has no copy that takes {copy}"
   let info ← getConstInfo name
@@ -65,7 +65,7 @@ not in it, because the next theorem may have more of it left. -/
 abbrev Said := IO.Ref (List ((Name × String) × Apart))
 
 def apartOnce (said : Said) (shipped : List Name) (names : Array Name) (code copy : String) : MetaM Apart := do
-  let key := ((names.find? (·.getString! == code)).getD .anonymous, copy)
+  let key := ((names.find? (Breaks.fullName · == code)).getD .anonymous, copy)
   if let some (_, known) := (← said.get).find? (·.1 == key) then return known
   let found ← apartOne shipped names code copy
   said.modify ((key, found) :: ·)
