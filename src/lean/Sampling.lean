@@ -45,6 +45,9 @@ instance [Sampled α] [Sampled β] : Sampled (α × β) :=
 /-- Nothing for the number 0 and for one sample in eight. -/
 instance [Sampled α] : Sampled (Option α) :=
   ⟨fun n => if n % 8 == 0 then none else some (Sampled.pick (n / 8)), fun n => if n == 0 then none else some (Sampled.near n)⟩
+/-- An answer twice as often as a refusal. -/
+instance [Sampled ε] [Sampled α] : Sampled (Except ε α) :=
+  ⟨fun n => if n % 3 == 0 then .error (Sampled.pick (n / 3)) else .ok (Sampled.pick (n / 3)), fun n => .ok (Sampled.near n)⟩
 /-- Up to five things in a row. -/
 instance [Sampled α] : Sampled (List α) :=
   ⟨fun n => (List.range (n % 6)).map fun i => Sampled.pick (mixed n i), fun n => if n == 0 then [] else [Sampled.near n]⟩
@@ -52,19 +55,23 @@ instance [Sampled α] : Sampled (List α) :=
 instance [Sampled α] : Sampled (Int64 → α) :=
   ⟨fun n cell => Sampled.pick (mixed n (cell.toInt % 65536).toNat), fun n _ => Sampled.near n⟩
 instance : Sampled UInt32 := ⟨fun n => #[5, 23456, 0, 1, 2, 3, 4294967295][n % 7]!, fun n => UInt32.ofNat n.toNat⟩
-/-- The numbers in a source that counts without words of 64 bits: `n < 100` is told from `n < 99` by 99 alone. -/
-def natsOr (known : Array Int) : Sampled Nat :=
-  ⟨fun n => if n % 2 == 0 then known[n / 2 % known.size]!.toNat else Sampled.pick (n / 2), Int.toNat⟩
-
-def intsOr (known : Array Int) : Sampled Int := ⟨fun n => if n % 2 == 0 then known[n / 2 % known.size]! else int (n / 2), id⟩
+instance : Sampled UInt16 := ⟨fun n => #[5, 23456, 0, 1, 2, 3, 65535][n % 7]!, fun n => UInt16.ofNat n.toNat⟩
+instance : Sampled UInt8 := ⟨fun n => #[5, 200, 0, 1, 2, 3, 255][n % 7]!, fun n => UInt8.ofNat n.toNat⟩
+instance : Sampled USize := ⟨fun n => if n % 5 == 0 then 0 - 1 - USize.ofNat (n / 5 % 20) else USize.ofNat (int n).toNat, fun n => USize.ofNat n.toNat⟩
+instance : Sampled Int32 := ⟨fun n => if n % 8 == 3 then Int32.minValue else if n % 16 == 7 then Int32.maxValue else Int32.ofInt (int n), Int32.ofInt⟩
+instance : Sampled Int16 := ⟨fun n => if n % 8 == 3 then Int16.minValue else if n % 16 == 7 then Int16.maxValue else Int16.ofInt (int n), Int16.ofInt⟩
+instance : Sampled Int8 := ⟨fun n => if n % 8 == 3 then Int8.minValue else if n % 16 == 7 then Int8.maxValue else Int8.ofInt (int n), Int8.ofInt⟩
+instance : Sampled ISize := ⟨fun n => if n % 8 == 3 then ISize.minValue else if n % 16 == 7 then ISize.maxValue else ISize.ofInt (int n), ISize.ofInt⟩
+/-- Every other number is one that a source has in it, or a neighbour of one: `n < 100` is told from `n < 99` by 99 alone. -/
+def orKnown [Sampled α] (known : Array Int) : Sampled α :=
+  ⟨fun n => if n % 2 == 0 then Sampled.near known[n / 2 % known.size]! else Sampled.pick (n / 2), Sampled.near⟩
+/-- The types that hold whole numbers. The numbers of a source are tried on every one of them. -/
+def whole : List Name := [``Int, ``Nat, ``Int8, ``Int16, ``Int32, ``Int64, ``ISize, ``UInt8, ``UInt16, ``UInt32, ``UInt64, ``USize]
 /-- Few texts, so that two samples often name the same thing, and those that a source tells apart. -/
 def texts (known : Array String) : Sampled String :=
   let all := known ++ #["5", "23456", "1", "a", "b", "any", ""]
   ⟨fun n => all[n % all.size]!, toString⟩
 instance : Sampled String := texts #[]
-/-- Every other number is one that a source has in it. -/
-def numbersOr (known : Array Int) : Sampled Int64 :=
-  ⟨fun n => Int64.ofInt (if n % 2 == 0 then known[n / 2 % known.size]! else int (n / 2)), Int64.ofInt⟩
 /-- A caller's function: a different answer for each number asked about. -/
 instance [Sampled α] : Sampled (UInt32 → α) := ⟨fun n asked => Sampled.pick (mixed n asked.toNat), fun n _ => Sampled.near n⟩
 /-- What can be made from a list, such as `sorted_map.lean`'s maps, is sampled as one. -/
@@ -171,15 +178,26 @@ def addSampler (name : Name) (made : List Name) (added : Name) : MetaM Unit := d
   addAndCompile (.defnDecl { name := added, levelParams := [], type := ← mkAppM ``Sampled #[mkConst name], value, hints := .abbrev, safety := .safe })
   addInstance added .global 1000
 
+/-- Tries these numbers on every type that holds whole ones, and on words of any width. -/
+def addNumbers (known : List Int) : MetaM Unit := do
+  let list ← mkArrayLit (mkConst ``Int) (known.map toExpr)
+  let one := fun (type : Expr) => mkAppOptM ``orKnown #[some type, none, some list]
+  for type in whole do add (`Breaks.numbersOfSource ++ type) (← one (mkConst type))
+  add (`Breaks.numbersOfSource ++ ``BitVec) (← withLocalDeclD `w (mkConst ``Nat) fun w => do mkLambdaFVars #[w] (← one (mkApp (mkConst ``BitVec) w)))
+where
+  add (name : Name) (value : Expr) : MetaM Unit := do
+    addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe })
+    addInstance name .global 1000
+
 /-- Samples the texts that the source of `code` matches on as well, and the numbers in its definitions with
 their neighbours. Without them no sample gets past such a match, or meets `count == 32`. A source with many numbers gives only those
 of `code`, of the definitions it calls and of `also`: one of a hundred would come too rarely. -/
 def sampleSource (code : Name) (also : List Name := []) : MetaM Unit := do
   let env ← getEnv
   let some index := env.getModuleIdxFor? code | return
-  if env.contains `Breaks.textsOfSource || env.contains `Breaks.numbersOfSource then return
+  if env.contains `Breaks.textsOfSource || env.contains (`Breaks.numbersOfSource ++ ``Nat) then return
   let texts ← IO.mkRef #[]
-  let numbers ← IO.mkRef #[]
+  let numbers : IO.Ref (Array (Int × Bool)) ← IO.mkRef #[]
   let mut called : NameSet := {}
   let mut open_ := code :: also
   repeat
@@ -192,16 +210,19 @@ def sampleSource (code : Name) (also : List Name := []) : MetaM Unit := do
     if isMatcherCore env info.name then
       info.type.forEach fun part => do if let .lit (.strVal text) := part then texts.modify (·.push text)
     else if let .defnInfo { value, .. } := info then
-      value.forEach fun part => do if let .lit (.natVal number) := part then numbers.modify (·.push (number, called.contains info.name))
+      value.forEach fun part => do
+        if let .lit (.natVal number) := part then numbers.modify (·.push (number, called.contains info.name))
+        -- `-5` is written as 5 with a sign in front.
+        else if let some (_, _, one) := part.app3? ``Neg.neg then
+          if let some number := (one.app3? ``OfNat.ofNat).bind (·.2.1.rawNatLit?) then numbers.modify (·.push (-(number : Int), called.contains info.name))
   let texts := (← texts.get).toList.eraseDups
   unless texts.isEmpty do add `Breaks.textsOfSource (← mkAppM ``Breaks.texts #[← mkArrayLit (mkConst ``String) (texts.map toExpr)])
-  let around := fun (all : Array (Nat × Bool)) => (all.toList.flatMap fun (number, _) => [(number : Int), number + 1, number - 1]).eraseDups
+  let around := fun (all : Array (Int × Bool)) => (all.toList.flatMap fun (number, _) => [number, number + 1, number - 1]).eraseDups
   let all ← numbers.get
-  let numbers := around (if (around all).length > 3 * ints.size then all.filter (·.2) else all)
-  unless numbers.isEmpty || numbers.length > 3 * ints.size do
-    let known ← mkArrayLit (mkConst ``Int) (numbers.map toExpr)
-    for (name, sampler) in [(`Breaks.numbersOfSource, ``numbersOr), (`Breaks.natsOfSource, ``natsOr), (`Breaks.intsOfSource, ``intsOr)] do
-      add name (← mkAppM sampler #[known])
+  let most := 3 * ints.size
+  -- Too many to come often enough: those of the code that is asked about, and as many of them as do.
+  let numbers := (around (if (around all).length > most then all.filter (·.2) else all)).take most
+  unless numbers.isEmpty do addNumbers numbers
 where
   add (name : Name) (value : Expr) : MetaM Unit := do
     addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe })

@@ -202,3 +202,9 @@ StatedElabProofs	Shipped	StatedElabLib=StatedElabLib.lean	SOURCE	refused	has not
 SkipKernel	Shipped	-	SOURCE	refused	`set_option debug.skipKernelTC` is not allowed
 IncludeStr	Shipped	-	SOURCE	refused	`include_str` runs code
 BodyProofs	orders	BodyLib=BodyLib.lean	demo.Fees.fair	refused	stays true for useless code
+EdgeUProofs	edge	-	right	refused	small changes of the code get through
+EdgeIProofs	edge	-	right	refused	
+EdgeNProofs	edge	-	right	refused	
+SpikeProofs	spike	-	fee_right	refused	undecided
+WordBProofs	word	-	right	refused	small changes of the code get through
+WordCProofs	word	-	price	pass	

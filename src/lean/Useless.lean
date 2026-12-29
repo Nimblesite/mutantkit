@@ -82,9 +82,9 @@ the one that Lean takes. -/
 def sampleNumbers (known : List Int) : MetaM Unit := do
   if known.isEmpty then return
   let near := known ++ known ++ known.map (· + 1) ++ known.map (· - 1)
-  for (type, sampler) in [(``Int, ``numbersOfIr), (``Int64, ``numbersOr)] do
-    let name ← mkFreshUserName (`Breaks.numbersOfModule ++ type)
-    let value ← mkAppM sampler #[← mkArrayLit (mkConst ``Int) (near.map toExpr)]
+  let list ← mkArrayLit (mkConst ``Int) (near.map toExpr)
+  for value in [← mkAppM ``numbersOfIr #[list], ← mkAppOptM ``orKnown #[some (mkConst ``Int64), none, some list]] do
+    let name ← mkFreshUserName `Breaks.numbersOfModule
     addAndCompile (.defnDecl { name, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe })
     addInstance name .global 1000
 
@@ -268,24 +268,35 @@ def standIns (shipped : List Name) (known : Written) (code : Expr) : MetaM Ways 
   let all := answers.foldl kept sided
   return { all, plain := plain.length, answers := answers.map fun (_, one) => all.findIdx (·.2 == one) }
 
+/-- How long the solver of `bv_decide` may take for one question, in seconds. -/
+def solverSeconds : Nat := 60
+
 /-- Whether Lean can show that `copy` answers what `code` answers, whatever it is given. Such a copy is no broken one: code may ask
-something that changes nothing, as whether a divisor is -1 before it takes a remainder in words that wrap. -/
-def answersTheSame (shipped : List Name) (code copy : Expr) : MetaM Bool := withCurrHeartbeats <| withTheReader Core.Context (fun at_ => { at_ with maxHeartbeats := 200000 * 1000, maxRecDepth := 2048 }) do
+something that changes nothing, as whether a divisor is -1 before it takes a remainder in words that wrap. `hints` are theorems of the
+proof file that may help: that a multiplication can be turned round is one that no tactic finds. -/
+def answersTheSame (shipped : List Name) (code copy : Expr) (hints : List Name := []) : MetaM Bool := do
   let env ← getEnv
   let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (homeOf env at_)) && (env.find? name).any (· matches .defnInfo _)
-  let names := " ".intercalate ((code.constName! :: copy.getUsedConstants.toList).eraseDups.filter ours |>.map fun name => s!"_root_.{name}")
-  let steps := s!"(repeat' (apply funext; intro)) <;> (unfold {names}) <;> (repeat' split) <;> first | with_reducible rfl | (simp_all only [beq_iff_eq]; done) | (simp_all only [beq_iff_eq]; omega) | (simp_all only [beq_iff_eq]; bv_decide)"
-  let .ok tactic := Parser.runParserCategory env `tactic steps | return false
+  let listed := fun (names : List Name) (mark : String) => mark.intercalate (names.map fun name => s!"_root_.{name}")
+  let opened := s!"(repeat' (apply funext; intro)) <;> (try unfold {listed ((code.constName! :: copy.getUsedConstants.toList).eraseDups.filter ours) " "})"
+  let solver := s!"bv_decide (timeout := {solverSeconds})"
+  let given := if hints.isEmpty then [] else [s!"{opened} <;> grind only [{listed hints ", "}]", s!"{opened} <;> simp only [{listed hints ", "}]"]
+  let ways := [s!"{opened} <;> (repeat' split) <;> first | with_reducible rfl | (simp_all only [beq_iff_eq]; done) | (simp_all only [beq_iff_eq]; omega)",
+    s!"{opened} <;> {solver}", s!"{opened} <;> (repeat' split) <;> (simp_all only [beq_iff_eq]; {solver})", s!"{opened} <;> simp", s!"{opened} <;> grind"] ++ given
   let claim ← mkEq copy code
-  let goal ← mkFreshExprMVar claim
-  -- Running out of depth over the equations of a recursion shows nothing either way.
-  tryCatchRuntimeEx (handler := fun _ => return false) do
-    let (open_, _) ← Elab.runTactic goal.mvarId! tactic
-    let proof ← instantiateMVars goal
-    if !open_.isEmpty || proof.hasSorry || proof.hasExprMVar then return false
-    -- The kernel has the last word.
-    addDecl (.thmDecl { name := ← mkFreshUserName `Breaks.theSame, levelParams := [], type := claim, value := proof })
-    return true
+  let solverAt := (← findSysroot) / "bin" / "cadical"
+  ways.anyM fun steps => withoutModifyingEnv <| withOptions (·.setString `sat.solver solverAt.toString) <| withCurrHeartbeats <|
+      withTheReader Core.Context (fun at_ => { at_ with maxHeartbeats := 200000 * 1000, maxRecDepth := 2048 }) do
+    let .ok tactic := Parser.runParserCategory env `tactic steps | return false
+    -- Running out of depth over the equations of a recursion shows nothing either way.
+    tryCatchRuntimeEx (handler := fun _ => return false) do
+      let goal ← mkFreshExprMVar claim
+      let (open_, _) ← Elab.runTactic goal.mvarId! tactic
+      let proof ← instantiateMVars goal
+      if !open_.isEmpty || proof.hasSorry || proof.hasExprMVar then return false
+      -- The kernel has the last word.
+      addDecl (.thmDecl { name := ← mkFreshUserName `Breaks.theSame, levelParams := [], type := claim, value := proof })
+      return true
 
 /-- The body that Lean compiles for `name`: of a recursion, the one that calls itself. Nothing for what never runs: a proof, a type,
 a match, and whatever is Lean's own. -/

@@ -17,7 +17,13 @@ Why MutantKit exists, and how it puts proofs to the same question it puts to tes
 
 All six are in the scripts around MutantKit (`scripts/proof/` in Osprey), which choose what MutantKit gets to see and check the signatures. A judge that is not shown a fake catches nothing, so they count against it all the same.
 
-Holes in MutantKit itself:
+Holes in MutantKit itself, from a second auditor on `6ef3b08`. Changed since, and planted in `tests/crusher/fakes.tsv`; the auditor hasn't tried them again:
+
+- `EdgeU`: 500 became 499 or 501 on `UInt64`, and the verdict was a pass.
+- `Spike`: 38 of 79 changes were caught by nobody, and the verdict was a pass.
+- `WordB`: an exact theorem was refused with a reason that was not true.
+
+Not solved:
 
 - A proof that only repeats the code: 0 of the 10 planted ones caught ([PROVER-MIRROR]).
 - The full list of planted fakes last ran on `3272322`, with 14 rows wrong. Newer builds were tried on parts of it only.
@@ -205,7 +211,9 @@ Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and sti
 
 - **Refused:** a change that an input shows to be wrong and that no passing theorem of the file catches refuses each theorem that names that code.
 - A change that one theorem lets through and another one catches is listed with both names (`LETS`). A complete claim may cover for a partial one beside it.
-- A change that no input tells from the code is listed as `ALIKE`. It refuses nothing: `count > 0` and `count > 1` can be the same function.
+- **Undecided, so out:** a change that nobody catches, that no input tells from the code, and that nothing proves to be the same code. A price that is wrong for one order number in ten thousand million looks just so. Each theorem that reaches that code is refused.
+- A change that is proved to be the same code is listed as `ALIKE` and refuses nothing: with `count` and 1 as the answers, `count > 0` and `count > 1` are one function. Lean's kernel checks that proof. Where the tactics find none, the proof file may state it as a theorem of its own, such as `mulHigh a b = mulHigh b a`; it is then tried as a step.
+- Every whole number written in the code, and both of its neighbours, is an input on every type that holds whole numbers.
 - The last column of `PROOF` counts them: `29 of 31`.
 
 ### Nothing that somebody else compiled is judged [PROVER-REBUILT]

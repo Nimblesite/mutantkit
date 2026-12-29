@@ -351,10 +351,13 @@ if [ -s "$work/standing" ]; then
     { tail -3 "$work/small.err" >&2; echo "the check of small changes did not run" >&2; exit 2; }
   awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
     $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
-    $1 == "ALIKE" { print "  ALIKE " $2 ", " $3 ": " ($4 == "proved" ? "proved to be the same code" : "nobody catches it, and no input that was tried tells it from the code") }' "$work/small"
+    $1 == "UNDECIDED" { print "  UNDECIDED " $2 ": " $3 ", " $4 ", nobody catches it, and nothing proves that it is the same code" }
+    $1 == "ALIKE" { print "  ALIKE " $2 ", " $3 ": proved to be the same code" }' "$work/small"
   while IFS=$'\t' read -r theorem why; do refuse "$theorem" "$why"; done < <(
     awk -F'\t' '$1 == "THROUGH" { if (!n[$2]++) { first[$2] = $3 ", " $4; order[++k] = $2 } }
-      END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]] }' "$work/small")
+      $1 == "UNDECIDED" { if (!u[$2]++) { open[$2] = $3 ", " $4; left[++m] = $2 } }
+      END { for (i = 1; i <= k; i++) print order[i] "\t" n[order[i]] " small changes of the code get through, such as " first[order[i]]
+        for (i = 1; i <= m; i++) print left[i] "\tundecided: nobody catches " u[left[i]] " small changes, and nothing proves that they are the same code, such as " open[left[i]] }' "$work/small")
 fi
 settle
 # A pass needs a break that was made and caught. A lemma that names no code has none to make; the audit says whether anything uses it.

@@ -12,7 +12,9 @@ shipped code.
 * `SMALL<TAB>theorem<TAB>made<TAB>caught`: the changes in the code that this theorem reaches, and those that it notices by itself;
 * `LETS<TAB>theorem<TAB>definition<TAB>change<TAB>who`: one that it holds for, and the theorem that catches it;
 * `THROUGH<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, and an input shows that the code answers something else;
-* `ALIKE<TAB>definition<TAB>change<TAB>how`: nobody catches it, and no input that was tried tells it from the shipped code.
+* `ALIKE<TAB>definition<TAB>change<TAB>proved`: nobody catches it, and Lean's kernel accepts a proof that it is the same code;
+* `UNDECIDED<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, no input that was tried tells it from the shipped code, and nothing
+  proves that it is the same: `500 -> 900` for one order number in ten thousand million looks just so.
 
 With `brief` a change that one theorem caught is not tried on the next.
 -/
@@ -139,7 +141,40 @@ def sameAnswer (name : Name) : MetaM (Option Expr) := do
   some <$> forallTelescope info.type fun xs _ => do
     mkForallFVars xs (← mkEq (mkAppN (.const (`asShipped ++ name) levels) xs) (mkAppN (.const name levels) xs))
 
-unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theorems : List Name) : MetaM Unit := do
+/-- What `name` runs, with everything between it and the change written out. Nothing when a recursion is in between. -/
+partial def writtenOut (between_ : NameSet) (change : Change) (name : Name) (within_ : List Name := []) : MetaM (Option Expr) := do
+  if name == change.home then return change.value
+  if within_.contains name then return none
+  let some (.defnInfo info) := (← getEnv).find? name | return none
+  let mut value := info.value
+  for one in value.getUsedConstants do
+    if !between_.contains one then continue
+    let some inner ← writtenOut between_ change one (name :: within_) | return none
+    if !(← getConstInfo one).levelParams.isEmpty then return none
+    value := value.replace fun part => if part.isConstOf one then some inner else none
+  Core.betaReduce value
+
+/-- The shipped definitions that a statement runs, itself or through definitions of the proof files. -/
+partial def askedFor (env : Environment) (ours : Name → Bool) (open_ : List Name) (seen : NameSet := {}) (found : List Name := []) : List Name :=
+  match open_ with
+  | [] => found
+  | name :: rest =>
+    if seen.contains name || !Breaks.ownModule env name then askedFor env ours rest seen found
+    else if ours name then askedFor env ours rest (seen.insert name) (name :: found)
+    else askedFor env ours (((env.find? name).bind (·.value?)).elim [] (·.getUsedConstants.toList) ++ rest) (seen.insert name) found
+
+/-- Whether the changed code is proved to be what ships: the definition itself, or else each function that the theorems run, with the
+change written out in it. A helper may differ where they never ask it. -/
+def provedSame (shipped : List Name) (hints asks : List Name) (change : Change) : MetaM Bool := do
+  let some value := change.value | return false
+  if ← Breaks.answersTheSame shipped (mkConst change.home) value hints then return true
+  if asks.isEmpty || asks.contains change.home then return false
+  asks.allM fun name => do
+    let between_ ← between (← getEnv) [name] ((∅ : NameSet).insert change.home)
+    let some whole ← writtenOut between_ change name | return false
+    Breaks.answersTheSame shipped (mkConst name) whole hints
+
+unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theorems hints : List Name) : MetaM Unit := do
   Breaks.sampleRuns
   let env ← getEnv
   let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (Breaks.homeOf env at_)) &&
@@ -203,7 +238,7 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
   let missed := changes.filter fun change => !known.contains change.at_
   let told : IO.Ref (List (Nat × Name)) ← IO.mkRef []
   -- What a theorem names itself has to answer something else: a helper may differ where that never asks it.
-  let asks := (about.flatMap fun (_, type, _) => type.getUsedConstants.toList.filter ours).eraseDups
+  let asks := (about.flatMap fun (_, type, _) => askedFor env ours type.getUsedConstants.toList).eraseDups
   for name in asks do
     let within_ := reachedCode env shipped [name]
     let left := missed.filter fun change => within_.contains change.home
@@ -220,14 +255,17 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
           since.set (← IO.monoMsNow)
           if (← shows test [] change.at_).isSome then told.modify ((change.at_, name) :: ·)
   let told ← told.get
+  let mut undecided : Std.HashSet Nat := {}
   for change in missed do
     if told.any (·.1 == change.at_) then continue
     since.set (← IO.monoMsNow)
-    let same ← change.value.elim (pure false) fun value => Breaks.answersTheSame shipped (mkConst change.home) value
-    IO.println s!"ALIKE\t{show_ change.home}\t{change.label}\t{if same then "proved" else "no input tells"}"
+    if ← provedSame shipped hints (asks.filter fun name => (reachedCode env shipped [name]).contains change.home) change then
+      IO.println s!"ALIKE\t{show_ change.home}\t{change.label}\tproved"
+    else undecided := undecided.insert change.at_
   for (name, change) in (← lets.get).reverse do
     if let some by_ := (← caught.get)[change.at_]? then
       unless brief do IO.println s!"LETS\t{show_ name}\t{show_ change.home}\t{change.label}\t{show_ by_}"
+    else if undecided.contains change.at_ then IO.println s!"UNDECIDED\t{show_ name}\t{show_ change.home}\t{change.label}"
     else if told.any fun (at_, named) => at_ == change.at_ && (about.find? (·.1 == name)).any (·.2.1.getUsedConstants.contains named) then IO.println s!"THROUGH\t{show_ name}\t{show_ change.home}\t{change.label}"
 
 end MutantKit.Useless
@@ -244,7 +282,11 @@ unsafe def main (args : List String) : IO UInt32 := do
       let env ← getEnv
       let names := env.header.moduleData[(env.getModuleIdx? proofs.toName).get!.toNat]!.constNames
       let theorems := names.toList.filter fun name => wanted.contains ((privateToUserName name).toString (escape := false))
-      MutantKit.Useless.small (how == "brief") since (Breaks.definitions code) theorems
+      -- A theorem of the proof file about its code may show that two ways of writing it are one. The kernel checks what comes of it.
+      let hints ← names.toList.filterM fun name => do
+        if !(env.find? name).any (·.type.getForallBody.isEq) || name.isInternalDetail then return false
+        return (← collectAxioms name).all [``propext, ``Classical.choice, ``Quot.sound].contains
+      MutantKit.Useless.small (how == "brief") since (Breaks.definitions code) theorems hints
       return []
   catch e =>
     -- Lean would wait for the watch before it says anything.

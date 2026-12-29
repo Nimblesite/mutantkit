@@ -530,7 +530,8 @@ unsafe def seen (compiled : Bool) (code : Name) (target : Target) (point : Int) 
           worst := some ((worst.getD .ruledOut).or now)
           answered := answered + 1
           if answered ≥ answersTried compiled then break
-    return worst.getD .unreached
+    -- It ran there, and no wrong answer could be made for it: that says nothing about the theorem.
+    return worst.getD (if tried > 0 then .unknown else .unreached)
   return found.getD .unknown
 
 /-- `answer<TAB>why` for one theorem and one definition that it names. -/
