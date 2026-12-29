@@ -524,6 +524,8 @@ unsafe def main (args : List String) : IO UInt32 := do
     discard <| Breaks.beside module.toName do
       let env ← getEnv
       let known ← IO.mkRef ({} : NameMap (List Breaks.Ran))
+      -- Once for the file: each theorem starts from the environment that is here now.
+      Breaks.sampleRuns
       let since ← IO.mkRef (← IO.monoMsNow)
       discard <| IO.asTask (prio := .dedicated) (Breaks.watch since)
       for name in env.header.moduleData[(env.getModuleIdx? module.toName).get!.toNat]!.constNames do

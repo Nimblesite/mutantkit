@@ -6,6 +6,7 @@
 #     --unfit <module>[,...]     modules that no proof may stand on
 #     --answers <folder>         keeps what the audit found out about each theorem, in <proof module>.answer
 #     --seconds <n>              how long one question may take
+#     --jobs <n>                 how many programs may run at once, each with 1.5 GB of memory; one for each core when it is not said
 #     --verdicts                 the last lines only need a verdict: nobody asks who catches what a refused theorem misses
 # src/lean holds the judge. Compiles.lean and Stated.lean read the source. Breaks.lean makes the useless copies, picks the inputs and
 # computes each statement. Holes.lean asks for which inputs a theorem says nothing. Audit.lean says what each proof rests on
@@ -18,9 +19,9 @@
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: crush.sh <proof module> <code module>[,...] [--source <file>] [--library <module>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--verdicts]" >&2; exit 2; }
+usage() { echo "usage: crush.sh <proof module> <code module>[,...] [--source <file>] [--library <module>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--verdicts]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes
+proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes jobs=""
 shift 2
 while [ $# -gt 0 ]; do
   if [ "$1" = --verdicts ]; then family="" && shift && continue; fi
@@ -31,6 +32,7 @@ while [ $# -gt 0 ]; do
     --unfit) unfit=$2 ;;
     --answers) answers=$2 ;;
     --seconds) seconds=$2 ;;
+    --jobs) jobs=$2 ;;
     *) usage ;;
   esac
   shift 2
@@ -43,6 +45,7 @@ if [ -x "$here/build-crusher.sh" ]; then
   lean=$("$here/pinned-lean.sh")
   case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
 fi
+jobs=${jobs:-$(getconf _NPROCESSORS_ONLN)}
 sysroot=$(lean --print-prefix)
 [ "$(lean --version | sed -E 's/.*version ([0-9.]+).*/\1/')" = "$(cat "$kit/lib/LEAN_VERSION")" ] ||
   { echo "this build of MutantKit needs Lean $(cat "$kit/lib/LEAN_VERSION") on PATH, not $(lean --version)" >&2; exit 2; }
@@ -94,24 +97,44 @@ failed=0
 # Osprey's judge: `together<TAB>mix<TAB>true|false|undecidable<TAB>theorem<TAB>statement` for each theorem, and on the side what
 # it counted: `breaks<TAB>theorem<TAB>made<TAB>caught`. A theorem that stops it gets the second look, and the judge goes on with
 # those that it had not come to.
-: > "$work/mixes"
-: > "$work/mixes.err"
-cp "$work/theorems" "$work/left"
-while [ -s "$work/left" ]; do
-  ended=0
-  tr '\n' '\0' < "$work/left" | xargs -0 "$kit/bin/breaks" --mixes "$proofs" "${code//,/;}" > "$work/one" 2> "$work/one.err" || ended=$?
-  cat "$work/one" >> "$work/mixes"
-  cat "$work/one.err" >> "$work/mixes.err"
-  [ "$ended" != 0 ] || break
-  stopped=$(awk -F'\t' '$1 == "asked" { at = $2 } $1 == "breaks" && $2 == at { at = "" } END { print at }' "$work/one.err")
-  why=$(grep -v -e '^ *$' -e '^asked'$'\t' -e '^breaks'$'\t' "$work/one.err" | tail -1 || true)
-  [ -n "$stopped" ] || { echo "the check of $proofs did not run: $why" >&2; exit 2; }
-  echo "the check stopped on $stopped: ${why:-it crashed}"
-  # A check that crashed or ran out of memory saw nothing: not that a break was caught, and not that one got through.
-  refuse "$stopped" "no answer: the check stopped"
-  { awk -F'\t' '$1 == "breaks" { print $2 }' "$work/one.err"; echo "$stopped"; } | grep -vxFf - "$work/left" > "$work/next" || true
-  mv "$work/next" "$work/left"
+# mixes NUMBER: asks about the theorems in the file `left` of folder NUMBER, whose files `mixes`, `mixes.err` and `stopped` get the answers.
+mixes() {
+  local at=$work/share.$1 ended stopped why
+  : > "$at/mixes"
+  : > "$at/mixes.err"
+  : > "$at/stopped"
+  while [ -s "$at/left" ]; do
+    ended=0
+    tr '\n' '\0' < "$at/left" | xargs -0 "$kit/bin/breaks" --mixes "$proofs" "${code//,/;}" > "$at/one" 2> "$at/one.err" || ended=$?
+    cat "$at/one" >> "$at/mixes"
+    cat "$at/one.err" >> "$at/mixes.err"
+    [ "$ended" != 0 ] || break
+    stopped=$(awk -F'\t' '$1 == "asked" { at = $2 } $1 == "breaks" && $2 == at { at = "" } END { print at }' "$at/one.err")
+    why=$(grep -v -e '^ *$' -e '^asked'$'\t' -e '^breaks'$'\t' "$at/one.err" | tail -1 || true)
+    [ -n "$stopped" ] || { echo "the check of $proofs did not run: $why" >&2; return 2; }
+    printf '%s\t%s\n' "$stopped" "${why:-it crashed}" >> "$at/stopped"
+    { awk -F'\t' '$1 == "breaks" { print $2 }' "$at/one.err"; echo "$stopped"; } | grep -vxFf - "$at/left" > "$at/next" || true
+    mv "$at/next" "$at/left"
+  done
+}
+# Several at once, each with a share of the theorems, dealt out like cards: neighbours in a file take about as long as each other.
+# Lean needs seconds to load the proofs, so a share is worth it from a few theorems on.
+shares=$((($(wc -l < "$work/theorems") + 3) / 4))
+[ "$shares" -le "$jobs" ] || shares=$jobs
+running=()
+for ((share = 0; share < shares; share++)); do
+  mkdir "$work/share.$share"
+  awk -v n="$shares" -v i="$share" 'NR % n == i' "$work/theorems" > "$work/share.$share/left"
+  mixes "$share" & running+=($!)
 done
+for one in "${running[@]}"; do wait "$one" || exit 2; done
+cat "$work"/share.*/mixes > "$work/mixes"
+cat "$work"/share.*/mixes.err > "$work/mixes.err"
+while IFS=$'\t' read -r theorem why; do
+  echo "the check stopped on $theorem: $why"
+  # A check that crashed or ran out of memory saw nothing: not that a break was caught, and not that one got through.
+  refuse "$theorem" "no answer: the check stopped"
+done < <(cat "$work"/share.*/stopped)
 awk -F'\t' '$1 == "together" && $3 == "true" && $2 ~ /one side of its branches/ { print $4 "\t" $2 }' "$work/mixes" |
   "$kit/bin/apart" "$proofs" "${code//,/;}" "$seconds" > "$work/apart"
 

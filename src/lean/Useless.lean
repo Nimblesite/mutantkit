@@ -345,9 +345,10 @@ set_option hygiene false in -- the names are those of `LlvmSubset`, which this f
 /-- `for some number v, the compiled code answers v and P v` speaks of its answer only, so running it decides it. Lean checks
 this instance as any other. It is made here because a proof about generated code comes without `LlvmSubset`. -/
 def sampleRuns : MetaM Unit := do
-  unless (← getEnv).contains `LlvmSubset.Val do return
+  let env ← getEnv
+  if !env.contains `LlvmSubset.Val || env.contains `ranDecides then return
   liftCommandElabM <| Elab.Command.elabCommand <| ← `(command|
-    instance (ran : Except ε LlvmSubset.Val) (P : Int → Prop) [DecidablePred P] : Decidable (∃ v, ran = .ok (.int v) ∧ P v) :=
+    instance ranDecides (ran : Except ε LlvmSubset.Val) (P : Int → Prop) [DecidablePred P] : Decidable (∃ v, ran = .ok (.int v) ∧ P v) :=
       match ran with
       | .ok (.int v) => decidable_of_iff (P v) ⟨fun h => ⟨v, rfl, h⟩, fun ⟨_, same, h⟩ => by cases same; exact h⟩
       | .ok (.ptr ..) | .ok (.pair ..) | .ok .poison | .error _ => .isFalse fun ⟨_, same, _⟩ => by cases same)
