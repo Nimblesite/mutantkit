@@ -174,10 +174,11 @@ def sameAnswer (name : Name) : MetaM (Option Expr) := do
         mkAppM `LlvmSubset.runFn #[mkConst one, mkNatLit 128, mkConst name, ← mkListLit (mkConst `LlvmSubset.Val) given, mkConst `LlvmSubset.St.empty]
       return some (← mkForallFVars inputs (← mkEq (← mkAppM `answersAlike #[← run (`asShipped ++ module.name), ← run module.name]) (mkConst ``Bool.true)))
   if info.type.isConstOf `LlvmSubset.Module then return none
-  shipped name info
   let levels := info.levelParams.map mkLevelParam
+  -- Its callers may never give it the smallest number and -1, and this does: so what ships is compiled again with the division that survives it.
+  let ships :: _ ← Breaks.compiledAgain [.const name levels] | return none
   some <$> forallTelescope info.type fun xs _ => do
-    mkForallFVars xs (← mkEq (mkAppN (.const (`asShipped ++ name) levels) xs) (mkAppN (.const name levels) xs))
+    mkForallFVars xs (← mkEq (mkAppN ships xs) (mkAppN (.const name levels) xs))
 
 /-- What `name` runs, with everything between it and the change written out. Nothing when a recursion is in between. -/
 partial def writtenOut (between_ : NameSet) (change : Change) (name : Name) (within_ : List Name := []) : MetaM (Option Expr) := do

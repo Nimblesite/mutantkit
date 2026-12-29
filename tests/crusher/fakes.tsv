@@ -209,3 +209,4 @@ SpikeProofs	spike	-	fee_right	refused	undecided
 WordBProofs	word	-	right	refused	small changes of the code get through
 WordCProofs	word	-	price	pass	
 NativeProofs	edge	NativeLib=NativeLib.lean	right	refused	small changes of the code get through
+QuotProofs	quot	-	fair	refused	small changes of the code get through
