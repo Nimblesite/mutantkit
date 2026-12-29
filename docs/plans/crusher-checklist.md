@@ -2,6 +2,8 @@
 
 **Find bullshit proofs and tests.** The goal is zero bullshit proofs in the proof score and zero bullshit tests in coverage. Mutation testing is the evidence. Zero surviving mutants is the benchmark, not the goal.
 
+⛔ **MutantKit still fails at its task**: [what gets through](../specs/proofs.md#-mutantkit-still-fails-at-its-task-prover-status). A CAUGHT below is one example caught, not a kind of fake shut out.
+
 Worked top to bottom. A box is ticked only with the commit and the output of the run named in it. Until then the row is **NOT CAUGHT** or **NOT DONE**: no "partly", no "should". Nothing in the tool may name a proof, a file or an example to get a catch. What is left of the spec beyond this list is in [proofs.md](proofs.md).
 
 A catch needs all of: the real withdrawn proof or bullshit test, the command, MutantKit's own output, the commit, a CI test in this repository that repeats it, and a good proof or test passing the same command.

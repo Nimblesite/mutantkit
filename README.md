@@ -19,6 +19,8 @@
 
 <h2>Find bullshit proofs and tests</h2>
 
+<p>⛔ <b>MutantKit still fails at its task.</b> 6 of an auditor’s 11 attacks on the CI job that runs it on Osprey’s proofs came out green, an <code>x = x</code> fake among them: <a href="docs/specs/proofs.md#-mutantkit-still-fails-at-its-task-prover-status">what gets through</a>.</p>
+
 <p><b>MutantKit isn’t just normal mutation testing. It’s an industrial strength bullshit-verification CRUSHING MACHINE!!!</b></p>
 
 <p>That is what it is for. It is not there yet. What a run has shown, and nothing else:</p>

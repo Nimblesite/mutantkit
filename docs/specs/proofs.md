@@ -2,6 +2,28 @@
 
 Why MutantKit exists, and how it puts proofs to the same question it puts to tests. The reasons are in [the research](research.md#proofs-as-checks-research-proofs), cited by key.
 
+## ⛔ MutantKit still fails at its task [PROVER-STATUS]
+
+**Its one job is that no fake proof and no bad signature counts. It doesn't do that job yet.** On 29 December 2026 an auditor attacked Osprey's CI, which runs MutantKit on every proof, in 11 ways (Osprey `408ec5f5`, MutantKit `6ef3b08`). **6 came out green.** Don't rely on a green verdict while a line stands here.
+
+| Attack that came out green | Where the hole is |
+| --- | --- |
+| An `x = x` fake was never judged, because its line in the list of proofs had two spaces around the bars | Osprey's CI job |
+| One outsider's commit brought both signatures, because its message named both sessions | Osprey's CI job |
+| A commit on a proof that names no session was not noticed | Osprey's CI job |
+| The second signer's two breaks were the first one's with a space and a pair of brackets | Osprey's CI job |
+| Inputs of only 0 and 1 passed as ordinary ones, written `true` and `false` | Osprey's CI job |
+| The other signer's words passed as the second signer's own, with one word added | Osprey's CI job |
+
+All six are in the scripts around MutantKit (`scripts/proof/` in Osprey), which choose what MutantKit gets to see and check the signatures. A judge that is not shown a fake catches nothing, so they count against it all the same.
+
+Holes in MutantKit itself:
+
+- A proof that only repeats the code: 0 of the 10 planted ones caught ([PROVER-MIRROR]).
+- The full list of planted fakes last ran on `3272322`, with 14 rows wrong. Newer builds were tried on parts of it only.
+
+A line goes only when the auditor has tried that attack again and failed.
+
 ## Why MutantKit exists [PROVER-PURPOSE]
 
 **MutantKit exists to stop fake proofs and tests that cannot fail.** Both are checks that pass while they enforce nothing.
@@ -264,7 +286,7 @@ A check that crashes, takes over two minutes for one theorem or holds eight giga
 
 ## The ready-built check [PROVER-BINARY]
 
-A release holds the check on Lean proofs ready to run, `mutantkit-crush-<version>-<platform>.tar.gz`, and its SHA-256 beside it. Osprey's CI pins the version and the checksum and builds nothing. It needs the pinned Lean on `PATH`, because the programs load the proofs with Lean's own libraries. `crush.sh` refuses any other version.
+A release holds the check on Lean proofs ready to run, `mutantkit-crush-<version>-<platform>.tar.gz`, and its SHA-256 beside it. No release has it yet: Osprey's CI builds it from a pinned commit, and will pin the version and its checksum once there is one. It needs the pinned Lean on `PATH`, because the programs load the proofs with Lean's own libraries. `crush.sh` refuses any other version.
 
 The programs are compiled from `src/lean`, which holds the whole judge. Interpreted, Lean spends most of a run on reading them. `scripts/release-crusher.sh` packs them, unpacks the archive again and tries it on `x = x` and on an honest theorem. CI does the same on every change, so a release cannot be the first time.
 
