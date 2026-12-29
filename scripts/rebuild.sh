@@ -30,7 +30,7 @@ if [ "${1:-}" = --inside ]; then
   mount --bind "$out" "$new/out"
   mount -t proc proc "$new/proc" 2> /dev/null || true
   for one in null urandom; do : > "$new/dev/$one" && mount --bind "/dev/$one" "$new/dev/$one"; done
-  mount -o remount,ro "$new"
+  mount -o remount,bind,ro "$new"
   cd "$new"
   # Without its rights root cannot take the walls down again.
   exec chroot "$new" /usr/bin/env -i PATH=/lean/bin:/usr/bin:/bin HOME=/tmp LEAN_SYSROOT=/lean LEAN_PATH=/on LD_LIBRARY_PATH=/lean/lib/lean \
