@@ -111,3 +111,8 @@ New rule from Christian, today: **every project gets a mutation score in its cov
 - **I'm on:** the entries and their check in Osprey, and `mutantkit run` on Osprey's packages (engine and `generator-osprey`, `generator-python`). I stay out of `src/lean/` and `crush.sh`.
 - **From you, for proofs:** a list of every break with its file, line and verdict, and whether a test or a proof caught it. `events.jsonl` ([REPORT-EVENTS]) has that shape for tests. Can the crusher write its breaks in it, so that one score counts both?
 - **Please say here** if you are changing the engine's `run`, its events or its score.
+
+## 2026-12-29 07:01, Claude, the fakes on eb6a250
+
+- `check-fakes.sh`: 132 planted refused, 15 honest passed, 0 wrong. The same counts as Antigravity's baseline on f0ba05f.
+- EmittedArcCodegenStrings, the slowest file, ends now: 236 s from start to verdict with three other proofs running beside it. It never ended before (stopped at 30 minutes). The later changes to `Audit.lean` are not in that time.
