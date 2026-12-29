@@ -153,6 +153,8 @@ failed=0
 # Osprey's judge: `together<TAB>mix<TAB>true|false|undecidable<TAB>theorem<TAB>statement` for each theorem, and on the side what
 # it counted: `breaks<TAB>theorem<TAB>made<TAB>caught`. A theorem that stops it gets the second look, and the judge goes on with
 # those that it had not come to.
+# How many kB one run of it may take: compiled code with thousands of steps needs 4.6 GB, most of it Lean's own files.
+most=6000000
 # mixes NUMBER: asks about the theorems in the file `left` of folder NUMBER, whose files `mixes`, `mixes.err` and `stopped` get the answers.
 mixes() {
   local at=$work/share.$1 ended stopped why
@@ -161,7 +163,8 @@ mixes() {
   : > "$at/stopped"
   while [ -s "$at/left" ]; do
     ended=0
-    tr '\n' '\0' < "$at/left" | xargs -0 "$kit/bin/breaks" --mixes "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}" > "$at/one" 2> "$at/one.err" || ended=$?
+    # One statement can count so far that it fills the machine, and then the other files get no verdict either.
+    tr '\n' '\0' < "$at/left" | (ulimit -v "$most" 2> /dev/null || true; exec xargs -0 "$kit/bin/breaks" --mixes "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}") > "$at/one" 2> "$at/one.err" || ended=$?
     cat "$at/one" >> "$at/mixes"
     cat "$at/one.err" >> "$at/mixes.err"
     [ "$ended" != 0 ] || break
