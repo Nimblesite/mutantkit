@@ -201,8 +201,15 @@ awk -F'\t' -v all="$family" -v out="$work/apart" 'FILENAME == ARGV[1] { gone[$1]
   $2 ~ /one side of its branches/ && !all && gone[$4] { print "UNDECIDED\tnot asked, it is refused already\t" $4 "\t" $2 >> out; next }
   $2 ~ /one side of its branches/ { asked[++n] = $4 "\t" $2; of[n] = $4; next }
   { weak[$4] = 1 }
-  END { for (i = 1; i <= n; i++) if (all || !weak[of[i]]) print asked[i] }' "$work/refused" "$work/mixes" |
-  "$kit/bin/apart" "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}" "$seconds" >> "$work/apart"
+  END { for (i = 1; i <= n; i++) if (all || !weak[of[i]]) print asked[i] }' "$work/refused" "$work/mixes" > "$work/copies"
+# Several theorems at once, and all questions about one in one place: the answer to the first can settle the others.
+running=()
+for ((share = 0; share < jobs; share++)); do
+  awk -F'\t' -v n="$jobs" -v i="$share" '!($1 in at) { at[$1] = k++ % n } at[$1] == i' "$work/copies" |
+    "$kit/bin/apart" "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}" "$seconds" > "$work/apart.$share" & running+=($!)
+done
+for one in "${running[@]}"; do wait "$one" || { echo "the check of copies that skip a branch did not run" >&2; exit 2; }; done
+cat "$work"/apart.[0-9]* >> "$work/apart"
 
 : > "$work/open"
 : > "$work/stamped"
