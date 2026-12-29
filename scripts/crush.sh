@@ -154,6 +154,26 @@ mv "$work/judged" "$work/theorems"
 : > "$work/refused"
 refuse() { printf '%s\t%s\n' "$1" "$2" >> "$work/refused"; failed=1; }
 failed=0
+# audit_ SETTLED ANSWERS NOTES: Osprey's audit. What it finds wrong is in `$work/audit`, what it finds out about each theorem in the folder ANSWERS.
+audit_() {
+  local status=0
+  PROOF_GUARD_SETTLED=$1 PROOF_GUARD_LEMMAS=$2 PROOF_GUARD_CLAIMS=1 LEAN_PATH=$compiled_path "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$3" 2> "$work/audit" || status=$?
+  if [ "$status" -gt 1 ] || { [ "$status" = 1 ] && ! grep -q '^crush: ' "$work/audit"; }; then tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; fi
+}
+# [PROVER-GIVEN] A proof assumes nothing about its inputs. The code answers every one of them, so the claim says what.
+# given ANSWER: refuses each theorem that does.
+given() {
+  while IFS=$'\t' read -r theorem name says; do refuse "$theorem" "it assumes \`$name : $says\`, and nothing in the code makes that true"
+  done < <(awk -F'\t' '$1 == "assumes" { print $2 "\t" $3 "\t" $4 }' "$1")
+}
+# When only the verdict is wanted, the cheapest question comes first, and no break is tried on a theorem that it refuses.
+cp "$work/theorems" "$work/tried"
+if [ -z "$family" ]; then
+  mkdir -p "$work/early"
+  audit_ "$work/theorems" "$work/early" "$work/early/notes"
+  [ ! -f "$work/early/$proofs.answer" ] || given "$work/early/$proofs.answer"
+  cut -f1 "$work/refused" | grep -vxFf - "$work/theorems" > "$work/tried" || true
+fi
 
 # Osprey's judge: `together<TAB>mix<TAB>true|false|undecidable<TAB>theorem<TAB>statement` for each theorem, and on the side what
 # it counted: `breaks<TAB>theorem<TAB>made<TAB>caught`. A theorem that stops it gets the second look, and the judge goes on with
@@ -183,12 +203,12 @@ mixes() {
 }
 # Several at once, each with a share of the theorems, dealt out like cards: neighbours in a file take about as long as each other.
 # Lean needs seconds to load the proofs, so a share is worth it from a few theorems on.
-shares=$((($(wc -l < "$work/theorems") + 3) / 4))
+shares=$((($(wc -l < "$work/tried") + 3) / 4))
 [ "$shares" -le "$jobs" ] || shares=$jobs
 running=()
 for ((share = 0; share < shares; share++)); do
   mkdir "$work/share.$share"
-  awk -v n="$shares" -v i="$share" 'NR % n == i' "$work/theorems" > "$work/share.$share/left"
+  awk -v n="$shares" -v i="$share" 'NR % n == i' "$work/tried" > "$work/share.$share/left"
   mixes "$share" & running+=($!)
 done
 for one in "${running[@]}"; do wait "$one" || exit 2; done
@@ -254,7 +274,7 @@ while read -r theorem; do
     awk -F'\t' '$1 == "SAME" { print "  SAME CODE " $2 ": proved by " $3 }' "$work/said"
     printf '%s\n' "$theorem" >> "$work/open"
   fi
-done < "$work/theorems"
+done < "$work/tried"
 
 # What osprey's judge cannot decide gets the second look. Nothing is assumed either way [PROVER-UNDECIDED]. Whatever the second look
 # finds, a theorem that names the code is refused then. When only the verdict is wanted, it says which theorems do and tries no break.
@@ -286,9 +306,7 @@ fi
 # the code, which can take Lean's kernel all day. When only the verdict is wanted, it does not look at any theorem that is refused.
 { [ -n "$family" ] || cut -f1 "$work/refused"
   awk -F'\t' '$1 == "breaks" && $4 > 0 { print $2 }' "$work/mixes.err"; awk -F'\t' '$3 > 0 { print $1 }' "$work/second.counts"; awk -F'\t' '$2 ~ /^undecided/ { print $1 }' "$work/refused"; } | sort -u > "$work/settled"
-status=0
-PROOF_GUARD_SETTLED=$work/settled PROOF_GUARD_LEMMAS=$work/answers PROOF_GUARD_CLAIMS=1 LEAN_PATH=$compiled_path "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$work/notes" 2> "$work/audit" || status=$?
-if [ "$status" -gt 1 ] || { [ "$status" = 1 ] && ! grep -q '^crush: ' "$work/audit"; }; then tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; fi
+audit_ "$work/settled" "$work/answers" "$work/notes"
 while read -r theorem; do
   grep -F -- ": $theorem " "$work/audit" | sed "s/^.*: $theorem //" | sort -u > "$work/faults" || true
   [ -s "$work/faults" ] || continue
@@ -350,9 +368,7 @@ leaves() {
     done < "$work/left"
   done
 }
-# [PROVER-GIVEN] A proof assumes nothing about its inputs. The code answers every one of them, so the claim says what.
-while IFS=$'\t' read -r theorem name says; do refuse "$theorem" "it assumes \`$name : $says\`, and nothing in the code makes that true"
-done < <(awk -F'\t' '$1 == "assumes" { print $2 "\t" $3 "\t" $4 }' "$answer")
+[ -z "$family" ] || given "$answer"
 # Assumptions that no input ever meets make any statement true, and a list of chosen inputs says nothing about the others
 # [PROVER-ASSUMPTIONS].
 crush --claims --seconds "$seconds" > "$work/claims" || [ -s "$work/claims" ] || { echo "the check of assumptions did not run" >&2; exit 2; }
