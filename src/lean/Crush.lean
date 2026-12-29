@@ -18,12 +18,13 @@ open Lean Meta Elab
 
 namespace MutantKit.Useless
 
-def report (clock : Clock) (seconds : Nat) (code : Array Name) (theorems : Array Name) (listed edits : Bool) :
+def report (clock : Clock) (seconds : Nat) (code : Array Name) (theorems : Array Name) (listed edits names : Bool) :
     MetaM UInt32 := do
   let mut failed := 0
   let mut counts : Array (Verdict × Nat) := #[(.noticed, 0), (.staysTrue, 0), (.undecided, 0), (.namesNoCode, 0)]
   for thm in theorems do
-    let verdict ← judgeInTime clock seconds code thm
+    let verdict ← if names then pure (if (namedCode (← getEnv) code (← getConstInfo thm).type).isEmpty then .namesNoCode else .undecided)
+      else judgeInTime clock seconds code thm
     IO.println s!"VERDICT {privateToUserName thm}: {verdict.text}"
     counts := counts.map fun (v, n) => if v == verdict then (v, n + 1) else (v, n)
     if verdict == .staysTrue || verdict == .undecided || (listed && verdict == .namesNoCode) then failed := failed + 1
@@ -50,13 +51,14 @@ def reportClaims (clock : Clock) (seconds : Nat) (code : Array Name) (theorems :
   return found
 
 def usage : String :=
-  "usage: lean --run Crush.lean <proof module> <code module>[,<code module>...] [--theorems <file>] [--useless-only] [--seconds <n>] [--list] [--claims]"
+  "usage: lean --run Crush.lean <proof module> <code module>[,<code module>...] [--theorems <file>] [--useless-only] [--names-only] [--seconds <n>] [--list] [--claims]"
 
 structure Options where
   list : Option String := none
   edits : Bool := true
   seconds : Nat := defaultSeconds
   names : Bool := false
+  namesOnly : Bool := false
   claims : Bool := false
 
 def options : List String → Options → Option Options
@@ -64,6 +66,7 @@ def options : List String → Options → Option Options
   | "--theorems" :: file :: rest, o => options rest { o with list := some file }
   | "--useless-only" :: rest, o => options rest { o with edits := false }
   | "--list" :: rest, o => options rest { o with names := true }
+  | "--names-only" :: rest, o => options rest { o with namesOnly := true }
   | "--claims" :: rest, o => options rest { o with claims := true }
   | "--seconds" :: n :: rest, o => n.toNat?.bind fun seconds => options rest { o with seconds }
   | _, _ => none
@@ -82,7 +85,7 @@ unsafe def run (proofs : Name) (code : Array Name) (o : Options) : IO UInt32 := 
   let _ ← IO.asTask (prio := .dedicated) (watch clock over)
   try
     let work := if o.claims then reportClaims clock o.seconds code theorems
-      else report clock o.seconds code theorems o.list.isSome o.edits
+      else report clock o.seconds code theorems o.list.isSome o.edits o.namesOnly
     let (failed, _) ← (work.run' {}).toIO context { env }
     return failed
   finally over.set true
