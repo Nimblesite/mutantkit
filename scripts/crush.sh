@@ -10,6 +10,7 @@
 #     --root <folder>            where the shipped files are that the comments of theorems name; here when it is not said [PROVER-GIVEN]
 #     --seconds <n>              how long one question may take
 #     --jobs <n>                 how many programs may run at once, each with 1.5 GB of memory; one for each core when it is not said
+#     --events <file.jsonl>      also writes [REPORT-EVENTS] JSONL so `mutantkit report` can score and render proof breaks
 #     --verdicts                 the last lines only need a verdict: nobody asks who catches what a refused theorem misses
 # src/lean holds the judge. Compiles.lean and Stated.lean read the source. Breaks.lean makes the useless copies, picks the inputs and
 # computes each statement. Holes.lean asks for which inputs a theorem says nothing. Audit.lean says what each proof rests on
@@ -22,9 +23,9 @@
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--root <folder>] [--seconds <n>] [--jobs <n>] [--verdicts]" >&2; exit 2; }
+usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--root <folder>] [--seconds <n>] [--jobs <n>] [--events <file>] [--verdicts]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-proofs=$1 code=$2 source="" library="" unfit="" answers="" seconds=60 family=yes jobs="" root=.
+proofs=$1 code=$2 raw_code=$2 source="" library="" unfit="" answers="" events="" seconds=60 family=yes jobs="" root=. start_ms=0
 shift 2
 while [ $# -gt 0 ]; do
   if [ "$1" = --verdicts ]; then family="" && shift && continue; fi
@@ -37,10 +38,12 @@ while [ $# -gt 0 ]; do
     --root) root=$2 ;;
     --seconds) seconds=$2 ;;
     --jobs) jobs=$2 ;;
+    --events) events=$2 ;;
     *) usage ;;
   esac
   shift 2
 done
+[ -z "$events" ] || start_ms=$(python3 -c 'import time; print(int(time.monotonic() * 1000))')
 # In a release the programs lie beside this script. In the repository they are built from their sources first.
 kit=$here
 if [ -x "$here/build-crusher.sh" ]; then
@@ -62,17 +65,28 @@ export LEAN_PATH=$kit/lib:${LEAN_PATH:-}
 ulimit -s 512000 2> /dev/null || ulimit -s "$(ulimit -Hs)" 2> /dev/null || true
 crush() { "$kit/bin/crush" "$proofs" "$code" "$@"; }
 
+write_events() {
+  [ -n "$events" ] || return 0
+  local end_ms wall_ms
+  end_ms=$(python3 -c 'import time; print(int(time.monotonic() * 1000))')
+  wall_ms=$((end_ms - start_ms))
+  [ "$wall_ms" -ge 0 ] || wall_ms=0
+  python3 "$here/crush-events.py" "$work" "$events" "$root" "$raw_code" "$source" "$wall_ms" "${1:-}"
+}
+
 # [PROVER-SOURCE] What people read is the source, so that is what is judged. A file that runs code of its own while Lean compiles it
 # can put any other module in the place of its own: it is refused before anything reads that module. Then a process of its own reads
 # the statements off the source, without running a proof, and the module has to say the same.
 # judged QUESTION WORDS...: ends the run when the answer is no.
 judged() {
-  local status=0
+  local status=0 reason
   "$kit/bin/$1" "${@:2}" > "$work/source" 2>&1 || status=$?
   [ "$status" != 0 ] || return 0
   [ "$status" = 1 ] && [ -s "$work/source" ] || { tail -3 "$work/source" >&2; echo "nothing could read $source" >&2; exit 2; }
-  printf 'SOURCE\t%s\t%s\n' "$proofs" "$(sed 's/^crush: //' "$work/source" | head -1)"
+  reason=$(sed 's/^crush: //' "$work/source" | head -1)
+  printf 'SOURCE\t%s\t%s\n' "$proofs" "$reason"
   echo "Verdict: Bullshit Proof ($proofs)"
+  write_events "$reason"
   exit 1
 }
 IFS=, read -ra lemmas <<< "$library"
@@ -83,11 +97,13 @@ code=$(IFS=,; echo "${shipped[*]%%=*}")
 # somebody else compiled is judged: this compiles each source again, behind walls, and what LEAN_PATH held is not looked at.
 # rebuilt MODULE=FILE...: makes `$work/on` out of the results.
 rebuilt() {
-  local status=0 module file
+  local status=0 module file reason
   "$here/rebuild.sh" "${MUTANTKIT_REBUILT:-$work/rebuilt}" "$jobs" "$@" > "$work/built" 2> "$work/built.err" || status=$?
   if [ "$status" = 1 ]; then
-    printf 'SOURCE\t%s\t%s\n' "$proofs" "$(paste -sd' ' "$work/built.err" | cut -c1-400)"
+    reason=$(paste -sd' ' "$work/built.err" | cut -c1-400)
+    printf 'SOURCE\t%s\t%s\n' "$proofs" "$reason"
     echo "Verdict: Bullshit Proof ($proofs)"
+    write_events "$reason"
     exit 1
   fi
   [ "$status" = 0 ] || { cat "$work/built.err" >&2; exit 2; }
@@ -372,6 +388,7 @@ awk -F'\t' '
     print "PROOF\t" $1 "\t" made[$1] + 0 "\t" caught[$1] + 0 "\t" said "\t" (small[$1] ? small[$1] : "not asked") }' \
   "$work/mixes.err" "$work/second.counts" "$work/refused" "$work/apart" "$work/small" "$work/theorems" | tee "$work/proofs"
 [ -z "$answers" ] || { mkdir -p "$answers"; cp "$answer" "$answers/"; [ ! -d "$work/clean" ] || { rm -rf "${answers:?}/$proofs.clean"; cp -R "$work/clean" "$answers/$proofs.clean"; }; }
+write_events
 ! grep -qE $'\t(no break was made|a break got through)\t' "$work/proofs" || failed=1
 echo "Lean only: no verdict here was replayed in Osprey's kernel [KERNEL-CLASHES]"
 exit "$failed"

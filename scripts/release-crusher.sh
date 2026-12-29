@@ -12,7 +12,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 kit=$work/pack/$name
 "$here/scripts/build-crusher.sh" "$kit"
-cp "$here/scripts/crush.sh" "$here/scripts/rebuild.sh" "$here/scripts/judge-list.sh" "$here/LICENSE" "$here/NOTICE.md" "$kit/"
+cp "$here/scripts/crush.sh" "$here/scripts/crush-events.py" "$here/scripts/rebuild.sh" "$here/scripts/judge-list.sh" "$here/LICENSE" "$here/NOTICE.md" "$kit/"
 echo "$version" > "$kit/VERSION"
 tar -C "$work/pack" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - "$name" | gzip -n > "$out/$name.tar.gz"
 (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
@@ -27,7 +27,8 @@ crush() { LEAN_PATH=$work/try "$work/try/$name/crush.sh" "$@"; }
 printf 'def planted (x : Nat) : Nat := x + 1\ntheorem says_what_it_answers (x : Nat) : planted x = x + 1 := rfl\n' > honest.lean
 { cat honest.lean; echo 'theorem says_nothing (x : Nat) : planted x = planted x := rfl'; } > fake.lean
 for module in honest fake; do lean -o "$module.olean" "$module.lean" > /dev/null; done
-crush honest honest > honest.out || { cat honest.out; echo "the packed check refuses an honest theorem" >&2; exit 1; }
+crush honest honest --events "$work/try/honest.jsonl" > honest.out || { cat honest.out; echo "the packed check refuses an honest theorem" >&2; exit 1; }
+grep -q '"RunFinished"' "$work/try/honest.jsonl" || { echo "the packed check did not write --events JSONL" >&2; exit 1; }
 if crush fake fake > fake.out; then echo "the packed check passes x = x" >&2; exit 1; fi
 grep -q '^PROOF'$'\t''says_nothing'$'\t''.*stays true for useless code' fake.out || { cat fake.out; echo "the packed check does not refuse x = x by name" >&2; exit 1; }
 echo "$out/$name.tar.gz"
