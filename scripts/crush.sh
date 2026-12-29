@@ -183,7 +183,7 @@ fi
 { awk -F'\t' '$1 == "breaks" && $4 > 0 { print $2 }' "$work/mixes.err"; awk -F'\t' '$3 > 0 { print $1 }' "$work/second.counts"; awk -F'\t' '$2 ~ /^undecided/ { print $1 }' "$work/refused"; } | sort -u > "$work/settled"
 status=0
 PROOF_GUARD_SETTLED=$work/settled PROOF_GUARD_LEMMAS=$work/answers PROOF_GUARD_CLAIMS=1 "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$work/notes" 2> "$work/audit" || status=$?
-[ "$status" -le 1 ] && { [ "$status" = 0 ] || grep -q '^crush: ' "$work/audit"; } || { tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; }
+if [ "$status" -gt 1 ] || { [ "$status" = 1 ] && ! grep -q '^crush: ' "$work/audit"; }; then tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; fi
 while read -r theorem; do
   grep -F -- ": $theorem " "$work/audit" | sed "s/^.*: $theorem //" | sort -u > "$work/faults" || true
   [ -s "$work/faults" ] || continue

@@ -35,11 +35,11 @@ without() {
   ! cmp -s "$copy/$file" "$copy/$file.on" || { echo "WRONG $name: nothing was turned off in $file"; return; }
   # Copies whose Lean sources differ may not build into one folder.
   case "$file" in src/*) export MUTANTKIT_CRUSHER=$copy/crusher ;; esac
-  check=check-planted
-  [ ! -f "$copy/tests/crusher/fakes/$planted.lean" ] || check=check-fakes
+  check="check-planted"
+  [ ! -f "$copy/tests/crusher/fakes/$planted.lean" ] || check="check-fakes"
   JOBS=1 "$copy/scripts/$check.sh" "$planted" > "$copy/said" 2>&1 || status=$?
-  if [ "$status" = 1 ] && grep -q "^WRONG"$'\t'"$planted[.$tab]" "$copy/said"; then
-    echo "NEEDED $name: without it, $(grep -c "^WRONG"$'\t'"$planted[.$tab]" "$copy/said") theorems of $planted are judged wrongly"
+  if [ "$status" = 1 ] && grep -q "^WRONG"$'\t'"${planted}[.$tab]" "$copy/said"; then
+    echo "NEEDED $name: without it, $(grep -c "^WRONG"$'\t'"${planted}[.$tab]" "$copy/said") theorems of $planted are judged wrongly"
   else
     echo "WRONG $name: $planted is judged the same without it, or the kit did not run: $(tail -1 "$copy/said")"
   fi
