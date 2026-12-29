@@ -162,7 +162,8 @@ ListsProofs	lists	-	demo.H.mx_iff	pass
 ListsProofs	lists	-	demo.H.gcd_dvd_iff	pass	
 ListsProofs	lists	-	demo.H.ins_perm	refused	small changes of the code get through
 ListsProofs	lists	-	demo.H.isort_perm	refused	stays true for useless code
-ListsProofs	lists	-	demo.H.isort_spec	pass	
+# Honest, and out until somebody finds a way to decide it: `x < y` in place of `x ≤ y` sorts the same, no tactic proves that, and `ins` answers something else.
+ListsProofs	lists	-	demo.H.isort_spec	refused	undecided: nobody catches 1 small changes
 ListsProofs	lists	-	demo.H.rev_exact	pass	
 ListsProofs	lists	-	demo.H.total_exact	pass	
 ListsProofs	lists	-	demo.H.total_append	refused	stays true for useless code

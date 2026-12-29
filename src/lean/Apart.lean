@@ -3,7 +3,7 @@ import Useless
 /-!
 # Is a copy that skips one branch wrong code, or the same code? [PROVER-EMPTY]
 
-`lean --run Apart.lean <proof module> <code module>[;<code module>...] <seconds>` reads lines `theorem<TAB>mix` from
+`lean --run Apart.lean full|brief <proof module> <code module>[;<code module>...] <seconds>` reads lines `theorem<TAB>mix` from
 `Breaks.lean`, where the mix let the theorem through, and prints each with one of these in front:
 
 * `WRONG`: an input shows that the useless code answers differently, so the theorem accepts wrong code;
@@ -113,8 +113,8 @@ def Apart.line : Apart → String
   | .same how => s!"SAME\t{how}"
   | .undecided why => s!"UNDECIDED\t{why}"
 
-/-- Each line within its own time. -/
-def apartAll (clock : Clock) (seconds : Nat) (shipped : List Name) (names : Array Name) (lines : List String) : MetaM Unit := do
+/-- Each line within its own time. A `brief` run asks no more about a theorem that the answer before refuses. -/
+def apartAll (brief : Bool) (clock : Clock) (seconds : Nat) (shipped : List Name) (names : Array Name) (lines : List String) : MetaM Unit := do
   let namesMap : Std.HashMap String Name :=
     names.foldl (init := {}) fun m one =>
       let key := toString (privateToUserName one)
@@ -122,15 +122,18 @@ def apartAll (clock : Clock) (seconds : Nat) (shipped : List Name) (names : Arra
   let copies : CopiesCache ← IO.mkRef {}
   let told : Said ← IO.mkRef {}
   let mut idx : Nat := 0
+  let mut refused : NameSet := {}
   for line in lines do
     let [thm, mix] := line.splitOn "\t" | continue
     let some name := namesMap[thm]? | continue
+    if brief && refused.contains name then IO.println s!"UNDECIDED\tnot asked, it is refused already\t{thm}\t{mix}"; continue
     let said ← inTime clock seconds (.undecided s!"it stopped, or used up its {seconds} seconds of steps") (apart copies told shipped name mix)
+    unless said matches .same _ do refused := refused.insert name
     IO.println s!"{said.line.replace "\n" " "}\t{thm}\t{mix}"
     idx := idx + 1
     if idx % 8 == 0 then Meta.resetCache
 
-unsafe def runApart (proofs : Name) (shipped : List Name) (seconds : Nat) : IO Unit := do
+unsafe def runApart (brief : Bool) (proofs : Name) (shipped : List Name) (seconds : Nat) : IO Unit := do
   let lines := (← (← IO.getStdin).readToEnd).splitOn "\n"
   -- Avoid spending ~1.5s loading Useless + proofs when no branch-copy lines were queued.
   if !lines.any fun line => (line.splitOn "\t").length == 2 then return ()
@@ -144,16 +147,16 @@ unsafe def runApart (proofs : Name) (shipped : List Name) (seconds : Nat) : IO U
   let _ ← IO.asTask (prio := .dedicated) (watch clock over)
   let context : Core.Context := { fileName := "<mutantkit>", fileMap := default, maxHeartbeats := 0 }
   try
-    let _ ← ((apartAll clock seconds shipped names lines).run' {}).toIO context { env }
+    let _ ← ((apartAll brief clock seconds shipped names lines).run' {}).toIO context { env }
   finally over.set true
 
 end MutantKit.Useless
 
 unsafe def main (args : List String) : IO UInt32 := do
   match args with
-  | [proofs, code, seconds] =>
-    MutantKit.Useless.runApart proofs.toName ((code.splitOn ";").map String.toName) (seconds.toNat?.getD MutantKit.Useless.defaultSeconds)
+  | [how, proofs, code, seconds] =>
+    MutantKit.Useless.runApart (how == "brief") proofs.toName ((code.splitOn ";").map String.toName) (seconds.toNat?.getD MutantKit.Useless.defaultSeconds)
     return 0
   | _ => do
-    IO.eprintln "usage: lean --run Apart.lean <proof module> <code module>[;<code module>...] <seconds>"
+    IO.eprintln "usage: lean --run Apart.lean full|brief <proof module> <code module>[;<code module>...] <seconds>"
     return 2

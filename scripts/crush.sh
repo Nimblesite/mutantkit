@@ -195,11 +195,14 @@ while IFS=$'\t' read -r theorem why; do
   refuse "$theorem" "no answer: the check stopped"
 done < <(cat "$work"/share.*/stopped)
 # A theorem that lets another kind of useless code through is refused whatever such a copy is.
-awk -F'\t' -v all="$family" '$1 != "together" || $3 != "true" { next }
+# When only the verdict is wanted, nothing is asked about one that is refused already.
+: > "$work/apart"
+awk -F'\t' -v all="$family" -v out="$work/apart" 'FILENAME == ARGV[1] { gone[$1] = 1; next } $1 != "together" || $3 != "true" { next }
+  $2 ~ /one side of its branches/ && !all && gone[$4] { print "UNDECIDED\tnot asked, it is refused already\t" $4 "\t" $2 >> out; next }
   $2 ~ /one side of its branches/ { asked[++n] = $4 "\t" $2; of[n] = $4; next }
   { weak[$4] = 1 }
-  END { for (i = 1; i <= n; i++) if (all || !weak[of[i]]) print asked[i] }' "$work/mixes" |
-  "$kit/bin/apart" "$proofs" "${code//,/;}" "$seconds" > "$work/apart"
+  END { for (i = 1; i <= n; i++) if (all || !weak[of[i]]) print asked[i] }' "$work/refused" "$work/mixes" |
+  "$kit/bin/apart" "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}" "$seconds" >> "$work/apart"
 
 : > "$work/open"
 : > "$work/stamped"
