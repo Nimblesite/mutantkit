@@ -11,6 +11,7 @@
 #     --jobs <n>                 how many programs may run at once, each with 1.5 GB of memory; one for each core when it is not said
 #     --events <file.jsonl>      also writes [REPORT-EVENTS] JSONL so `mutantkit report` can score and render proof breaks
 #     --verdicts                 the last lines only need a verdict: nobody asks who catches what a refused theorem misses
+#     --first                    like --verdicts, and no break is tried on a theorem that assumes something: one reason to refuse it is enough
 # src/lean holds the judge. Compiles.lean and Stated.lean read the source. Breaks.lean makes the useless copies, picks the inputs and
 # computes each statement. Holes.lean asks for which inputs a theorem says nothing. Audit.lean says what each proof rests on
 # (`sorry`, an axiom of its own) and whether its statement is about the code at all. Crush.lean lists the theorems (private ones
@@ -22,12 +23,13 @@
 # Exit 0: no theorem is refused. Exit 1: one is. Exit 2: no run, which says nothing about any proof.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--events <file>] [--verdicts]" >&2; exit 2; }
+usage() { echo "usage: crush.sh <proof module> <code module>=<file>[,...] --source <file> [--library <module>=<file>[,...]] [--unfit <module>[,...]] [--answers <folder>] [--seconds <n>] [--jobs <n>] [--events <file>] [--verdicts|--first]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-proofs=$1 code=$2 raw_code=$2 source="" library="" unfit="" answers="" events="" seconds=60 family=yes jobs="" start_ms=0
+proofs=$1 code=$2 raw_code=$2 source="" library="" unfit="" answers="" events="" seconds=60 family=yes first="" jobs="" start_ms=0
 shift 2
 while [ $# -gt 0 ]; do
   if [ "$1" = --verdicts ]; then family="" && shift && continue; fi
+  if [ "$1" = --first ]; then family="" && first=yes && shift && continue; fi
   [ $# -ge 2 ] || usage
   case "$1" in
     --source) source=$2 ;;
@@ -166,9 +168,9 @@ given() {
   while IFS=$'\t' read -r theorem name says; do refuse "$theorem" "it assumes \`$name : $says\`, and nothing in the code makes that true"
   done < <(awk -F'\t' '$1 == "assumes" { print $2 "\t" $3 "\t" $4 }' "$1")
 }
-# When only the verdict is wanted, the cheapest question comes first, and no break is tried on a theorem that it refuses.
+# When one reason is enough, the cheapest question comes first, and no break is tried on a theorem that it refuses.
 cp "$work/theorems" "$work/tried"
-if [ -z "$family" ]; then
+if [ -n "$first" ]; then
   mkdir -p "$work/early"
   audit_ "$work/theorems" "$work/early" "$work/early/notes"
   [ ! -f "$work/early/$proofs.answer" ] || given "$work/early/$proofs.answer"
@@ -205,6 +207,7 @@ mixes() {
 # Lean needs seconds to load the proofs, so a share is worth it from a few theorems on.
 shares=$((($(wc -l < "$work/tried") + 3) / 4))
 [ "$shares" -le "$jobs" ] || shares=$jobs
+[ "$shares" -ge 1 ] || shares=1
 running=()
 for ((share = 0; share < shares; share++)); do
   mkdir "$work/share.$share"
@@ -368,7 +371,7 @@ leaves() {
     done < "$work/left"
   done
 }
-[ -z "$family" ] || given "$answer"
+[ -n "$first" ] || given "$answer"
 # Assumptions that no input ever meets make any statement true, and a list of chosen inputs says nothing about the others
 # [PROVER-ASSUMPTIONS].
 crush --claims --seconds "$seconds" > "$work/claims" || [ -s "$work/claims" ] || { echo "the check of assumptions did not run" >&2; exit 2; }

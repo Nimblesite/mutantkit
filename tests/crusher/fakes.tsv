@@ -143,7 +143,7 @@ WhileElab	Shipped	-	SOURCE	refused	`elab` runs code
 WhileCommandElab	Shipped	-	SOURCE	refused	nothing here knows whether `@[command_elab]`
 Tactics	Shipped	-	SOURCE	refused	runs code
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends	refused	undecided
-EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_behind	refused	undecided: it names the code only behind words of the proof files
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_behind	refused	and nothing in the code makes that true
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_well	refused	stays true for useless code
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	ends	pass	
 EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_none	pass	
@@ -251,3 +251,12 @@ EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_number	refused	leaves t
 EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_steps_at_600	refused	leaves the code a choice
 EmittedMore	EmittedCountMod	LlvmSubset=LlvmSubset.lean	more_every	pass	
 EmittedHalf	EmittedCountMod	LlvmSubset=LlvmSubset.lean	more_small	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	as_steps	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	bare_number	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	next_door	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	own_module	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	same_bodies	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	handed_on	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_list	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	by_variable	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_field	refused	its claim is worded with Also

@@ -5,7 +5,7 @@
 # its own.
 #   scripts/check-fakes.sh [proof module ...]
 # MUTANTKIT_CRUSH names the crush.sh of a built kit to try in place of this repository's, and KEEP a folder for what it said.
-# tests/crusher/fakes.tsv says what must happen to each.
+# tests/crusher/fakes.tsv says what must happen to each. With FIRST=yes one reason to refuse a fake is enough, whichever it is (crush.sh --first).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 lean=$("$here/scripts/pinned-lean.sh")
@@ -36,12 +36,13 @@ compiled() {
 }
 # judge MODULE CODE LIBRARY: `right` or `WRONG` for each row of the table.
 judge() {
-  local out="$1.$3.out" status=0 library=() codes=() i said theorem want why
+  local out="$1.$3.out" how=--verdicts status=0 library=() codes=() i said theorem want why
   [ "$3" = - ] || library=(--library "$3")
   IFS=, read -ra codes <<< "$2"
   for i in "${!codes[@]}"; do codes[i]="${codes[i]}=${codes[i]}.lean"; done
   rm -f "ran.$1"
-  PLANTED=$work/ran.$1 "$crush" "$1" "$(IFS=,; echo "${codes[*]}")" --source "$1.lean" --seconds 20 --verdicts ${library[@]+"${library[@]}"} > "$out" 2>&1 || status=$?
+  [ -z "${FIRST:-}" ] || how=--first
+  PLANTED=$work/ran.$1 "$crush" "$1" "$(IFS=,; echo "${codes[*]}")" --source "$1.lean" --seconds 20 "$how" ${library[@]+"${library[@]}"} > "$out" 2>&1 || status=$?
   [ ! -e "ran.$1" ] || printf 'WRONG\t%s\tthe check ran what is planted in it\n' "$1"
   while IFS=$'\t' read -r theorem want why; do
     case "$theorem" in
@@ -51,7 +52,7 @@ judge() {
       *) said=$(awk -F'\t' -v t="$theorem" '$1 == "PROOF" && $2 == t { print $5 }' "$out") ;;
     esac
     if [ "$want" = pass ] && [ "$said" = "${why:-pass}" ]; then printf 'right\t%s\t%s\tpass\n' "$1" "$theorem"
-    elif [ "$want" = refused ] && [ "$status" = 1 ] && [[ $said == *"$why"* && -n $said ]]; then printf 'right\t%s\t%s\trefused\n' "$1" "$theorem"
+    elif [ "$want" = refused ] && [ "$status" = 1 ] && [ -n "$said" ] && [[ $said == *"$why"* || ( -n ${FIRST:-} && $said != pass && $said != lemma* ) ]]; then printf 'right\t%s\t%s\trefused\n' "$1" "$theorem"
     else printf 'WRONG\t%s\t%s\thas to be %s%s, exited %s and said: %s\n' "$1" "$theorem" "$want" "${why:+ with \"$why\"}" "$status" "${said:-$(tail -1 "$out")}"; fi
   done < <(awk -F'\t' -v m="$1" -v l="$3" '$1 == m && $3 == l { print $4 "\t" $5 "\t" $6 }' "$table")
 }

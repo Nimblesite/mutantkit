@@ -12,7 +12,7 @@ if [ "$1" = --one ]; then
   library=() status=0
   [ -z "${ANSWERS:-}" ] || library=(--answers "$ANSWERS")
   [ "$6" = - ] || library+=(--library "$6")
-  "$crush" "$3" "$5" --source "$4" --seconds "${SECONDS_EACH:-60}" --verdicts --jobs "$JOBS_EACH" ${library[@]+"${library[@]}"} > "$2/$3.log" 2>&1 || status=$?
+  "$crush" "$3" "$5" --source "$4" --seconds "${SECONDS_EACH:-60}" --first --jobs "$JOBS_EACH" ${library[@]+"${library[@]}"} > "$2/$3.log" 2>&1 || status=$?
   printf '%s\t%s\t%s\n' "$SECONDS" "$status" "$3" | tee -a "$2/times"
   exit
 fi

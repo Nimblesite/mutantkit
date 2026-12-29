@@ -81,16 +81,104 @@ def closes (goal : MVarId) (stop : Nat) : MetaM (Option String) := do
 /-- Whether a definition belongs to the machine that runs compiled code: its module says so. A proof file can call its own anything. -/
 def isMachine (env : Environment) (name : Name) : Bool := (codeModuleOf env name).any (·.getRoot == `LlvmSubset)
 
-/-- The definitions of the proof files that lead to `code`, written out. What runs compiled code stays as it is. -/
+/-- Where a definition of the machine that runs a function of a module gets that module, and where the number of the function: in the place
+right before the list of its arguments. Nothing for a definition that runs none, `none` for one that gets a module and has no such place. -/
+def runner? (name : Name) : MetaM (Option (Option (Nat × Nat))) := do
+  let env ← getEnv
+  let some (.defnInfo info) := env.find? name | return none
+  unless isMachine env name do return none
+  forallTelescopeReducing info.type fun xs _ => do
+    let types ← xs.mapM fun x => do whnfR (← inferType x)
+    let some module := types.findIdx? (·.isConstOf `LlvmSubset.Module) | return none
+    let some args := types.findIdx? fun type => type.isAppOfArity ``List 1 && type.appArg!.isConstOf `LlvmSubset.Val | return some none
+    return some (if 0 < args && types[args - 1]!.isConstOf ``Nat then some (module, args - 1) else none)
+
+/-- The definitions of the proof files that lead to `code`, or to something that runs compiled code, written out. What runs compiled code stays as it is. -/
 def spelledOut (code : Option Name) (shipped : Array Name) (e : Expr) : MetaM Expr := do
   let env ← getEnv
+  let runs ← (behind env shipped e).toArray.filterM fun name => return (← runner? name).isSome
   let reaches (name : Name) : Bool :=
     let there := behind env shipped (mkConst name)
-    match code with
+    runs.any there.contains || match code with
     | some code => there.contains code
     | none => there.toList.any fun one => (codeModuleOf env one).any shipped.contains
   let opens (name : Name) : Bool := some name != code && !isMachine env name && (codeModuleOf env name).any (besideCode shipped) && reaches name
   zetaReduce (← Core.betaReduce (← deltaExpand e opens))
+
+/-- Whether something of a proof file or a library is made of the code, or of what runs compiled code, in a way that can't be written out: a
+structure with the claim in a field, say. -/
+partial def hides (shipped : Array Name) (name : Name) (seen : IO.Ref NameSet) : MetaM Bool := do
+  let env ← getEnv
+  if (← seen.get).contains name then return false
+  seen.modify (·.insert name)
+  let some home := codeModuleOf env name | return false
+  if shipped.contains home || (← runner? name).isSome then return true
+  unless besideCode shipped home && !isMachine env name do return false
+  let some info := env.find? name | return false
+  let parts : Array Expr := match info with
+    | .thmInfo _ => #[]
+    | .inductInfo one => #[one.type] ++ (one.ctors.filterMap fun ctor => (env.find? ctor).map ConstantInfo.type).toArray
+    | other => #[other.type] ++ (other.value?.map (#[·])).getD #[]
+  parts.anyM fun part => part.getUsedConstants.anyM fun one => hides shipped one seen
+
+/-- A claim with all that it runs of compiled code worked out: the module is a shipped one, and the number of the function is written as the name
+that the module has for it. Beside it is each function that it runs. An error says what can't be worked out. -/
+partial def workedOut (shipped : Array Name) (e : Expr) : MetaM (Except String (Expr × Array Name)) := do
+  let env ← getEnv
+  let named := e.getUsedConstants
+  for name in named do
+    let some home := codeModuleOf env name | continue
+    if shipped.contains home || isMachine env name || !besideCode shipped home then continue
+    if ← hides shipped name (← IO.mkRef {}) then return .error s!"{name} hides what it says of the code"
+  let known ← IO.mkRef ({} : ExprStructMap Expr)
+  let codes ← IO.mkRef (#[] : Array Name)
+  let nameOf (module : Name) (number : Nat) : MetaM (Option Name) := do
+    let all := ((codeModuleOf env module).bind env.getModuleIdx?).map fun index => env.header.moduleData[index.toNat]!.constNames
+    let is (name : Name) : Bool := name.getPrefix == module.getPrefix && match env.find? name with
+      | some (.defnInfo info) => info.type.isConstOf ``Nat && (info.value.nat? <|> info.value.rawNatLit?) == some number
+      | _ => false
+    return named.find? is <|> (all.getD #[]).find? is
+  let refused {α : Type} (why : String) : ExceptT String MetaM α := ExceptT.mk (pure (.error why))
+  let rec walk (e : Expr) : ExceptT String MetaM Expr := do
+    if let some done := (← known.get)[ExprStructEq.mk e]? then return done
+    let out ← match e with
+      | .app .. => do
+        let args := e.getAppArgs
+        match ← (e.getAppFn.constName?.mapM fun name => runner? name : MetaM _) with
+        | some (some place) =>
+          let some (module, index) := place | refused s!"nobody knows what {e.getAppFn.constName!} runs"
+          let (some from_, some number) := (args[module]?, args[index]?) | refused "it hands on something that runs any function"
+          let .const module' _ := from_ | refused "it runs a module that is not the shipped one"
+          unless (codeModuleOf env module').any shipped.contains do refused "it runs a module that is not the shipped one"
+          let code ← match number with
+            | .const name _ => pure (some name)
+            | other => do
+              if other.hasLooseBVars then refused "it doesn't say which function it runs"
+              let some value ← (do getNatValue? (← whnf other) : MetaM _) | refused "it doesn't say which function it runs"
+              nameOf module' value
+          let some code := code | refused "it runs a function without a name"
+          unless (codeModuleOf env code).any shipped.contains && code.getPrefix == module'.getPrefix do refused "it runs a function without a name"
+          codes.modify fun all => if all.contains code then all else all.push code
+          let mut out := #[]
+          for (arg, i) in args.zipIdx do out := out.push (← if i == module then pure arg else if i == index then pure (mkConst code) else walk arg)
+          return mkAppN e.getAppFn out
+        | _ => return mkAppN (← walk e.getAppFn) (← args.mapM walk)
+      | .const name _ => do
+        if (← (runner? name : MetaM _)).isSome then refused "it hands on something that runs any function"
+        if (codeModuleOf env name).any shipped.contains && (← (getConstInfo name : MetaM _)).type.getAppFn.constName?.any (·.getRoot == `LlvmSubset) then
+          refused s!"it takes {name} out of the module"
+        return e
+      | .lam n t b i => return .lam n (← walk t) (← walk b) i
+      | .forallE n t b i => return .forallE n (← walk t) (← walk b) i
+      | .letE n t v b i => return .letE n (← walk t) (← walk v) (← walk b) i
+      | .mdata d b => return .mdata d (← walk b)
+      | .proj n i b => return .proj n i (← walk b)
+      | _ => return e
+    known.modify (·.insert (ExprStructEq.mk e) out)
+    return out
+  match ← (walk e).run with
+    | .ok out => return .ok (out, ← codes.get)
+    | .error why => return .error why
 
 /-- One run of the shipped code in a claim, `whole`, and what it gets there. -/
 structure Run where
@@ -99,28 +187,22 @@ structure Run where
   head : Expr
   inputs : Array Expr
 
-/-- Runs of `code` in `e`. Compiled code goes by a number, which some definition of the machine gets together with the inputs. -/
-def runsOf (code : Name) (shipped : Array Name) (e : Expr) : MetaM (Array Run) := do
-  let env ← getEnv
+/-- Runs of `code` in `e`. Compiled code goes by a number, in the place where the machine looks for it and nowhere else. -/
+def runsOf (code : Name) (e : Expr) : MetaM (Array Run) := do
   let info ← getConstInfo code
   let numbered := info.type.isConstOf ``Nat
   let arity ← forallTelescope info.type fun xs _ => return xs.size
-  let speaks (e : Expr) : Bool := e.getUsedConstants.any fun name => (codeModuleOf env name).any shipped.contains
   let found ← IO.mkRef #[]
   e.forEach fun part => do
     if part.hasLooseBVars then return
     if !numbered then
       if part.isAppOfArity code arity then found.modify (·.push { whole := part, head := part.getAppFn, inputs := part.getAppArgs })
-    else if part.getAppFn.constName?.any (isMachine env) && part.getAppArgs.any (·.isConstOf code) &&
-        part.getAppArgs.any (·.isConstOf (code.getPrefix ++ `module)) then
-      let some (.defnInfo machine) := env.find? part.getAppFn.constName! | return
-      let full ← forallTelescopeReducing machine.type fun xs _ => return xs.size
-      -- The module, the number and how many steps it may take come first.
-      let isInput (arg : Expr) : MetaM Bool := return !speaks arg && !(← isDefEq (← inferType arg) (mkConst ``Nat))
+    else if let some name := part.getAppFn.constName? then
+      let some (some (module, index)) ← runner? name | return
       let args := part.getAppArgs
-      if args.size != full then return
-      let some first ← (Array.range args.size).findM? fun i => isInput args[i]! | return
-      found.modify (·.push { whole := part, head := mkAppN part.getAppFn (args.extract 0 first), inputs := args.extract first args.size })
+      let full ← forallTelescopeReducing (← getConstInfo name).type fun xs _ => return xs.size
+      unless args.size == full && args[module]!.isConstOf (code.getPrefix ++ `module) && args[index]!.isConstOf code do return
+      found.modify (·.push { whole := part, head := mkAppN part.getAppFn (args.extract 0 (index + 1)), inputs := args.extract (index + 1) args.size })
   return (← found.get).foldl (init := #[]) fun all one => if all.any (·.whole == one.whole) then all else all.push one
 
 /-- The variable that says what an input of the type `type` is: the input itself. The machine reads 64 bits as a signed number, so all of them are
@@ -279,9 +361,11 @@ def provesSame (compiled : Bool) (g r claim : Expr) (xs inputs : Array Expr) (st
 
 /-- The functions of the shipped code that a claim is about, once the definitions of the proof files are written out. Of a compiled module
 those are the numbers that something runs: a claim about how the code looks runs nothing. Beside them: whether it speaks of the code at all. -/
-def functionsOf (shipped : Array Name) (thm : Name) : MetaM (Array Name × Bool) := do
+def functionsOf (shipped : Array Name) (thm : Name) : MetaM (Except String (Array Name × Bool)) := do
   let env ← getEnv
-  let type ← spelledOut none shipped (← getConstInfo thm).type
+  let (type, runs) ← match ← workedOut shipped (← spelledOut none shipped (← getConstInfo thm).type) with
+    | .ok worked => pure worked
+    | .error why => return .error why
   let mut out := #[]
   let mut speaks := false
   for name in namedCode env shipped type do
@@ -291,9 +375,8 @@ def functionsOf (shipped : Array Name) (thm : Name) : MetaM (Array Name × Bool)
     -- A module and the bodies in it do nothing until something runs one by its number.
     let kind := (← getConstInfo name).type
     if kind.getAppFn.constName?.any (·.getRoot == `LlvmSubset) then continue
-    let runs (e : Expr) : Bool := e.getAppFn.constName?.any (isMachine env) && e.getAppArgs.any (·.isConstOf name)
-    if !kind.isConstOf ``Nat || (type.find? runs).isSome then out := out.push name
-  return (out, speaks)
+    if !kind.isConstOf ``Nat || runs.contains name then out := out.push name
+  return .ok (out ++ runs.filter (!out.contains ·), speaks || !runs.isEmpty)
 
 /-- What the author of `thm` has to prove beside it, as `theorem <thm>_only`, where this program finds no proof by itself: whatever else
 meets the claim is `code`. Where the claim assumes something about its inputs, whatever else meets it answers the same on those. -/
@@ -305,9 +388,9 @@ def besideIt (shipped : Array Name) (thm code : Name) : MetaM (Array Expr) := do
   let onInputs (claim : Expr) : MetaM (Array Expr) := forallTelescope claim fun xs rest => do
     let values ← xs.filterM fun x => return !(← isProp (← inferType x))
     let mut out := #[]
-    for run in ← runsOf code shipped rest do
+    for run in ← runsOf code rest do
       unless ← anyInput code values run do continue
-      if ← xs.anyM fun x => return !(← runsOf code shipped (← inferType x)).isEmpty then continue
+      if ← xs.anyM fun x => return !(← runsOf code (← inferType x)).isEmpty then continue
       out := out.push (← withLocalDeclD `g info.type fun g => do
         let there ← mkForallFVars xs (← mkEq (mkAppN g run.inputs) run.whole)
         mkForallFVars #[g] (← mkArrow (claim.replace fun e => if e == real then some g else none) there))
@@ -336,12 +419,12 @@ def plain (values : Array Expr) (e : Expr) : Bool :=
 /-- Code that writes code, such as a line of IR, may write it in many ways that do the same. So what is settled is what a reader makes of
 the text, for every input: `reader text a b = what is meant`, with nothing around it. The reader has to be a library of its own, as the
 machine is that runs compiled code: this answers its name, and whoever signs the claim answers for what it reads. -/
-def readBy (code : Name) (shipped library : Array Name) (values : Array Expr) (rest : Expr) : MetaM (Option Name) := do
+def readBy (code : Name) (library : Array Name) (values : Array Expr) (rest : Expr) : MetaM (Option Name) := do
   let env ← getEnv
   let some (_, left, right) := rest.eq? | return none
-  let runs ← runsOf code shipped rest
+  let runs ← runsOf code rest
   let some run := runs[0]? | return none
-  unless runs.size == 1 && (← runsOf code shipped right).isEmpty && (← anyInput code values run) do return none
+  unless runs.size == 1 && (← runsOf code right).isEmpty && (← anyInput code values run) do return none
   let answers ← whnf (← inferType run.whole)
   let (text, read) ← if answers.isConstOf ``String then pure (run.whole, left) else
     if answers.isAppOfArity ``Option 1 && answers.appArg!.isConstOf ``String && left.isAppOfArity ``Option.map 4 && left.appArg! == run.whole then
@@ -361,17 +444,22 @@ def leavesNone (shipped library : Array Name) (thm code : Name) (stop : Nat) : M
   let info ← getConstInfo code
   unless info.levelParams.isEmpty do return .error "it is about any type"
   -- A definition that runs whatever number it gets does not name the number.
-  let statement ← spelledOut (if info.type.isConstOf ``Nat then none else some code) shipped (← getConstInfo thm).type
+  let numbered := info.type.isConstOf ``Nat
+  let mut statement ← spelledOut (if numbered then none else some code) shipped (← getConstInfo thm).type
+  if numbered then
+    match ← workedOut shipped statement with
+      | .ok (worked, _) => statement := worked
+      | .error why => return .error why
   forallTelescope statement fun xs rest => do
     let values ← xs.filterM fun x => return !(← isProp (← inferType x))
-    let all ← runsOf code shipped rest
-    if let some reader ← readBy code shipped library values rest then
+    let all ← runsOf code rest
+    if let some reader ← readBy code library values rest then
       if values.size == xs.size then return .ok s!"it says for every input what {reader} reads in the text"
     let mut why := "it runs it on no input of its own"
     for run in all do
       unless ← anyInput code values run do why := "it runs it only on inputs that somebody chose"; continue
       -- An assumption about the code itself, or about a value that the claim alone picks, is not one about its input.
-      if ← xs.anyM fun x => return !(← runsOf code shipped (← inferType x)).isEmpty then return .error "it assumes something about its answer"
+      if ← xs.anyM fun x => return !(← runsOf code (← inferType x)).isEmpty then return .error "it assumes something about its answer"
       let headType ← inferType run.head
       let said ← withLocalDeclD `g headType fun g => withLocalDeclD `r headType fun r => do
         let claim := statement.replace fun e => if e == run.head then some g else none
@@ -402,7 +490,11 @@ unsafe def main (args : List String) : IO UInt32 := do
     for thm in thms do
       number := number + 1
       if question != "steps" && number % shares.2 != shares.1 then continue
-      let (functions, speaks) ← tryCatchRuntimeEx (functionsOf shipped thm) fun _ => return (#[], true)
+      let (functions, speaks) ← match ← tryCatchRuntimeEx (functionsOf shipped thm) fun _ => return .error "the check ran out of steps" with
+        | .ok found => pure found
+        | .error why =>
+          if question != "steps" then out.putStrLn s!"choice\t{privateToUserName thm}\tthe code\t{(why.replace "\n" " ").take 200}"
+          continue
       if functions.isEmpty && speaks && question != "steps" then
         out.putStrLn s!"choice\t{privateToUserName thm}\tthe code\tit runs none of it"
       for name in functions do

@@ -25,7 +25,9 @@ The same auditor went at `50997aa`. Four proofs with chosen inputs got through b
 
 `20292bd` let through three more: a range beside chosen inputs (`RangeA`, `RangeB`), and a function type under another name (`RuleA`). In compiled code a range did the same (`EmittedRange`). `554c517`, which caught those, let through claims that skip one input in many: 600 (`SOneN`), every 64th number (`SModN`), 502 to 999 (`SBand`), and a rule for two numbers that is checked only where they are equal (`PairB`). It also refused honest lemmas that name no code. All of them came from trying inputs, so passing no longer depends on that ([PROVER-CHOICE]). All are planted and refused now. This line stays until the auditor has tried again.
 
-`944d164` and `3946e22` let through three claims about compiled code with a wrong number for 501 pieces. Two were full about runs that never reach the code: no steps left (`no_steps`), or one argument too many (`one_too_many`). In the third the author picked what is in memory (`next_five`). A run has to get as far as the code now, and the memory is an input ([PROVER-CHOICE]). The auditor's own three files and five relatives of them are refused. This line stays until the auditor has tried again.
+The auditor tried again what `944d164` and `3946e22` let through about compiled code: runs that never reach the code (`no_steps`, `one_too_many`) and a memory that the author picked (`next_five`). None got through `5331b61`.
+
+Two others did. A claim ran a function without its name where it ran: by the bare number 1 (`bare_number`), or with that number as how many steps another one may take (`as_steps`). So nobody asked about that function, and the claim held for wrong code. Every function that a claim runs is worked out now ([PROVER-CHOICE]). The auditor's files and seven relatives of them are refused. This line stays until the auditor has tried again.
 
 Not solved:
 
@@ -229,6 +231,7 @@ A check that tries inputs finds what it tries. A claim that is exact but for ord
   - A run settles something only if it is of the shipped module, has as many arguments as the function takes, each a number where it takes one, and doesn't end because the steps ran out or the call was wrong. For 64 bits `a.toInt` of any `a : Int64` is every input, because the machine reads them as a signed number. Of any other type it is not.
   - **The memory that it starts from is an input.** A claim that starts from the empty one picks its input, unless the function and all that it calls read and write no memory. An instruction that isn't known to leave memory alone counts as one that uses it.
   - What the proof file puts around the machine that runs it is opened first.
+  - **Every function that a claim runs is asked about,** named or not. The number in the place of the index is worked out, and so is the module. What can't be worked out is refused: a number that is a variable, a module that isn't the shipped one, a body taken out of it, the machine handed on as a value, a structure of the proof file with a run in a field.
 - **Code that writes code,** such as a line of IR, can write the same thing in many ways. So a claim about a text settles what a reader makes of it, for every input: `reader text a b = what is meant`, with nothing around it. The reader has to be in a library, not in the proof file, and the output names it. **Whoever signs answers for that reader:** one that looks away from some input hides it, and the tool doesn't see that.
 
 ### Small changes show what is noticed [PROVER-SMALL]
