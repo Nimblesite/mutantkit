@@ -282,7 +282,7 @@ def solverSeconds : Nat := 60
 /-- Whether Lean can show that `copy` answers what `code` answers, whatever it is given. Such a copy is no broken one: code may ask
 something that changes nothing, as whether a divisor is -1 before it takes a remainder in words that wrap. `hints` are theorems of the
 proof file that may help: that a multiplication can be turned round is one that no tactic finds. -/
-def answersTheSame (shipped : List Name) (code copy : Expr) (hints : List Name := []) : MetaM Bool := do
+def showsTheSame (shipped : List Name) (code copy : Expr) (hints : List Name) : MetaM Bool := do
   let env ← getEnv
   let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (homeOf env at_)) && (env.find? name).any (· matches .defnInfo _)
   let listed := fun (names : List Name) (mark : String) => mark.intercalate (names.map fun name => s!"_root_.{name}")
@@ -305,6 +305,21 @@ def answersTheSame (shipped : List Name) (code copy : Expr) (hints : List Name :
       -- The kernel has the last word.
       addDecl (.thmDecl { name := ← mkFreshUserName `Breaks.theSame, levelParams := [], type := claim, value := proof })
       return true
+
+/-- What `showsTheSame` said, by the claim and the hints: theorems of one file ask about the same copies, and a hard one takes the solver
+its whole time. -/
+initialize saidTheSame : IO.Ref (Std.HashMap (Expr × Expr × List Name) Bool) ← IO.mkRef {}
+
+/-- Whether the copy is shown to answer what the code does. Only a claim about what the files themselves define is remembered: a name that
+was made up on the way can stand for something else the next time. -/
+def answersTheSame (shipped : List Name) (code copy : Expr) (hints : List Name := []) : MetaM Bool := do
+  let env ← getEnv
+  unless (code.getUsedConstants ++ copy.getUsedConstants).all (env.getModuleIdxFor? · |>.isSome) do
+    return ← showsTheSame shipped code copy hints
+  if let some said := (← saidTheSame.get)[(code, copy, hints)]? then return said
+  let said ← showsTheSame shipped code copy hints
+  saidTheSame.modify (·.insert (code, copy, hints) said)
+  return said
 
 /-- Whether a changed recursion went as deep as it may since this was last set to `false`. -/
 initialize wentDeepest : IO.Ref Bool ← IO.mkRef false

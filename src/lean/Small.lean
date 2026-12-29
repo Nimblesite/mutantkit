@@ -16,6 +16,7 @@ shipped code.
 * `UNDECIDED<TAB>theorem<TAB>definition<TAB>change`: nobody catches it, no input that was tried tells it from the shipped code, and nothing
   proves that it is the same: `500 -> 900` for one order number in ten thousand million looks just so.
 
+`full:2/4` tries the third share of four: each change goes to one share, and the counts of the shares add up.
 With `brief` a change that one theorem caught is not tried on the next.
 -/
 open Lean Meta
@@ -23,7 +24,7 @@ open Lean Meta
 namespace MutantKit.Useless
 
 /-- How many inputs each change gets at least, how many at most, and the milliseconds past which it gets no more than it has to. -/
-def fewest : Nat := 400
+def fewest : Nat := 100
 def tries : Nat := 4000
 def patience : Nat := 100
 
@@ -33,6 +34,9 @@ def withoutProofs (e : Expr) : MetaM Expr :=
   Meta.transform e (pre := fun part => do
     if part.isLit || part.isBVar || part.isFVar || part.isSort then return .done part
     if ← isProof part then return .done (mkApp (mkConst ``lcProof) (← inferType part)) else return .continue)
+
+/-- How many changes one round compiles and tries: Lean takes minutes to compile thousands of them at once. -/
+def round : Nat := 500
 
 /-- Whether a definition is data of the machine that runs compiled code, and not a function of a source. -/
 def isData (info : DefinitionVal) : Bool := info.type.isConstOf `LlvmSubset.Func
@@ -59,8 +63,8 @@ def eitherWayInIr (made : Name) (args : Array Expr) : Bool :=
     | _ => false
 
 /-- Data with every small change of it inside, each behind its number: a number one higher or lower, another word of the same kind, two
-neighbours that change places, an entry of a list left out. A module of emitted IR is too long to be written out once for each. -/
-partial def dataChanges (asked e : Expr) : StateRefT (Nat × Array (Nat × String)) MetaM Expr := do
+neighbours that change places, an entry of a list left out. Only those that are `mine` are written out: the others are counted. A module of emitted IR is too long to be written out once for each. -/
+partial def dataChanges (mine : Nat → Bool) (asked e : Expr) : StateRefT (Nat × Array (Nat × String)) MetaM Expr := do
   let type ← inferType e
   let number := (← getNatValue? e).map Int.ofNat <|> (← getIntValue? e)
   if let some n := number then
@@ -79,7 +83,7 @@ partial def dataChanges (asked e : Expr) : StateRefT (Nat × Array (Nat × Strin
       choice type kept s!"{name.getString!} -> {one.getString!}" (mkConst one head.constLevels!)
   let shown := (toString (← ppExpr e)).replace "\n" " " |>.take 80
   let mut new := args
-  for i in [made.numParams:args.size] do new := new.set! i (← dataChanges asked args[i]!)
+  for i in [made.numParams:args.size] do new := new.set! i (← dataChanges mine asked args[i]!)
   let mut out := mkAppN head new
   if name == ``List.cons then return ← choice type out s!"without {shown}" args[2]!
   for i in [made.numParams:args.size - 1] do
@@ -89,6 +93,7 @@ partial def dataChanges (asked e : Expr) : StateRefT (Nat × Array (Nat × Strin
 where
   choice (type kept : Expr) (label : String) (changed : Expr) : StateRefT (Nat × Array (Nat × String)) MetaM Expr := do
     let (at_, _) ← get
+    unless mine at_ do modify (fun (_, all) => (at_ + 1, all)); return kept
     modify fun (_, all) => (at_ + 1, all.push (at_, label.replace "\t" " "))
     return picked asked at_ type changed kept
 
@@ -125,6 +130,14 @@ def shows (mark : IO.Ref Bool) (test : Test) (first : List Nat) (change : Nat) :
     if part * 100 ≥ fewest && (← IO.monoMsNow) > start + patience then return none
     if let some seed ← (List.range 100).findM? fun one => wrong (part * 100 + one) then return some (part * 100 + seed)
   return none
+
+/-- `shows`, and on standard error each change that takes seconds: such a one is behind a check that runs out of time. -/
+def showsIn (what : String) (mark : IO.Ref Bool) (test : Test) (first : List Nat) (change : Change) : IO (Option Nat) := do
+  let start ← IO.monoMsNow
+  let seed ← shows mark test first change.at_
+  let took := (← IO.monoMsNow) - start
+  if took > 2000 then IO.eprintln s!"slow\t{what}\t{change.home}, {change.label}\t{took} ms"
+  return seed
 
 /-- Lets Lean pick inputs out of what the code and the statement compare with, as Breaks.lean does. -/
 def prepare (shipped : List Name) (statement : Expr) (reached : List Name) : MetaM Unit := do
@@ -194,36 +207,32 @@ def provedSame (shipped : List Name) (hints asks : List Name) (change : Change) 
     let some whole ← writtenOut between_ change name | return false
     Breaks.answersTheSame shipped (mkConst name) whole hints
 
-unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theorems hints : List Name) : MetaM Unit := do
-  Breaks.sampleRuns
-  -- The one that the copies set: Lean's interpreter keeps its own, apart from this program's.
-  let mark ← evalExpr (IO.Ref Bool) (← inferType (mkConst ``Breaks.wentDeepest)) (mkConst ``Breaks.wentDeepest) (safety := .unsafe)
+/-- The changes that are `mine` in these definitions, those of data of the machine as one definition that holds them all, and how many
+changes there are in all. -/
+def gathered (reached : NameSet) (mine : Nat → Bool) : MetaM (Array Change × NameMap Expr × Nat) := do
   let env ← getEnv
-  let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (Breaks.homeOf env at_)) &&
-    (env.find? name).any (· matches .defnInfo _) && !env.isProjectionFn name && !isMatcherCore env name
-  let mut about : List (Name × Expr × NameSet) := []
-  for name in theorems do
-    let type := (← getConstInfo name).type
-    let direct := type.getUsedConstants.toList
-    let named := reachedCode env shipped direct
-    about := (name, type, named.filter fun one => ours one) :: about
-  about := about.reverse
-  let reached : NameSet := about.foldl (init := {}) fun all (_, _, some_) => some_.foldl (·.insert ·) all
   let mut changes : Array Change := #[]
   let mut data : NameMap Expr := {}
+  let mut next := 1
   for name in reached do
     let some info ← Breaks.body env name | continue
     if info.type.isConstOf ``Nat && env.contains `LlvmSubset.Module || info.type.isConstOf `LlvmSubset.Module then continue
     if isData info then
-      let (value, _, made) ← (withLocalDeclD `asked (mkConst ``Nat) fun asked => do
-        mkLambdaFVars #[asked] (← dataChanges asked info.value)).run (changes.size + 1, #[])
-      data := data.insert name value
+      let (value, after, made) ← (withLocalDeclD `asked (mkConst ``Nat) fun asked => do
+        mkLambdaFVars #[asked] (← dataChanges mine asked info.value)).run (next, #[])
+      if !made.isEmpty then data := data.insert name value
       changes := changes ++ made.map fun (at_, label) => { at_, home := name, label, value := none }
+      next := after
     else
-      changes := (← changesOf info).foldl (init := changes) fun all (label, value) =>
-        all.push { at_ := all.size + 1, home := name, label, value := some value }
-  IO.eprintln s!"{changes.size} small changes in {reached.size} definitions"
-  if changes.isEmpty then return
+      for (label, value) in ← changesOf info do
+        if mine next then changes := changes.push { at_ := next, home := name, label, value := some value }
+        next := next + 1
+  return (changes, data, next - 1)
+
+/-- What the theorems say of one round of changes. -/
+unsafe def tried (brief : Bool) (since : IO.Ref Nat) (mark : IO.Ref Bool) (shipped hints : List Name) (ours : Name → Bool)
+    (about : List (Name × Expr × NameSet)) (changes : Array Change) (data : NameMap Expr) : MetaM Unit := do
+  let env ← getEnv
   let edited : NameSet := changes.foldl (init := {}) fun all change => all.insert change.home
   let overIr := env.contains `LlvmSubset.Module
   let show_ := fun (name : Name) => (privateToUserName name).toString (escape := false)
@@ -231,12 +240,14 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
   let lets : IO.Ref (List (Name × Change)) ← IO.mkRef []
   for (name, type, named) in about do
     let mine := changes.filter fun change => named.contains change.home
+    let start ← IO.monoMsNow
     let count ← if mine.isEmpty then pure none else withoutModifyingEnv do
       prepare shipped type (named.toList.filter fun one => !overIr || !(env.find? one).any (·.type.isConstOf `LlvmSubset.Module))
       let some (test, _) ← Breaks.computed #[] type | return none
       let copied ← between env (test.getUsedConstants.toList) edited
       -- It can still speak of the code: what the changes are in may run nowhere.
       if copied.isEmpty then return none
+      since.set (← IO.monoMsNow)
       compileCopies copied data changes
       running copied test fun test => do
         let mut first := []
@@ -244,13 +255,14 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
         for change in mine do
           if brief && (← caught.get).contains change.at_ then continue
           since.set (← IO.monoMsNow)
-          match ← shows mark test first change.at_ with
+          match ← showsIn (show_ name) mark test first change with
           | some seed =>
             first := (seed :: first.erase seed).take 40
             count := count + 1
             caught.modify fun all => if all.contains change.at_ then all else all.insert change.at_ name
           | none => lets.modify ((name, change) :: ·)
         return some count
+    IO.eprintln s!"small\t{show_ name}\t{mine.size}\t{(← IO.monoMsNow) - start} ms"
     match count with
     | some count => IO.println s!"SMALL\t{show_ name}\t{mine.size}\t{count}"
     | none =>
@@ -271,11 +283,13 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
       let some (test, _) ← Breaks.computed #[] claim | return
       let copied ← between env (test.getUsedConstants.toList) edited
       if copied.isEmpty then return
+      since.set (← IO.monoMsNow)
       compileCopies copied data changes
       running copied test fun test => do
         for change in left do
           since.set (← IO.monoMsNow)
-          if (← shows mark test [] change.at_).isSome then told.modify ((change.at_, name) :: ·)
+          if (← showsIn (show_ name) mark test [] change).isSome then told.modify ((change.at_, name) :: ·)
+  IO.eprintln s!"{missed.size} of {changes.size} changes caught by nobody"
   let told ← told.get
   let mut undecided : Std.HashSet Nat := {}
   for change in missed do
@@ -290,11 +304,43 @@ unsafe def small (brief : Bool) (since : IO.Ref Nat) (shipped : List Name) (theo
     else if undecided.contains change.at_ then IO.println s!"UNDECIDED\t{show_ name}\t{show_ change.home}\t{change.label}"
     else if told.any fun (at_, named) => at_ == change.at_ && (about.find? (·.1 == name)).any (·.2.1.getUsedConstants.contains named) then IO.println s!"THROUGH\t{show_ name}\t{show_ change.home}\t{change.label}"
 
+/-- Every change of this share, in rounds. -/
+unsafe def small (brief : Bool) (share shares : Nat) (since : IO.Ref Nat) (shipped : List Name) (theorems hints : List Name) : MetaM Unit := do
+  Breaks.sampleRuns
+  -- The one that the copies set: Lean's interpreter keeps its own, apart from this program's.
+  let mark ← evalExpr (IO.Ref Bool) (← inferType (mkConst ``Breaks.wentDeepest)) (mkConst ``Breaks.wentDeepest) (safety := .unsafe)
+  let env ← getEnv
+  let ours := fun name => (env.getModuleIdxFor? name).any (fun at_ => shipped.contains (Breaks.homeOf env at_)) &&
+    (env.find? name).any (· matches .defnInfo _) && !env.isProjectionFn name && !isMatcherCore env name
+  let mut about : List (Name × Expr × NameSet) := []
+  for name in theorems do
+    let type := (← getConstInfo name).type
+    let direct := type.getUsedConstants.toList
+    let named := reachedCode env shipped direct
+    about := (name, type, named.filter fun one => ours one) :: about
+  about := about.reverse
+  let reached : NameSet := about.foldl (init := {}) fun all (_, _, some_) => some_.foldl (·.insert ·) all
+  let all := (← gathered reached fun _ => false).2.2
+  if share == 0 then IO.eprintln s!"{all} small changes in {reached.size} definitions"
+  let rounds := (all / shares + round) / round
+  for one in [0:rounds] do
+    since.set (← IO.monoMsNow)
+    let (changes, data, _) ← gathered reached fun at_ => at_ % (shares * rounds) == share + shares * one
+    unless changes.isEmpty do tried brief since mark shipped hints ours about changes data
+    (← IO.getStdout).flush
+
 end MutantKit.Useless
 
 unsafe def main (args : List String) : IO UInt32 := do
   let how :: proofs :: code :: wanted := args
-    | IO.eprintln "usage: small full|brief <proof module> <code module>[;<code module>...] <theorem>..."; return 2
+    | IO.eprintln "usage: small full|brief[:<share>/<shares>] <proof module> <code module>[;<code module>...] <theorem>..."; return 2
+  let (how, share, shares) : String × Nat × Nat := match how.splitOn ":" with
+    | [how] => (how, 0, 1)
+    | [how, part] => match (part.splitOn "/").map String.toNat? with
+      | [some share, some shares] => (how, share, shares)
+      | _ => (how, 0, 0)
+    | _ => (how, 0, 0)
+  if share ≥ shares then IO.eprintln "small: the share is not one of the shares"; return 2
   initSearchPath (← findSysroot)
   enableInitializersExecution
   let since ← IO.mkRef (← IO.monoMsNow)
@@ -308,7 +354,7 @@ unsafe def main (args : List String) : IO UInt32 := do
       let hints ← names.toList.filterM fun name => do
         if !(env.find? name).any (·.type.getForallBody.isEq) || name.isInternalDetail then return false
         return (← collectAxioms name).all [``propext, ``Classical.choice, ``Quot.sound].contains
-      MutantKit.Useless.small (how == "brief") since (Breaks.definitions code) theorems hints
+      MutantKit.Useless.small (how == "brief") share shares since (Breaks.definitions code) theorems hints
       return []
   catch e =>
     -- Lean would wait for the watch before it says anything.

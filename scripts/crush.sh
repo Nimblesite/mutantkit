@@ -347,8 +347,19 @@ settle
 : > "$work/small"
 sort "$work/theorems" | comm -23 - <(cut -f1 "$work/refused" | sort -u) > "$work/standing"
 if [ -s "$work/standing" ]; then
-  tr '\n' '\0' < "$work/standing" | xargs -0 "$kit/bin/small" full "$proofs" "${code//,/;}" > "$work/small" 2> "$work/small.err" ||
-    { tail -3 "$work/small.err" >&2; echo "the check of small changes did not run" >&2; exit 2; }
+  running=()
+  for ((share = 0; share < jobs; share++)); do
+    { tr '\n' '\0' < "$work/standing" | xargs -0 bash -c 'status=0; "$0" "$@" || status=$?; [ "$status" -ne 3 ] || echo STOPPED; [ "$status" -eq 0 ] || [ "$status" -eq 3 ]' \
+      "$kit/bin/small" "full:$share/$jobs" "$proofs" "${code//,/;}"; } > "$work/small.$share" 2> "$work/small.err.$share" & running+=($!)
+  done
+  for ((share = 0; share < jobs; share++)); do
+    wait "${running[share]}" || { tail -3 "$work/small.err.$share" >&2; echo "the check of small changes did not run" >&2; exit 2; }
+    # What was not tried was not caught: nobody knows what these theorems say of it.
+    ! grep -x STOPPED "$work/small.$share" > /dev/null ||
+      while read -r theorem; do refuse "$theorem" "undecided: the check of small changes stopped: $(tail -1 "$work/small.err.$share")"; done < "$work/standing"
+  done
+  awk -F'\t' '$1 != "SMALL" { print; next } !seen[$2]++ { order[++n] = $2 } { made[$2] += $3; caught[$2] += $4 }
+    END { for (i = 1; i <= n; i++) print "SMALL\t" order[i] "\t" made[order[i]] "\t" caught[order[i]] }' "$work"/small.[0-9]* > "$work/small"
   awk -F'\t' '$1 == "THROUGH" { print "  LET THROUGH " $2 ": " $3 ", " $4 ", and no theorem here catches it" }
     $1 == "LETS" { print "  LETS " $2 ": " $3 ", " $4 ", caught by " $5 }
     $1 == "UNDECIDED" { print "  UNDECIDED " $2 ": " $3 ", " $4 ", nobody catches it, and nothing proves that it is the same code" }

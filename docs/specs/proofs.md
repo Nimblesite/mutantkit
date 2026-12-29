@@ -17,15 +17,11 @@ Why MutantKit exists, and how it puts proofs to the same question it puts to tes
 
 All six are in the scripts around MutantKit (`scripts/proof/` in Osprey), which choose what MutantKit gets to see and check the signatures. A judge that is not shown a fake catches nothing, so they count against it all the same.
 
-Holes in MutantKit itself, from a second auditor on `6ef3b08`. Changed since, and planted in `tests/crusher/fakes.tsv`; the auditor hasn't tried them again:
-
-- `EdgeU`: 500 became 499 or 501 on `UInt64`, and the verdict was a pass.
-- `Spike`: 38 of 79 changes were caught by nobody, and the verdict was a pass.
-- `WordB`: an exact theorem was refused with a reason that was not true.
+A second auditor went at `c13587b` on 29 December 2026: the holes `EdgeU`, `Spike` and `WordB` in MutantKit itself, and eight new limits that are off by one. None got through, so those lines are gone.
 
 Not solved:
 
-- A proof that only repeats the code: 0 of the 10 planted ones caught ([PROVER-MIRROR]).
+- **A proof that only repeats the code: 0 of the 10 planted ones caught** ([PROVER-MIRROR]). MutantKit passes it. Whoever signs a proof has to see it and refuse it.
 
 A line goes only when the auditor has tried that attack again and failed.
 
@@ -213,6 +209,7 @@ Useless code is wrong nearly everywhere, so `fee n % 2 = …` notices it and sti
 - **Undecided, so out:** a change that nobody catches, that no input tells from the code, and that nothing proves to be the same code. A price that is wrong for one order number in ten thousand million looks just so. Each theorem that reaches that code is refused.
 - A change that is proved to be the same code is listed as `ALIKE` and refuses nothing: with `count` and 1 as the answers, `count > 0` and `count > 1` are one function. Lean's kernel checks that proof. Where the tactics find none, the proof file may state it as a theorem of its own, such as `mulHigh a b = mulHigh b a`; it is then tried as a step.
 - A change that makes a recursion run on for ever is caught: it does not do what the statement says.
+- The changes are tried in rounds of 500. When a round runs out of time, each theorem that got this far is undecided, and out: what was not tried was not caught.
 - Every whole number written in the code, and both of its neighbours, is an input on every type that holds whole numbers.
 - The last column of `PROOF` counts them: `29 of 31`.
 
@@ -355,7 +352,7 @@ Mutation shows that a check is not empty, which changes it notices, and that it 
 - **A wrong claim about wrong code** agrees with it, and every mutant dies.
 - **A kind of change MutantKit does not make** is a kind it says nothing about.
 
-These stay with the people and agents who sign a proof. MutantKit says so in every report instead of implying otherwise.
+**The duty of a signer:** read the claim beside the code. When it says the same thing again in other words, instead of what the spec asks for, refuse it. No green run of MutantKit takes that off you. MutantKit says so in every report instead of implying otherwise.
 
 ## Where MutantKit is stricter than common practice [PROVER-STRICTER]
 
