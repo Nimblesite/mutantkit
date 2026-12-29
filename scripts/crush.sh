@@ -202,8 +202,9 @@ fi
   /^VERDICT / { sub(/:$/, "", $2); print $2 "\t" made[$2] + 0 "\t" caught[$2] + 0 "\t" ($0 ~ /NAMES NO/ ? "none" : "") }' "$work/second" > "$work/second.counts"
 # Osprey's audit: what each theorem rests on, and whether it says anything about the code [PROVER-REAL]. A theorem that any break
 # made false does, and one that cannot be decided is refused already: for neither does the audit look for a proof that holds without
-# the code, which can take Lean's kernel all day.
-{ awk -F'\t' '$1 == "breaks" && $4 > 0 { print $2 }' "$work/mixes.err"; awk -F'\t' '$3 > 0 { print $1 }' "$work/second.counts"; awk -F'\t' '$2 ~ /^undecided/ { print $1 }' "$work/refused"; } | sort -u > "$work/settled"
+# the code, which can take Lean's kernel all day. When only the verdict is wanted, it does not look at any theorem that is refused.
+{ [ -n "$family" ] || cut -f1 "$work/refused"
+  awk -F'\t' '$1 == "breaks" && $4 > 0 { print $2 }' "$work/mixes.err"; awk -F'\t' '$3 > 0 { print $1 }' "$work/second.counts"; awk -F'\t' '$2 ~ /^undecided/ { print $1 }' "$work/refused"; } | sort -u > "$work/settled"
 status=0
 PROOF_GUARD_SETTLED=$work/settled PROOF_GUARD_LEMMAS=$work/answers PROOF_GUARD_CLAIMS=1 "$kit/bin/audit" "proves:$proofs:$code:$library:$unfit" > "$work/notes" 2> "$work/audit" || status=$?
 if [ "$status" -gt 1 ] || { [ "$status" = 1 ] && ! grep -q '^crush: ' "$work/audit"; }; then tail -3 "$work/audit" >&2; echo "the audit did not run" >&2; exit 2; fi
