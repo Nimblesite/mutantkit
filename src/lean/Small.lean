@@ -29,7 +29,7 @@ def tries : Nat := 4000
 def patience : Nat := 100
 
 /-- How many milliseconds all rounds together get. Past it the program ends, and what it was asked about is undecided. -/
-def whole : Nat := 540000
+def whole : Nat := 420000
 
 /-- The expression with nothing left of its proofs but what they show. A proof about the shipped code need not fit the changed one, and
 no proof runs. -/
