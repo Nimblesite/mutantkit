@@ -57,10 +57,10 @@ fi
 mkdir -p "$1"
 folder=$(cd "$1" && pwd) jobs=$2
 shift 2
-apart="unshare --mount --pid --fork --kill-child --net --ipc --uts"
-if $apart --user --map-root-user true 2> /dev/null; then walls="$apart --user --map-root-user"
-elif $apart true 2> /dev/null; then walls=$apart
-elif sudo -n $apart true 2> /dev/null; then walls="sudo -n $apart"
+apart=(unshare --mount --pid --fork --kill-child --net --ipc --uts)
+if "${apart[@]}" --user --map-root-user true 2> /dev/null; then walls="${apart[*]} --user --map-root-user"
+elif "${apart[@]}" true 2> /dev/null; then walls="${apart[*]}"
+elif sudo -n "${apart[@]}" true 2> /dev/null; then walls="sudo -n ${apart[*]}"
 else echo "nothing here can shut in the code that a library runs while Lean compiles it: unshare needs root, sudo or user namespaces" >&2; exit 2; fi
 export walls
 sysroot=$(cd "$(lean --print-prefix)" && pwd -P)

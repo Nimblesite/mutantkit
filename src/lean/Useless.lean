@@ -159,6 +159,10 @@ def oneWay (term : Expr) : MetaM (List Expr) := do
 partial def ends (term : Expr) : MetaM (List Expr) := do
   if let .lam name type body info := term then
     return ← withLocalDecl name info type fun one => do (← ends (body.instantiate1 one)).mapM (mkLambdaFVars #[one])
+  if let .letE name type val body nondep := term then
+    return ← withLetDecl name type val (nondep := nondep) fun one => do
+      return (← ends (body.instantiate1 one)).map fun res =>
+        if res.containsFVar one.fvarId! then .letE name type val (res.abstract #[one]) nondep else res
   let some ways ← sides term | return [term]
   return (← ways.mapM ends).flatten
 
@@ -166,6 +170,10 @@ partial def ends (term : Expr) : MetaM (List Expr) := do
 partial def oneEnd (term : Expr) (top : Bool := true) : MetaM (List Expr) := do
   if let .lam name type body info := term then
     return ← withLocalDecl name info type fun one => do (← oneEnd (body.instantiate1 one) top).mapM (mkLambdaFVars #[one])
+  if let .letE name type val body nondep := term then
+    return ← withLetDecl name type val (nondep := nondep) fun one => do
+      return (← oneEnd (body.instantiate1 one) top).map fun res =>
+        if res.containsFVar one.fvarId! then .letE name type val (res.abstract #[one]) nondep else res
   if (← sides term).isNone then
     if top then return []
     let env ← getEnv

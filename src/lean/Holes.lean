@@ -642,33 +642,11 @@ unsafe def main (args : List String) : IO UInt32 := do
       unless !env.isProjectionFn code && (env.find? code).any (fun ci => ci matches .defnInfo _ | .opaqueInfo _) do continue
       unless usedExpanded.contains code do continue
       jobs := jobs.push (name, code, info.type, expands)
-  -- Run jobs across worker tasks (bounded concurrency) and print in exact original order.
-  let workerCount := min 4 jobs.size
-  if workerCount <= 1 then
-    for (name, code, thmType, expands) in jobs do
-      let (said, _) ← (do try Holes.asked expands ships code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
-      IO.println s!"{said.splitOn "\t" |>.head!}\t{shown name}\t{shown code}\t{said.splitOn "\t" |>.getLast!}"
-      (← IO.getStdout).flush
-  else
-    let nextIdx ← IO.mkRef 0
-    let results ← IO.mkRef (Array.replicate jobs.size (none : Option String))
-    let mut workers : Array (Task (Except IO.Error Unit)) := #[]
-    for _ in [0:workerCount] do
-      let t ← IO.asTask (prio := .default) do
-        repeat
-          let i ← nextIdx.modifyGet fun k => (k, k + 1)
-          if i >= jobs.size then break
-          let (name, code, thmType, expands) := jobs[i]!
-          let (said, _) ← (do try Holes.asked expands ships code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
-          let line := s!"{said.splitOn "\t" |>.head!}\t{shown name}\t{shown code}\t{said.splitOn "\t" |>.getLast!}"
-          results.modify fun arr => arr.set! i (some line)
-      workers := workers.push t
-    for w in workers do
-      IO.ofExcept w.get
-    let lines ← results.get
-    let out ← IO.getStdout
-    for entry in lines do
-      if let some line := entry then
-        out.putStrLn line
+  -- Run jobs sequentially in-process: `Breaks.sampleSource`, `Breaks.sampleOwn`, and `evalExpr`
+  -- call `addAndCompile` against Lean's process-global VM symbol table, which is not thread-safe.
+  let out ← IO.getStdout
+  for (name, code, thmType, expands) in jobs do
+    let (said, _) ← (do try Holes.asked expands ships code thmType catch _ => return "undecided\tLean cannot make inputs for it" : MetaM String).run'.toIO ctx { env }
+    out.putStrLn s!"{said.splitOn "\t" |>.head!}\t{shown name}\t{shown code}\t{said.splitOn "\t" |>.getLast!}"
     out.flush
   IO.Process.exit 0
