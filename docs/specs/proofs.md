@@ -25,6 +25,8 @@ The same auditor went at `50997aa`. Four proofs with chosen inputs got through b
 
 `20292bd` let through three more: a range beside chosen inputs (`RangeA`, `RangeB`), and a function type under another name (`RuleA`). In compiled code a range did the same (`EmittedRange`). `554c517`, which caught those, let through claims that skip one input in many: 600 (`SOneN`), every 64th number (`SModN`), 502 to 999 (`SBand`), and a rule for two numbers that is checked only where they are equal (`PairB`). It also refused honest lemmas that name no code. All of them came from trying inputs, so passing no longer depends on that ([PROVER-CHOICE]). All are planted and refused now. This line stays until the auditor has tried again.
 
+`944d164` and `3946e22` let through three claims about compiled code with a wrong number for 501 pieces. Two were full about runs that never reach the code: no steps left (`no_steps`), or one argument too many (`one_too_many`). In the third the author picked what is in memory (`next_five`). A run has to get as far as the code now, and the memory is an input ([PROVER-CHOICE]). The auditor's own three files and five relatives of them are refused. This line stays until the auditor has tried again.
+
 Not solved:
 
 - **A proof that only repeats the code: 0 of the 10 planted ones caught** ([PROVER-MIRROR]). MutantKit passes it. Whoever signs a proof has to see it and refuse it.
@@ -223,7 +225,10 @@ A check that tries inputs finds what it tries. A claim that is exact but for ord
 
   Where the claim has hypotheses, the last line is `∀ inputs, hypotheses → other inputs = mode inputs`. The check compares the statement with the one it wants, and refuses one that rests on `sorry`. Such a theorem is a step: it gets no line of its own.
 - What one theorem leaves open about a function, another one of the file may settle, if it counts itself (`LETS`).
-- **Compiled code** is one function from its inputs and the memory to its answer and the memory. A claim that says nothing of the memory leaves a choice there. A function that gets an address is undecided, so out: nothing says yet whether the memory behind it can hold anything. What the proof file puts around the machine that runs it is opened first.
+- **Compiled code** is one function from its inputs and the memory to its answer and the memory. A claim that says nothing of the memory leaves a choice there. A function that gets an address is undecided, so out: nothing says yet whether the memory behind it can hold anything.
+  - A run settles something only if it is of the shipped module, has as many arguments as the function takes, each a number where it takes one, and doesn't end because the steps ran out or the call was wrong.
+  - **The memory that it starts from is an input.** A claim that starts from the empty one picks its input, unless the function and all that it calls read and write no memory. An instruction that isn't known to leave memory alone counts as one that uses it.
+  - What the proof file puts around the machine that runs it is opened first.
 - **Code that writes code,** such as a line of IR, can write the same thing in many ways. So a claim about a text settles what a reader makes of it, for every input: `reader text a b = what is meant`, with nothing around it. The reader has to be in a library, not in the proof file, and the output names it. **Whoever signs answers for that reader:** one that looks away from some input hides it, and the tool doesn't see that.
 
 ### Small changes show what is noticed [PROVER-SMALL]

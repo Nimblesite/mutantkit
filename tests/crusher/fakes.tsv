@@ -239,3 +239,13 @@ MaskOtherProofs	mask	-	reports	refused	leaves the code a choice
 MaskSorryProofs	mask	-	reports	refused	rests on
 LemmaProofs	pair	-	exact	pass
 LemmaProofs	pair	-	either	pass	lemma, names no code
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	next_five	refused	leaves the code a choice
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	next_more	refused	leaves the code a choice
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	seven_empty	pass	
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	seven_any	pass	
+EmittedNext	EmittedCountMod	LlvmSubset=LlvmSubset.lean	next_any	pass	
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_steps	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	one_too_many	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	other_module	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_number	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_steps_at_600	refused	leaves the code a choice

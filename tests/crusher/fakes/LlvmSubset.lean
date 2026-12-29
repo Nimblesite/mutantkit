@@ -15,6 +15,7 @@ inductive Instr where
   | add (reg one other : Nat)
   | icmp (reg : Nat) (pred : Pred) (ty : Ty) (one other : Nat)
   | select (reg condition whenTrue whenFalse : Nat)
+  | last (reg : Nat)
 inductive Term where
   | ret (reg : Option Nat)
 structure Block where
@@ -30,28 +31,31 @@ structure St where
   deriving DecidableEq
 def St.empty : St := ⟨[]⟩
 inductive Fault where
-  | noFunction | noBlock | noValue
+  | noFunction | noBlock | noValue | fuel | badArguments
   deriving DecidableEq
 def get (known : List (Nat × Val)) (reg : Nat) : Except Fault Val := match known.lookup reg with | some value => .ok value | none => .error .noValue
-def steps : List Instr → List (Nat × Val) → Except Fault (List (Nat × Val))
+def steps (past : List Int) : List Instr → List (Nat × Val) → Except Fault (List (Nat × Val))
   | [], known => .ok known
-  | .const reg value :: rest, known => steps rest ((reg, .int value) :: known)
+  | .const reg value :: rest, known => steps past rest ((reg, .int value) :: known)
   | .add reg one other :: rest, known => match get known one, get known other with
-    | .ok (.int a), .ok (.int b) => steps rest ((reg, .int (a + b)) :: known)
+    | .ok (.int a), .ok (.int b) => steps past rest ((reg, .int (a + b)) :: known)
     | _, _ => .error .noValue
   | .icmp reg pred (.int bits) one other :: rest, known => match get known one, get known other, bits with
-    | .ok (.int a), .ok (.int b), 64 => steps rest ((reg, .int (if (match pred with | .eq => decide (a = b) | .sgt => decide (a > b)) then 1 else 0)) :: known)
+    | .ok (.int a), .ok (.int b), 64 => steps past rest ((reg, .int (if (match pred with | .eq => decide (a = b) | .sgt => decide (a > b)) then 1 else 0)) :: known)
     | _, _, _ => .error .noValue
   | .select reg condition whenTrue whenFalse :: rest, known => match get known condition with
     | .ok (.int a) => match get known (if a = 0 then whenFalse else whenTrue) with
-      | .ok value => steps rest ((reg, value) :: known)
+      | .ok value => steps past rest ((reg, value) :: known)
       | .error why => .error why
     | _ => .error .noValue
-def runFn (m : Module) (_fuel index : Nat) (args : List Val) (st : St) : Except Fault (Val × St) := match m.funcs[index]? with
+  | .last reg :: rest, known => match past with
+    | value :: _ => steps past rest ((reg, .int value) :: known)
+    | [] => .error .noValue
+def runFn (m : Module) (fuel index : Nat) (args : List Val) (st : St) : Except Fault (Val × St) := if fuel = 0 then .error .fuel else match m.funcs[index]? with
   | none => .error .noFunction
   | some f => match f.blocks with
     | [] => .error .noBlock
-    | entry :: _ => match steps entry.body (entry.params.zip args) with
+    | entry :: _ => if entry.params.length ≠ args.length then .error .badArguments else match steps st.written entry.body (entry.params.zip args) with
       | .error why => .error why
       | .ok known => match entry.term with
         | .ret none => .ok (.int 0, st)

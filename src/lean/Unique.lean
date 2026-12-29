@@ -111,7 +111,8 @@ def runsOf (code : Name) (shipped : Array Name) (e : Expr) : MetaM (Array Run) :
     if part.hasLooseBVars then return
     if !numbered then
       if part.isAppOfArity code arity then found.modify (·.push { whole := part, head := part.getAppFn, inputs := part.getAppArgs })
-    else if part.getAppFn.constName?.any (isMachine env) && part.getAppArgs.any (·.isConstOf code) then
+    else if part.getAppFn.constName?.any (isMachine env) && part.getAppArgs.any (·.isConstOf code) &&
+        part.getAppArgs.any (·.isConstOf (code.getPrefix ++ `module)) then
       let some (.defnInfo machine) := env.find? part.getAppFn.constName! | return
       let full ← forallTelescopeReducing machine.type fun xs _ => return xs.size
       -- The module, the number and how many steps it may take come first.
@@ -130,8 +131,32 @@ def source (values : Array Expr) (value : Expr) (flag : Bool) : MetaM (Option Ex
   let answers (given : Name) (number : Int) : MetaM Bool := isDefEq (value.replaceFVar one (mkConst given)) (toExpr number)
   return if (← answers ``true 1) && (← answers ``false 0) then some one else none
 
+/-- The numbers of the functions that an instruction in `e` calls. Nothing when it calls one that has no number there. -/
+partial def callsIn (e : Expr) : Option (List Nat) := do
+  if e.isAppOf `LlvmSubset.Instr.call then
+    let callee ← e.getAppArgs[1]?
+    guard (callee.isAppOfArity `LlvmSubset.Callee.fn 1)
+    return [← callee.appArg!.nat? <|> callee.appArg!.rawNatLit?]
+  e.getAppArgs.toList.foldlM (init := []) fun all one => return all ++ (← callsIn one)
+
+/-- Function number `at_` of a compiled module, and each one that it calls, as the module holds them. Nothing when one of them is not there to
+be read, or is called by an address. -/
+partial def bodies (env : Environment) (module : Name) (at_ : Nat) (known : List Nat := []) : Option (List Nat) := do
+  if known.contains at_ then return known
+  let listed ← (← env.find? (module ++ `module)).value?
+  let (_, all) ← (← listed.getAppArgs[0]?).listLit?
+  let body ← match ← all[at_]? with
+    | .const name _ => (← env.find? name).value?
+    | other => some other
+  -- What reads or writes no memory and asks nobody else. Any other instruction may.
+  let quiet := ["const", "add", "cast", "bin", "binNoWrap", "orDisjoint", "truncNoWrap", "sameSign", "inRange", "ovf", "extract", "undef", "insert",
+    "icmp", "fcmp", "frem", "select", "call"]
+  guard <| body.getUsedConstants.all fun name => name.getPrefix != `LlvmSubset.Instr || quiet.contains name.getString!
+  (← callsIn body).foldlM (init := at_ :: known) fun known one => bodies env module one known
+
 /-- Whether what a run gets can be everything that the function can get: a variable of the claim in each place, and no variable twice.
-What an address of compiled code points to is in the state, and nobody knows whether that can be anything, so an address is none. -/
+Compiled code gets the memory too, so that is a variable of the claim, or the function reads none. What an address points to is in the memory,
+and nobody knows whether that can be anything, so an address is none. -/
 def anyInput (code : Name) (values : Array Expr) (run : Run) : MetaM Bool := do
   let env ← getEnv
   let mut places : Array Expr := #[]
@@ -144,13 +169,19 @@ def anyInput (code : Name) (values : Array Expr) (run : Run) : MetaM Bool := do
       left ← whnf left.appArg!
     unless left.isAppOfArity ``List.nil 1 do return false
     let some at_ ← getNatValue? ((← getConstInfo code).value!) | return false
-    types := ((Breaks.signature env code.getPrefix at_).getD []).toArray
-    if places.isEmpty then return true
+    -- With an argument too many or too few no run gets as far as the code.
+    let some takes := Breaks.signature env code.getPrefix at_ | return false
+    types := takes.toArray
+    unless types.size == places.size do return false
+    let around := run.inputs.extract 1 run.inputs.size
+    unless (!around.isEmpty && around.all values.contains) || (bodies env code.getPrefix at_).isSome do return false
+    places := places ++ around.filter values.contains
   else places := run.inputs
   let mut seen : Array Expr := #[]
   for (place, i) in places.zipIdx do
-    let value := if place.isAppOfArity `LlvmSubset.Val.int 1 then place.appArg! else place
-    let some one ← source values value (types[i]? == some "i1") | return false
+    let whole := place.isAppOfArity `LlvmSubset.Val.int 1
+    if whole && !(types[i]?.any fun type => type.startsWith "i" && (type.drop 1).isNat) then return false
+    let some one ← source values (if whole then place.appArg! else place) (types[i]? == some "i1") | return false
     if seen.contains one then return false
     seen := seen.push one
   return true
@@ -204,14 +235,23 @@ def instances (g : Expr) (inputs answers : Array Expr) (claim : Expr) : MetaM (A
 
 /-- `y = z` for every input that `run` names, out of what the claim says of any two functions `g` and `r`: a proof that the kernel takes,
 or why there is none. `xs` are the values and the assumptions of the claim. -/
-def provesSame (g r claim : Expr) (xs inputs : Array Expr) (stop : Nat) : MetaM (Except String String) := do
+def provesSame (compiled : Bool) (g r claim : Expr) (xs inputs : Array Expr) (stop : Nat) : MetaM (Except String String) := do
   let answers := #[mkAppN g inputs, mkAppN r inputs]
   let mut facts := #[]
   for (other, itself) in [(g, claim), (r, claim.replaceFVar g r)] do
     for fact in ← instances other inputs answers itself do unless facts.contains fact do facts := facts.push fact
   if facts.isEmpty then return .error "it says nothing of its answer"
-  let goal ← facts.foldrM (fun one rest => mkArrow one rest) (← mkEq answers[0]! answers[1]!)
   let kind ← inferType answers[0]!
+  let mut wanted ← mkEq answers[0]! answers[1]!
+  if compiled then
+    let some (fault, _) := (← whnf kind).app2? ``Except | return .error "it does not say whether the run ends"
+    unless fault.isConstOf `LlvmSubset.Fault do return .error "it does not say whether the run ends"
+    -- A run that these stop ends before the code does, so it says nothing about the code.
+    for stop in [`fuel, `badArguments, `noFunction, `noBlock, `unsupported] do
+      if (← getEnv).contains (`LlvmSubset.Fault ++ stop) then
+        let stopped ← mkAppOptM ``Except.error #[none, (← whnf kind).appArg!, some (mkConst (`LlvmSubset.Fault ++ stop))]
+        wanted := mkAnd wanted (mkNot (← mkEq answers[0]! stopped))
+  let goal ← facts.foldrM (fun one rest => mkArrow one rest) wanted
   -- The two answers are two values of which nothing else is known.
   let shown ← withLocalDeclD `y kind fun y => withLocalDeclD `z kind fun z => do
     let body := goal.replace fun e => if e == answers[0]! then some y else if e == answers[1]! then some z else none
@@ -329,7 +369,7 @@ def leavesNone (shipped library : Array Name) (thm code : Name) (stop : Nat) : M
       let headType ← inferType run.head
       let said ← withLocalDeclD `g headType fun g => withLocalDeclD `r headType fun r => do
         let claim := statement.replace fun e => if e == run.head then some g else none
-        provesSame g r claim xs run.inputs stop
+        provesSame (info.type.isConstOf ``Nat) g r claim xs run.inputs stop
       match said with
       | .ok how => return .ok how
       | .error problem => why := problem
