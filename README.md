@@ -29,8 +29,8 @@
   <tr><th>Kind of fake</th><th>Status</th></tr>
   <tr><td>Says nothing (<code>x = x</code>), in Lean</td><td>CAUGHT</td></tr>
   <tr><td>Survives junk code, one function or several together, in Lean</td><td>CAUGHT</td></tr>
-  <tr><td>Holds only for picked or small inputs</td><td>NOT CAUGHT</td></tr>
-  <tr><td>Assumes what the code never checks</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Holds only for picked or small inputs</td><td>NOT CAUGHT on a real proof yet; planted ones are</td></tr>
+  <tr><td>Assumes what the code never checks</td><td>NOT CAUGHT on a real proof yet; planted ones are</td></tr>
   <tr><td>Just repeats the code</td><td>NOT CAUGHT</td></tr>
   <tr><td>The fifteen proofs Osprey withdrew</td><td>15 of 15 CAUGHT (<code>scripts/check-crusher.sh</code>)</td></tr>
   <tr><td>Unit tests that cannot fail</td><td>NOT CAUGHT</td></tr>

@@ -67,8 +67,8 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | Says nothing (`x = x`) | planted at test time only, with the warning | **CAUGHT**: `scripts/check-crusher.sh` refuses `planted x = planted x` and passes `planted x = x + 1` |
 | Survives junk code, one function | replacements_compose | **CAUGHT** |
 | Survives junk code, two functions together | shields_roundtrip | **CAUGHT** |
-| Holds only for picked or small inputs | allAbove_cases, anyAbove_cases (`>` → `>=` survives) | **CAUGHT** on the planted ones: `ChosenProofs` in `fakes.tsv`, "it only runs inputs that somebody chose" |
-| Assumes what the code never checks | fieldEnd_exact | **CAUGHT** on the planted ones: a hypothesis whose comment names no check in the code is refused by name ([PROVER-GIVEN](../specs/proofs.md)) |
+| Holds only for picked or small inputs | allAbove_cases, anyAbove_cases (`>` → `>=` survives) | NOT CAUGHT on a real proof yet. Planted ones are caught: `ChosenProofs` in `fakes.tsv`, "it only runs inputs that somebody chose" |
+| Assumes what the code never checks | fieldEnd_exact | NOT CAUGHT on a real proof yet. Planted ones are caught: a hypothesis whose comment names no check in the code is refused by name ([PROVER-GIVEN](../specs/proofs.md)) |
 | Just repeats the code | none picked yet | NOT CAUGHT. First try: a proof killed by every mutant of its function and by no mutant elsewhere, whose statement unfolds to the definition, is listed for the signers; whether it can be refused is open ([PROVER-MIRROR]) |
 | Proofs the tools could not decide | the eight Mutate.lean passed | **CAUGHT**, all 8 |
 | chunk_stays_inside | itself | **CAUGHT** |
