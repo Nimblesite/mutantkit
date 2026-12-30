@@ -35,20 +35,28 @@ python3 scripts/check-neutral.py
 cases=$(mktemp -d)
 trap 'rm -rf "$cases"' EXIT
 
-echo "==> A release tag must be the version every build reports [RELEASE-VERSION]"
-version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' src/osprey/packages/engine/osprey.toml | head -n 1)
-scripts/release-version.sh "v$version" > /dev/null
-! scripts/release-version.sh "v$version.1" > /dev/null || { echo "release-version.sh accepted a tag beside the version"; exit 1; }
-printf '[package]\nname = "@mutantkit/test"\n' > "$cases/noversion.toml"
-! scripts/release-version.sh "v" "$cases/noversion.toml" > /dev/null || { echo "release-version.sh accepted a manifest with no version"; exit 1; }
-for manifest in src/osprey/packages/*/osprey.toml; do
-  scripts/release-version.sh "v$version" "$manifest" > /dev/null
+echo "==> The source says 0.0.0-dev, and a stamp writes a tag into every carrier or into none [RELEASE-VERSION]"
+scripts/stamp-version.py --check
+stamp=$cases/stamp
+mkdir "$stamp"
+git ls-files -co --exclude-standard -- shipwright.json 'src/osprey/packages/*/osprey.toml' 'src/osprey/packages/*/src/*.ospml' scripts/crush-events.py | tar -cf - -T - | tar -xf - -C "$stamp"
+for tag in 9.8.7 v9.8 v9.8.7-rc1 'v9.8.7"' ''; do ! scripts/stamp-version.py "$tag" "$stamp" > /dev/null 2>&1 || { echo "stamp-version.py accepted the tag '$tag'"; exit 1; }; done
+scripts/stamp-version.py v9.8.7 "$stamp"
+! grep -rn '0\.0\.0-dev' "$stamp" || { echo "a stamp left a version behind"; exit 1; }
+[ "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["product"]["version"])' "$stamp/shipwright.json")" = 9.8.7 ] || { echo "shipwright.json was not stamped"; exit 1; }
+! scripts/stamp-version.py v9.8.8 "$stamp" > /dev/null 2>&1 || { echo "stamp-version.py stamped a stamped tree"; exit 1; }
+
+echo "==> The Homebrew formula names each archive of SHA256SUMS with its own checksum, or fails [RELEASE-HOMEBREW]"
+mac=$(printf 'a%.0s' {1..64}) linux=$(printf 'b%.0s' {1..64})
+printf '%s  mutantkit-9.8.7-darwin-arm64.tar.gz\n%s  mutantkit-9.8.7-linux-x64.tar.gz\n' "$mac" "$linux" > "$cases/sums"
+formula=$(scripts/homebrew-formula.sh v9.8.7 "$cases/sums")
+for pair in "darwin-arm64 $mac" "linux-x64 $linux"; do
+  grep -qF "sha256 \"${pair#* }\"" <<< "$(grep -A1 "download/v9.8.7/mutantkit-9.8.7-${pair% *}.tar.gz\"" <<< "$formula")" || { echo "the formula has the wrong checksum for ${pair% *}"; exit 1; }
 done
-grep -qxF "engineVersion () = \"$version\"" src/osprey/packages/engine/src/run.ospml || { echo "engineVersion () does not match $version [RELEASE-VERSION]"; exit 1; }
-for gen_ops in src/osprey/packages/generator-*/src/operators.ospml; do
-  [ "$gen_ops" = "src/osprey/packages/generator-shared/src/operators.ospml" ] && continue
-  grep -qxF "generatorVersion () = \"$version\"" "$gen_ops" || { echo "$gen_ops generatorVersion () does not match $version [RELEASE-VERSION]"; exit 1; }
-done
+head -1 "$cases/sums" > "$cases/sums-one"
+cat "$cases/sums" "$cases/sums" > "$cases/sums-twice"
+for sums in sums-one sums-twice; do ! scripts/homebrew-formula.sh v9.8.7 "$cases/$sums" > /dev/null 2>&1 || { echo "homebrew-formula.sh accepted $sums"; exit 1; }; done
+! scripts/homebrew-formula.sh 9.8.7 "$cases/sums" > /dev/null 2>&1 || { echo "homebrew-formula.sh accepted a tag without v"; exit 1; }
 fails() { printf '%s\n' "$2" > "$cases/$1"; ! python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral passed $1: $2"; exit 1; }; }
 passes() { printf '%s\n' "$2" > "$cases/$1"; python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral failed $1: $2"; exit 1; }; }
 fails type.td 'type DartMutant { x: Int }'

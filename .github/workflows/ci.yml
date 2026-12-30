@@ -104,6 +104,7 @@ jobs:
           cache-dependency-glob: scripts/pins
       - run: scripts/install-libclang.sh
       - run: make _test_roundtrip
+      - run: make _package
 
   coverage:
     name: "Phase 3: Coverage gate"
@@ -137,6 +138,7 @@ jobs:
       - run: scripts/ci-step.sh build
       - run: scripts/ci-step.sh test-osprey
       - run: scripts/ci-step.sh test-roundtrip
+      - run: make _package
       - run: scripts/ci-step.sh coverage
 
   ci:

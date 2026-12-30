@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "product": {
+    "id": "mutantkit",
+    "displayName": "MutantKit",
+    "version": "0.0.0-dev",
+    "repository": "https://github.com/Nimblesite/mutantkit"
+  },
+  "components": [
+    { "id": "mutantkit", "kind": "cli", "binaryName": "mutantkit", "expectedVersion": "${PRODUCT_VERSION}", "platforms": ["darwin-arm64", "linux-x64"], "sources": ["pkgmgr", "github-release"], "pkgmgr": { "brew": "nimblesite/tap/mutantkit" } },
+    { "id": "mutantkit-python", "kind": "cli", "binaryName": "mutantkit-python", "expectedVersion": "${PRODUCT_VERSION}", "platforms": ["darwin-arm64", "linux-x64"], "sources": ["pkgmgr", "github-release"], "pkgmgr": { "brew": "nimblesite/tap/mutantkit" } },
+    { "id": "mutantkit-ospreyast", "kind": "cli", "binaryName": "mutantkit-ospreyast", "expectedVersion": "${PRODUCT_VERSION}", "platforms": ["darwin-arm64", "linux-x64"], "sources": ["pkgmgr", "github-release"], "pkgmgr": { "brew": "nimblesite/tap/mutantkit" } },
+    { "id": "mutantkit-antt", "kind": "cli", "binaryName": "mutantkit-antt", "expectedVersion": "${PRODUCT_VERSION}", "platforms": ["darwin-arm64", "linux-x64"], "sources": ["pkgmgr", "github-release"], "pkgmgr": { "brew": "nimblesite/tap/mutantkit" } }
+  ]
+}

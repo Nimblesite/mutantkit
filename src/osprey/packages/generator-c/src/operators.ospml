@@ -2,7 +2,7 @@
 
 generatorName () = "mutantkit-c"
 
-generatorVersion () = "0.5.0"
+generatorVersion () = "0.0.0-dev"
 
 allOperatorSpecs () =
     listConcat (coreBinarySpecs("&&", "||")) [boolLiteralSpec("true", "false"), unaryRemoveSpec (), condForceSpec (), returnDefaultSpec (), callRemoveSpec "Replace unused call statement with (void)0"]

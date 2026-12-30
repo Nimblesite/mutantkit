@@ -5,7 +5,7 @@ default_namespace = "mutantkit_generator_antt"
 
 [package]
 name = "@mutantkit/generator-antt"
-version = "0.5.0"
+version = "0.0.0-dev"
 license = "MIT"
 summary = "AnTT mutation generator over the proof assistant's own typed tokens"
 keywords = ["testing", "mutation-testing", "antt", "proof", "generator"]
