@@ -82,22 +82,20 @@
     </section>
     <section class="wrap" id="languages">
       <h2 class="mk-heading">Languages</h2>
-      <p class="mk-prose">A generator reads one language with that language’s own parser and proposes the changes. Any command can build and test your project, so a generator is all a new language needs.</p>
-      <div class="scroll" tabindex="0" role="region" aria-label="Generators">
+      <p class="mk-prose">For <a href="guide.html#fake-proof">Lean proofs</a>, MutantKit breaks the code that a theorem is about and refuses the theorem if it stays true. For mutation testing, a generator reads the language with its own parser and proposes the changes; any command can build and run your tests.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Languages">
         <table class="mk-table">
-          <thead><tr><th scope="col">Language</th><th scope="col">Generator</th><th scope="col">Comes with</th></tr></thead>
+          <thead><tr><th scope="col">Language</th><th scope="col">What works</th><th scope="col">Program</th><th scope="col">Comes with</th></tr></thead>
           <tbody>
-            <tr><td>Python</td><td>mutantkit-python</td><td>Homebrew and each release</td></tr>
-            <tr><td>Osprey</td><td>mutantkit-ospreyast</td><td>Homebrew and each release</td></tr>
-            <tr><td>Code that AnTT proofs are about</td><td>mutantkit-antt</td><td>Homebrew and each release</td></tr>
-            <tr><td>C</td><td>mutantkit-c</td><td>The source: it needs libclang</td></tr>
+            <tr><td>Lean 4 proofs</td><td>Fake check</td><td>mutantkit-crush</td><td>Each release, for Linux</td></tr>
+            <tr><td>AnTT</td><td>Mutation testing</td><td>mutantkit-antt</td><td>Homebrew and each release</td></tr>
+            <tr><td>Osprey</td><td>Mutation testing</td><td>mutantkit-ospreyast</td><td>Homebrew and each release</td></tr>
+            <tr><td>Python</td><td>Mutation testing</td><td>mutantkit-python</td><td>Homebrew and each release</td></tr>
+            <tr><td>C</td><td>Mutation testing</td><td>mutantkit-c</td><td>The source: it needs libclang</td></tr>
+            <tr><td>Any language</td><td>Fake check of a test</td><td>mutantkit</td><td>Homebrew and each release</td></tr>
           </tbody>
         </table>
       </div>
-    </section>
-    <section class="wrap" id="status">
-      <h2 class="mk-heading">What it doesn’t catch yet</h2>
-      <p class="mk-prose">MutantKit exists so that no fake proof counts, and it isn’t there yet. A Lean proof that says nothing (<code>x = x</code>), or that only repeats the code, is refused. One that hides a copy of the code behind enough extra maths still passes. An auditor also got 6 of 11 attacks through the scripts around MutantKit in Osprey’s CI. Don’t rely on a green result alone: the <a href="https://github.com/Nimblesite/mutantkit/blob/main/docs/specs/proofs.md">proof specification</a> lists every known gap.</p>
     </section>
   </main>
   <footer class="wrap">
