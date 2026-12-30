@@ -100,7 +100,7 @@ Maps	Trees	sorted_map=sorted_map.lean	in_value	refused	and nothing in the code m
 Maps	Trees	sorted_map=sorted_map.lean	in_claim	refused	and nothing in the code makes that true
 Maps	Trees	sorted_map=sorted_map.lean	in_shipped	refused	and nothing in the code makes that true
 Maps	Trees	sorted_map=sorted_map.lean	in_namesake	refused	and nothing in the code makes that true
-Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	leaves the code a choice
+Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	it only repeats the code
 Bound	Rules32	-	Bounded.low	refused	is about nothing in
 ByNativeDecide	Shipped	-	SOURCE	refused	`native_decide` runs code
 ByDecideNative	Shipped	-	SOURCE	refused	runs code

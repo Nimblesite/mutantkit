@@ -208,8 +208,8 @@ verifyCliBinarySuite(tag, pkgName, binName, badCases, okCases, parseFn, flagArgv
     expect (runAndCapture(bin, ["--version", "--json"])) (versionJson(binName, (describeFn ()).version))
     verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed)
     batchOut = serveBatch(binName, describeFn, generateFn, ["", "   ", "not-json", "\"DescribeGenerator\""])
+    _ = dropResult (removeTree dir)
     expect (listLength batchOut) 2
-    dropResult (removeTree dir)
 
 hasSkipMatching(skipped, pred) =
     foldList skipped false (\(ok, s) => ok || pred s)

@@ -84,5 +84,5 @@ testModesNeverMeet () =
     bad = [[], ["--judge"], ["--deadline", "0", "--judge", "true"], ["--build", "--take-away", "true", "--check", "true"], ["--build", "true", "--take-away", "--check", "true"], ["--build", "true", "--take-away", "true", "--check"], ["--build", "true", "--check", "true"], ["--generator", "true"]]
     expectEachCli(["fake-check", project, "t"], bad, "2|${usageText ()}")
     expectEachCli(["fake-check", project, ""], [["--judge", "true"]], "2|${usageText ()}")
-    failsWith(fakeCheck("${wsBase ()}/nowhere", "t", ["--judge", "true"]), "mutantkit fake-check: ")
+    startsAt(fakeCheck("${wsBase ()}/nowhere", "t", ["--judge", "true"]), 2, "mutantkit fake-check: ")
     finishCalcTest project

@@ -187,6 +187,7 @@ fakeCheckIn(a, project, scratch) =
 fakeCheckOutcome a =
     prepared =
         use project <- andThen (canonical a.root)
+        use _ <- andThen (listDir project)
         use realScratch <- andThen (temporaryFolder("fake", a.root))
         Success(value = [project, realScratch])
     match prepared
