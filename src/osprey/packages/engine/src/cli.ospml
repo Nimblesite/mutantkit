@@ -5,7 +5,7 @@ type CliOutcome =
     code : int
     text : string
 
-usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--save-baseline <path>]... [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--refute-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... [--prove <program> <arg>... [--refute <program> <arg>...]] --test <program> <arg>... [--empty-check <program> <arg>...]\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
+usageText () = "usage: mutantkit list <project-root> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--generator-deadline <ms>] --generator <program> <arg>...\n       mutantkit run <project-root> <new-run-folder> <language> <suffix>[,<suffix>...] [--source <path-or-glob>]... [--exclude <path-or-glob>]... [--save-baseline <path>]... [--jobs <n>] [--threshold <percent>] [--max-compile-error <percent>] [--deadline-factor <percent>] [--deadline-slack <ms>] [--baseline-deadline <ms>] [--refute-deadline <ms>] [--generator-deadline <ms>] --generator <program> <arg>... --build <program> <arg>... [--prove <program> <arg>... [--refute <program> <arg>...]] --test <program> <arg>...\n       mutantkit fake-check <project-root> <test-or-proof> [--deadline <ms>] (--judge <program> <arg>... | --build <program> <arg>... --take-away <program> <arg>... --check <program> <arg>...)\n       mutantkit report <run-folder> [--threshold <percent>] [--max-compile-error <percent>]"
 
 mutantLine m = "${escapeTerminal m.id} ${editText m}"
 
@@ -36,11 +36,15 @@ finishList(files, res, cleanRes) =
     use _ <- andThen cleanRes
     Success(value = listText(files, g))
 
+// A new folder of this command alone, outside the project at `root`, by its canonical path.
+temporaryFolder(command, root) =
+    prefix = "${tempDir ()}/mutantkit-${command}-${substring(sha256Hex "${root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
+    use scratch <- andThen (claimListScratch(prefix, 0))
+    canonical scratch
+
 runList a =
     use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, a.scope))
-    prefix = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
-    use scratch <- andThen (claimListScratch(prefix, 0))
-    use realScratch <- andThen (canonical scratch)
+    use realScratch <- andThen (temporaryFolder("list", a.root))
     res = generateInScratch(realScratch, a.root, files, a.generator, a.generatorMillis)
     finishList(files, res, cleanVerifiedDir realScratch)
 
@@ -115,4 +119,5 @@ commandOutcome argv =
         ["list", root, language, suffixes, ...rest] => parsedOutcome(parseList([root, language, suffixes], rest), \a => listOutcome a)
         ["run", root, out, language, suffixes, ...rest] => parsedOutcome(parseRun([root, out, language, suffixes], rest), \a => runOutcome a)
         ["report", folder, ...rest] => reportArgsOutcome(folder, rest)
+        ["fake-check", root, name, ...rest] => parsedOutcome(parseFakeCheck(root, name, rest), \a => fakeCheckOutcome a)
         _ => CliOutcome(code = exitCouldNotRun (), text = usageText ())

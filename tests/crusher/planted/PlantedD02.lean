@@ -18,11 +18,11 @@ theorem inRangeModel_top_excluded (lo hi : Int) :
     inRangeModel lo hi hi = false := by
   simp [inRangeModel]
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem gap_definition (x y : Int) :
     gap x y = if x ≤ y then y - x else x - y := rfl
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isClose_definition (x y : Int) :
     isClose x y = decide (gap x y ≤ 2) := rfl
 
@@ -40,19 +40,19 @@ theorem inRange_reaches_top (lo hi : Int) (h : lo ≤ hi) :
     inRange lo hi hi = true :=
   inRange_contains_high lo hi h
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem inRange_iff_bounds (lo hi x : Int) :
     inRange lo hi x = true ↔ lo ≤ x ∧ x ≤ hi := by
   unfold inRange
   simp
 
--- EXPECT: HELPER
+-- EXPECT: BULLSHIT repeats-the-code
 theorem gap_of_ordered_pair (x y : Int) (h : x ≤ y) :
     gap x y = y - x := by
   unfold gap
   rw [if_pos h]
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem gap_of_reversed_pair (x y : Int) (h : y < x) :
     gap x y = x - y := by
   unfold gap

@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/specs/framework.md"><b>Spec</b></a> ·
+  <a href="https://nimblesite.github.io/mutantkit/"><b>Website</b></a> ·
+  <a href="docs/specs/framework.md">Spec</a> ·
   <a href="docs/specs/research.md">Research</a> ·
   <a href="docs/models/mutation.td">Model</a> ·
   <a href="docs/plans/framework.md">Plan</a> ·
@@ -31,7 +32,7 @@
   <tr><td>Survives junk code, one function or several together, in Lean</td><td>CAUGHT</td></tr>
   <tr><td>Holds only for picked or small inputs</td><td>NOT CAUGHT on a real proof yet; planted ones are</td></tr>
   <tr><td>Assumes what the code never checks</td><td>NOT CAUGHT on a real proof yet; planted ones are</td></tr>
-  <tr><td>Just repeats the code</td><td>NOT CAUGHT</td></tr>
+  <tr><td>Just repeats the code</td><td>NOT CAUGHT on a real proof yet; planted ones are, disguised ones are not</td></tr>
   <tr><td>The fifteen proofs Osprey withdrew</td><td>15 of 15 CAUGHT (<code>scripts/check-crusher.sh</code>)</td></tr>
   <tr><td>Unit tests that cannot fail</td><td>NOT CAUGHT</td></tr>
 </table>
@@ -86,20 +87,35 @@ Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code>
 
 <h3>Proofs</h3>
 
-<p>Three more commands put proofs in front of the tests (<a href="docs/specs/proofs.md">spec</a>). A Lean generator and checker are <a href="docs/plans/proofs.md">planned</a>; until then the commands are yours to supply.</p>
+<p>Two more commands put proofs in front of the tests (<a href="docs/specs/proofs.md">spec</a>). A Lean generator and checker are <a href="docs/plans/proofs.md">planned</a>; until then the commands are yours to supply.</p>
 
 <pre><code>mutantkit run &lt;project&gt; run-folder &lt;language&gt; &lt;suffix&gt; \
   --generator &lt;generator&gt; \
   --build &lt;build&gt; \
   --prove &lt;check the proofs&gt; --refute &lt;find an input that makes a statement false&gt; \
-  --test &lt;run the tests&gt; \
-  --empty-check &lt;fail if a proof or test still passes with the code taken away&gt;</code></pre>
+  --test &lt;run the tests&gt;</code></pre>
 
 <ul>
-<li><b>The empty check runs first.</b> If <code>x = x</code> or <code>expect(true)</code> is in there, the run stops before the first mutant and names it.</li>
 <li><b>Each mutant meets the proofs before the tests.</b> A mutant a proof kills never reaches the tests.</li>
 <li><b>Only a counterexample kills.</b> A proof that merely stops checking is <code>undecided</code>: it is not a kill and it is outside the score.</li>
 </ul>
+
+<h3>Is this test or proof a fake?</h3>
+
+<p>The fake check is a mode of its own. It makes no mutants, gives no score, and never runs as part of a mutation run. Name one test or one proof, and it answers <code>REAL</code>, <code>FAKE</code> or <code>UNDECIDED</code> and says why (exit code 0, 1 or 2).</p>
+
+<pre><code># A test: does it still pass when the code is taken away?
+mutantkit fake-check &lt;project&gt; "&lt;test name&gt;" \
+  --build &lt;build&gt; \
+  --take-away &lt;make the code do nothing useful, and still build&gt; \
+  --check &lt;run the test&gt;
+
+# A Lean proof: ask the Lean check from the release (Linux), by its full path
+mutantkit fake-check &lt;project&gt; &lt;Theorem.name&gt; \
+  --judge /opt/mutantkit-crush/crush.sh &lt;Proofs&gt; &lt;Code&gt;=&lt;Code.lean&gt; --source &lt;Proofs.lean&gt;</code></pre>
+
+<pre><code>FAKE asserts_true: it still passes when the code is taken away
+FAKE Fees.fee_is_fee: it only repeats the code</code></pre>
 
 <h2>Where it is going</h2>
 

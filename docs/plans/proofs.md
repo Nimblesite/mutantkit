@@ -2,12 +2,25 @@
 
 What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proofs and tests that cannot fail ([PROVER-PURPOSE]). User priority, 28 December 2026. It replaces the score tool of [Nimblesite/osprey](https://github.com/Nimblesite/osprey): the whole Lean judge lives here since 0.5.0, and whatever that tool refused is a test here (`tests/crusher/fakes.tsv`).
 
+## Long-term goals
+
+Critical, and never ticked off: they are what every release has to get closer to. Each release says how many of the planted copies it refuses.
+
+- **A very simple function is never proven by its own code said again** ([PROVER-MIRROR-SIMPLE], [#46](https://github.com/Nimblesite/mutantkit/issues/46)). It shows as unproven until a claim from somewhere other than its code proves it.
+- **No disguised copy of the code passes** ([PROVER-MIRROR-DISGUISED], [#47](https://github.com/Nimblesite/mutantkit/issues/47)). No tool can do this perfectly, so two reviewers who did not write a proof still read it.
+
+## The fake check
+
+- [x] The fake check refuses each proof that it finds to only repeat the code, by name ([PROVER-MIRROR]). `f97aaf5`
+- [ ] Plant disguised copies as tests, and count how many are refused ([PROVER-MIRROR-DISGUISED])
+- [x] The fake check is a command of its own that takes the name of one proof or test, and `--empty-check` leaves `mutantkit run` ([PROVER-MODES], [PROVER-FAKE-CHECK], [PROVER-EMPTY]). `f97aaf5`
+
 ## The engine
 
 - [ ] The run fails when the share of `Undecided` is too large to trust the score ([PROVER-REPORT])
 - [ ] Which proof killed a mutant, named by the proof command
-- [ ] An empty check for tests in the `osprey-test` runner: every test run again with the code under test taken away ([PROVER-EMPTY])
-- [ ] Two scores, tests and proofs, in every reporter; the note that a proof repeating the code is not detected ([PROVER-REPORT], [PROVER-MIRROR])
+- [ ] A take-away command for Osprey code, so that the fake check needs none from the user ([PROVER-EMPTY])
+- [ ] Two scores, tests and proofs, in every reporter ([PROVER-REPORT])
 
 ## Operators
 
@@ -33,7 +46,3 @@ What is left of the [proofs spec](../specs/proofs.md): MutantKit stops fake proo
 
 - [ ] Statement mutants ([PROVER-STATEMENT])
 - [ ] Coq and Dafny verifiers, to hold the contract generic ([PROVER-CHECKS])
-
-## Open
-
-- How to refuse a proof that repeats the code ([PROVER-MIRROR]). Until something does, two reviewers who did not write the proof decide, as in osprey.

@@ -90,5 +90,5 @@ testAnttCli () =
     badCases = [["--antt"], ["--protocol", "tdbin"], ["--unknown"], ["extra"]]
     expect (mapList [[], ["--antt", "a", "--antt", "b"]] anttOf) ["antt", "b"]
     described = \reply => verifyDescribedInfo(reply, "mutantkit-antt", 5, ["antt"], [".antt"])
-    verifyCliBinarySuite(pinnedCompiler (), dir, "generator-antt", "mutantkit-antt", badCases, [["--antt", "a", "--protocol", "json"]], parseAnttCliArgs, ["--antt", antt], "T.antt", "${shapeHead ()}t = red\n", "antt", described, describeGeneratorInfo, (\job => generateJob(AnttGeneratorConfig(antt = antt), job)))
+    verifyCliBinarySuite("antt-cli-bin", "generator-antt", "mutantkit-antt", badCases, [["--antt", "a", "--protocol", "json"]], parseAnttCliArgs, ["--antt", antt], "T.antt", "${shapeHead ()}t = red\n", "antt", described, describeGeneratorInfo, (\job => generateJob(AnttGeneratorConfig(antt = antt), job)))
     dropResult (removeTree dir)

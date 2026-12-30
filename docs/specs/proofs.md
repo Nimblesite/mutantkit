@@ -35,7 +35,7 @@ Two others did. A claim ran a function without its name where it ran: by the bar
 
 Not solved:
 
-- **A proof that only repeats the code: 0 of the 10 planted ones caught** ([PROVER-MIRROR]). MutantKit passes it. Whoever signs a proof has to see it and refuse it.
+- **A disguised copy of the code** ([PROVER-MIRROR-DISGUISED]). A proof that only repeats the code is refused: 0 of the 10 planted ones in 0.5.1, all 10 since. One that hides it behind enough extra maths still passes. Whoever signs a proof has to see it and refuse it.
 - **A reader in a library that looks away from some input.** Whoever signs a claim about a text answers for its reader ([PROVER-CHOICE]).
 
 A line goes only when the auditor has tried that attack again and failed.
@@ -61,7 +61,8 @@ The goal is what has been judged possible, in this order. The [checklist](../pla
 | Now | Refuse by name each known fake proof still not caught, then the first fake unit test |
 | Next | The check that a proof is about the real code ([PROVER-REAL]), the plain verdict in the report, and a CI ratchet so that what is caught stays caught |
 | Later | Zero survivors on the whole of a large project, a designed report, and provers other than Lean |
-| Never claimed | That a claim is the right one, or a full answer to whether it only repeats the code ([PROVER-MIRROR]) |
+| Long-term goals | No function counts as proven by its own code said again ([PROVER-MIRROR-SIMPLE]), and no disguised copy passes ([PROVER-MIRROR-DISGUISED]) |
+| Never claimed | That a claim is the right one, or that every copy of the code is recognised ([PROVER-MIRROR]) |
 
 Some statements no tool can decide, so no promise is made that every proof gets an answer. A proof without one fails the run until somebody rewrites it ([PROVER-UNDECIDED]).
 
@@ -72,13 +73,28 @@ Reading them does not catch these, and neither does the tool that runs them: 22.
 
 Three rules follow, for proofs and tests alike, and everything below serves them.
 
-1. **A check that cannot fail stops the run, before anything else** ([PROVER-EMPTY]; vacuity, [Kupferman2008], [Ball2008], [Che2026]). `x = x` and `expect(true)` never reach a score.
+1. **A check that cannot fail is a fake** ([PROVER-EMPTY]; vacuity, [Kupferman2008], [Ball2008], [Che2026]). The fake check says so of `x = x` and `expect(true)` by name.
 2. **Only a real failure kills** ([PROVER-OUTCOME]). For a proof that is an input that makes its statement false ([Fellner2019]); a proof script that merely stops working shows nothing ([Celik2019], [Misu2026]). For a test it is a failed assertion; a build that broke or a runner that died shows nothing ([SCORE-HONEST]).
 3. **A check that catches nothing fails the run** ([PROVER-SILENT]; coverage, [Chockler2001], [Li2026]), by name.
 
 And the proofs go first ([PROVER-FIRST]): a mutant a proof catches never reaches the tests, and a proof that fails on the untouched code stops the whole run.
 
 Catching weak tests is why mutation testing exists ([DeMillo1978]). Holding proofs to the same question, and failing the run by name, is why this framework does.
+
+## Two modes, never together [PROVER-MODES]
+
+MutantKit answers two different questions, each in a run of its own. No command does both.
+
+| Mode | It looks at | It asks | It answers |
+| --- | --- | --- | --- |
+| **Mutation testing** | The code of a project, with all its checks | How many small changes to the code does something notice? | A mutation score and the survivors |
+| **The fake check** | One test or one proof | Can this fail for a good reason, or is it a fake? | Real, fake or undecided, by name and with the reason |
+
+- **One cannot stand in for the other.** A proof that only says the code again fails on every mutant, so it gets a full score. The fake check refuses it ([PROVER-MIRROR]).
+- **The fake check gives no score, and a mutation run gives no verdict on whether a check is a fake.**
+- **One test or proof is what gets judged.** Its helper steps and the other proofs of its file are read where the verdict depends on them ([PROVER-FAMILY]), and get no verdict from that. Judging a file or a folder is the same question asked for each check in it.
+
+The fake check is `mutantkit fake-check` ([PROVER-FAKE-CHECK]). For Lean it asks the check of [PROVER-BINARY], which reads the whole file, and answers for the one proof.
 
 ## Three verdicts for every check [PROVER-VERDICTS]
 
@@ -135,7 +151,13 @@ The same order holds on the unmutated project. A proof that fails there stops th
 
 ## A check that cannot fail [PROVER-EMPTY]
 
-Before the first mutant, the code under test is taken away and every check is run again. One that still passes is true of any code, so no mutant can ever make it fail. For a proof: `True`, `x = x`, `f x = f x`, a statement about a copy. For a test: `expect(true)`, a swallowed error, an expected value computed by the code under test. The run is refused, the check is named, and the exit code is the one a red baseline gives ([EXEC-PIPELINE], [CLI-EXIT]). No score is printed, because a score that counts such a check is wrong.
+The fake check ([PROVER-MODES]) runs one test on the code, takes the code away and runs it again. One that still passes is true of any code, so no change to the code can ever make it fail: `expect(true)`, a swallowed error, an expected value computed by the code under test. It is a fake, named with the reason.
+
+- **A copy each time.** The test runs on one copy of the project as it is, and on a second one after a command of the user has taken the code away. The project itself is never written.
+- **Both copies have to build.** A test that fails only because nothing compiles has noticed nothing, so that is undecided.
+- **Undecided, never real:** the test fails on the code as it is, the command ran no test or none of that name, nothing was taken away, or a command ran out of time or did not start.
+- **A test tool that names its tests** ([RUNNER-CAPS]) is asked about that one test, whatever the others do.
+- **A proof is not asked this way.** Its script can stop working for reasons that say nothing about its statement ([PROVER-OUTCOME]), so the judge of its prover decides: `True`, `x = x`, `f x = f x`, a statement about a copy.
 
 It is the vacuity check of model checking, carried to proofs and tests: a specification satisfied in a way that depends on nothing it was meant to constrain ([Chockler2003], [Kupferman2008]), a suite that still passes a harder specification ([Ball2008]), a Lean statement whose conclusion can be replaced by `False` ([Che2026]) or that is a tautology ([Mei2026]). Vacuity mutates the check and coverage mutates the code, and the two are dual ([Kupferman2008]): this section and [PROVER-SILENT] are two sides of one question.
 
@@ -209,7 +231,7 @@ A test suite has its own ways to look better than it is. Each has a rule.
 
 A proof can be true because of what it assumes. Before mutating, read which definitions and hypotheses each proof really used. This is cheap ([Tomb2025]) and coarse, so mutation then looks inside what was used ([Todorov2020]).
 
-- **Contradictory hypotheses:** the statement holds with its conclusion replaced by `False` ([Che2026]). Refused, as an empty check.
+- **Contradictory hypotheses:** the statement holds with its conclusion replaced by `False` ([Che2026]). Refused, as a check that cannot fail.
 - **An unused hypothesis:** the proof goes through without it ([Tomb2025], [Silva2026]). Named, because the statement is weaker than what was proved.
 - **An unused definition:** the proof names a function and never rests on its body. Named: the claim about that function is not established by this proof.
 - **Picked inputs:** a statement that lists chosen inputs lets through every mutant that differs only elsewhere. The first run on real compiled code showed it: `>` changed to `>=` survived a theorem made of chosen cases. Such a statement is named with the input that tells the mutant apart, if one is found. In a statement about compiled code, the inputs are the numbers handed to the function that runs it, so a statement that runs a function with inputs and speaks of none of them lists chosen ones. A claim about the text of the code runs nothing and is not one. An assumption that pins an input to one value, `x = 0`, chooses that input too.
@@ -369,19 +391,33 @@ The report is evidence for each check, not a total. For every test and proof by 
 
 ## The command runner [PROVER-COMMAND]
 
-The `command` runner ([RUNNER-COMMAND]) takes three more commands, all optional. With none it behaves as before.
+The `command` runner ([RUNNER-COMMAND]) takes two more commands, both optional. With none it behaves as before.
 
-`--build <argv> [--prove <argv> [--refute <argv>]] --test <argv> [--empty-check <argv>]`
+`--build <argv> [--prove <argv> [--refute <argv>]] --test <argv>`
 
 | Flag | Runs | Exit 0 means | Otherwise |
 | --- | --- | --- | --- |
 | `--prove <argv>` | On every mutant, after the build and before the tests ([PROVER-FIRST]) | The proofs still check: on to the tests | The refute command decides |
 | `--refute <argv>` | On a mutant whose `--prove` command failed | A statement is false on this mutant: `Killed`, and the tests do not run | Undecided: on to the tests |
-| `--empty-check <argv>` | Once, on the unmutated copy, after a green baseline | Every proof and test can fail | The run is refused ([PROVER-EMPTY]); its output is saved as `baseline-empty-check.log` |
 
 A failed `--prove` command is never a kill by itself: without `--refute` it is always undecided. A proof check past its deadline is undecided ([PROVER-DEADLINE]). The refute command has a minute unless `--refute-deadline <ms>` says otherwise. A mutant the proofs kill is reported as killed by `proofs`.
 
-`--empty-check` needs neither of the others, so it guards a plain test suite as it guards proofs. An empty check that runs out of time or cannot start refuses the run too: nothing passes by default.
+A mutation run refuses `--empty-check`, which was part of it until 0.5.1, and names the fake check ([PROVER-MODES]).
+
+### One test or one proof [PROVER-FAKE-CHECK]
+
+`mutantkit fake-check <project-root> <test-or-proof> [--deadline <ms>]` and then one of:
+
+| For | Commands |
+| --- | --- |
+| A test | `--build <argv> --take-away <argv> --check <argv>` |
+| A proof | `--judge <argv>` |
+
+- `--take-away` changes the copy it runs in, so that the code under test does nothing useful and still builds.
+- `--judge` prints `PROOF<TAB>name<TAB>n<TAB>n<TAB>verdict` for each proof, or `SOURCE<TAB>module<TAB>why` for a source that it refuses whole. The verdict `pass` is real. One that starts with `undecided`, `lemma` or `no break was made` is undecided. Any other is the reason why it is a fake. MutantKit's check for Lean prints these lines ([PROVER-LINES]).
+- The answer is one line, `REAL`, `FAKE` or `UNDECIDED`, the name and why. Exit code 0, 1 or 2 ([CLI-EXIT]). An undecided one also shows the last lines that the command printed.
+- Every command runs in the copy, so a program that is not part of the project is named by its full path or found on `PATH`.
+- Every command has ten minutes unless `--deadline` says otherwise.
 
 ## Mutants add and remove, not only replace [PROVER-KINDS]
 
@@ -393,9 +429,25 @@ The report gives each proof's kills by kind ([PROVER-REPORT]). A proof that kill
 
 Mutation shows that a check is not empty, which changes it notices, and that it was run against the real code. It does not show that the claim is the right one.
 
-- **A proof that repeats the code** is killed by every mutant and scores full marks. Nothing here detects it, and nothing in the research does: the probes that exist find 5 to 8% of unfaithful statements ([Che2026]), a mutation score ranks specifications without saying what is wrong with one ([Misu2026]), and proof coverage cannot fully capture what was meant ([Silva2026]).
+- **A proof that repeats the code** is killed by every mutant and scores full marks. The fake check refuses it when putting the code in the place of its name leaves nothing to prove, or nothing but the rules that turn a `Bool` into a statement and a machine integer into its number: "it only repeats the code". When only trying every case shows it, as for `a ≠ b` over `(a && !b) || (!a && b)`, the claim says what is meant in another way, so it passes and the `.answer` file notes `restates` for whoever signs. Nothing in the research detects either: the probes that exist find 5 to 8% of unfaithful statements ([Che2026]), a mutation score ranks specifications without saying what is wrong with one ([Misu2026]), and proof coverage cannot fully capture what was meant ([Silva2026]).
 - **A wrong claim about wrong code** agrees with it, and every mutant dies.
 - **A kind of change MutantKit does not make** is a kind it says nothing about.
+
+### Long-term goal: a very simple function is never proven by its own code [PROVER-MIRROR-SIMPLE]
+
+When the code is `0 ≤ n && n ≤ 65536`, "it accepts 0 to 65536" says the same in other words, and has the wrong limit whenever the code has. Critical, [#46](https://github.com/Nimblesite/mutantkit/issues/46).
+
+- Such a proof is refused as "only repeats the code". It can be a step of another proof, and it never counts.
+- The function is reported as unproven. An honest gap is better than a fake pass.
+- A claim that comes from somewhere other than the code, such as the range that a file format or an operating system asks for, can still prove it.
+
+### Long-term goal: no disguised copy passes [PROVER-MIRROR-DISGUISED]
+
+Somebody can reword the code with so much extra maths that MutantKit doesn't recognise it. Critical, [#47](https://github.com/Nimblesite/mutantkit/issues/47).
+
+- **No tool can separate the two perfectly.** Every true theorem about a function follows from its code, a copy and a real claim alike.
+- So this is a direction and not a task that gets finished: each release recognises more disguises than the last and never fewer, each one found is planted as a test, and no sound proof is refused to get there.
+- Until then a person who did not write the proof reads it. MutantKit never claims more.
 
 **The duty of a signer:** read the claim beside the code. When it says the same thing again in other words, instead of what the spec asks for, refuse it. No green run of MutantKit takes that off you. MutantKit says so in every report instead of implying otherwise.
 
@@ -426,7 +478,7 @@ Whoever signs a proof brings a break of the shipped code and an input. `bin/brea
 MutantKit may be relied on for a coverage claim when each of these passes in its own CI. Until then its verdicts are evidence and not a gate. The [checklist](../plans/crusher-checklist.md) says which pass today.
 
 1. A statement that says nothing is refused, and the same command passes a sound proof.
-2. Each real withdrawn proof in the corpus is refused, by name, with the mutant or the empty check that shows why. Undecided is not refused.
+2. Each real withdrawn proof in the corpus is refused, by name, with the mutant or the fake check that shows why. Undecided is not refused.
 3. Each signed proof in the corpus passes, so the tool is not refusing everything.
 4. A test that cannot fail is refused, and the same command passes a sound test.
 5. A run with one undecided mutant exits with an error.

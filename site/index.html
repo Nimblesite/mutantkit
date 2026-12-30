@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" class="mk" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MutantKit — find the tests and proofs that check nothing</title>
+  <meta name="description" content="Mutation testing for any language and any test tool, and a fake check for single tests and proofs.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MutantKit — find the tests and proofs that check nothing">
+  <meta property="og:description" content="Mutation testing for any language and any test tool, and a fake check for single tests and proofs.">
+  <meta property="og:image" content="https://nimblesite.github.io/mutantkit/fang.png">
+  <link rel="canonical" href="https://nimblesite.github.io/mutantkit/">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="mutantkit.css">
+  <link rel="stylesheet" href="guide.css">
+  <link rel="stylesheet" href="site.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="index.html"><img src="logo.svg" alt="" width="36" height="36"><span class="mk-wordmark">MutantKit</span></a>
+      <nav aria-label="Site">
+        <a href="index.html" aria-current="page">Home</a>
+        <a href="guide.html">Guide</a>
+        <a href="https://github.com/Nimblesite/mutantkit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="mk-banner">
+      <div class="wrap">
+        <div class="eyebrow mk-label">Mutation testing &nbsp;/&nbsp; Fake check</div>
+        <h1 class="mk-display">Break the code.<br>Does the test fail?</h1>
+        <p>MutantKit finds the tests and proofs that would pass whatever your code did. It works with any language and any test tool.</p>
+        <div class="mk-row"><a class="mk-button" href="#install">Install it</a><a class="mk-button" href="guide.html">Read the guide</a></div>
+      </div>
+    </div>
+    <section class="wrap" id="modes">
+      <h2 class="mk-heading">Two questions, asked separately</h2>
+      <div class="samples">
+        <div class="mk-panel">
+          <h3 class="mk-heading">How good are my tests?</h3>
+          <p class="mk-prose"><strong>Mutation testing.</strong> <code>mutantkit run</code> makes one small change to a copy of your code, runs your tests, and repeats. A change that no test notices is a hole in your tests. You get a score and a list of the holes.</p>
+        </div>
+        <div class="mk-panel">
+          <h3 class="mk-heading">Is this test or proof a fake?</h3>
+          <p class="mk-prose"><strong>The fake check.</strong> <code>mutantkit fake-check</code> takes one test or one proof and answers <code>REAL</code>, <code>FAKE</code> or <code>UNDECIDED</code>, and says why. It gives no score and is never part of a mutation run.</p>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="run">
+      <h2 class="mk-heading">What a run tells you</h2>
+      <p class="mk-prose">This is the Python example in the repository. Its tests catch 8 of 11 changes. The other three show that no test checks the values at the limits.</p>
+      <div class="mk-panel">
+        <div class="split"><h3 class="mk-heading">Mutation score</h3><strong class="mk-heading">72.7%</strong></div>
+        <progress class="mk-meter" aria-label="Mutation score" max="100" value="72.7">72.7%</progress>
+        <div class="overflow" tabindex="0" role="region" aria-label="Changes that no test noticed">
+          <table class="mk-table">
+            <thead><tr><th scope="col">Location</th><th scope="col">Change</th><th scope="col">Verdict</th></tr></thead>
+            <tbody>
+              <tr><td>calc.py:2:14</td><td>&lt; → &lt;=</td><td><span class="mk-badge" data-status="Survived">Survived</span></td></tr>
+              <tr><td>calc.py:4:14</td><td>&gt; → &gt;=</td><td><span class="mk-badge" data-status="Survived">Survived</span></td></tr>
+              <tr><td>calc.py:10:16</td><td>&gt;= → &gt;</td><td><span class="mk-badge" data-status="Survived">Survived</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="install">
+      <h2 class="mk-heading">Install it</h2>
+      <pre><code>brew install nimblesite/tap/mutantkit</code></pre>
+      <p class="mk-prose">For macOS on Apple silicon and Linux x64 with glibc 2.38 or newer, such as Ubuntu 24.04. The same programs are in each <a href="https://github.com/Nimblesite/mutantkit/releases/latest">release</a>, with signed checksums. There is no Windows package yet.</p>
+    </section>
+    <section class="wrap" id="languages">
+      <h2 class="mk-heading">Languages</h2>
+      <p class="mk-prose">A generator reads one language with that language’s own parser and proposes the changes. Any command can build and test your project, so a generator is all a new language needs.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Generators">
+        <table class="mk-table">
+          <thead><tr><th scope="col">Language</th><th scope="col">Generator</th><th scope="col">Comes with</th></tr></thead>
+          <tbody>
+            <tr><td>Python</td><td>mutantkit-python</td><td>Homebrew and each release</td></tr>
+            <tr><td>Osprey</td><td>mutantkit-ospreyast</td><td>Homebrew and each release</td></tr>
+            <tr><td>Code that AnTT proofs are about</td><td>mutantkit-antt</td><td>Homebrew and each release</td></tr>
+            <tr><td>C</td><td>mutantkit-c</td><td>The source: it needs libclang</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="wrap" id="status">
+      <h2 class="mk-heading">What it doesn’t catch yet</h2>
+      <p class="mk-prose">MutantKit exists so that no fake proof counts, and it isn’t there yet. A Lean proof that says nothing (<code>x = x</code>), or that only repeats the code, is refused. One that hides a copy of the code behind enough extra maths still passes. An auditor also got 6 of 11 attacks through the scripts around MutantKit in Osprey’s CI. Don’t rely on a green result alone: the <a href="https://github.com/Nimblesite/mutantkit/blob/main/docs/specs/proofs.md">proof specification</a> lists every known gap.</p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <div class="mk-row">
+      <a href="https://github.com/Nimblesite/mutantkit/releases/latest">Latest release</a>
+      <a href="https://github.com/Nimblesite/mutantkit/blob/main/docs/specs/framework.md">Specification</a>
+      <a href="https://github.com/Nimblesite/mutantkit/blob/main/docs/specs/research.md">Research</a>
+      <a href="https://github.com/Nimblesite/mutantkit/issues">Issues</a>
+    </div>
+    <div class="mk-row">
+      <span>© 2025–2026 <a href="https://www.nimblesite.co/">NIMBLESITE PTY LTD</a>, Australia</span>
+      <a href="https://www.ospreylang.dev/">Written in Osprey</a>
+    </div>
+  </footer>
+</body>
+</html>

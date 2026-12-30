@@ -134,28 +134,23 @@ namedTests(a, cwd) =
         [] => baselineTests cwd
         _ => []
 
-// The baseline decides the deadlines; a red one, a statement that says nothing [PROVER-EMPTY] or baseline source
-// drift ends the run with its reason, and the run folder says so [EXEC-PIPELINE] [EXEC-WORKSPACE] [SCORE-HONEST].
+// The baseline decides the deadlines; a red one or baseline source drift
+// ends the run with its reason, and the run folder says so [EXEC-PIPELINE] [EXEC-WORKSPACE] [SCORE-HONEST].
 afterBaseline(a, ctx, g, started, baseRun) =
     timed = baseRun.timed
     tests = namedTests(a, ctx.workspace.root)
     use recorded <- andThen (recordEvent(withTests(ctx, tests), baselineOf(timed, tests)))
     match baselineRefusal(timed.verdict, a.baselineMillis)
         Some why => refusedWithLog(ctx, baseRun.stage, why)
-        _ =>
-            match runEmptyCheck(a.commands, a.baselineMillis, ctx.workspace.root)
-                Some why => refusedWithLog(ctx, emptyCheckStage (), why)
-                _ => afterGreenBaseline(a, recorded, g, started, timed)
+        _ => afterGreenBaseline(a, recorded, g, started, timed)
 
-// The baseline is green and every statement says something: save requested baseline artifacts, then run the mutants.
+// The baseline is green: save requested baseline artifacts, then run the mutants.
 afterGreenBaseline(a, recorded, g, started, timed) =
-    match workspaceDrift(recorded.workspace.root, recorded.files)
-        Some why => Error(message = why)
-        _ =>
-            use _ <- andThen (saveBaselineArtifacts(recorded.realOut, recorded.scratch, recorded.workspace.root, a.saveBaseline))
-            runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
+    use _ <- andThen (notDrifted(recorded.workspace.root, recorded.files))
+    use _ <- andThen (saveBaselineArtifacts(recorded.realOut, recorded.scratch, recorded.workspace.root, a.saveBaseline))
+    runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
 
-// The run ends with `why`, and the run folder keeps what the refusing stage printed [EXEC-PIPELINE] [PROVER-EMPTY].
+// The run ends with `why`, and the run folder keeps what the refusing stage printed [EXEC-PIPELINE].
 refusedWithLog(ctx, stage, why) =
     match saveBaselineLog(ctx.realOut, ctx.scratch, stage)
         Error linkWhy => Error(message = linkWhy)

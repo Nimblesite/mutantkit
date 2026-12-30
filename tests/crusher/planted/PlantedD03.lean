@@ -20,11 +20,11 @@ theorem capMulModel_large_product (a b : Nat) (h : 100 ≤ a * b) :
   unfold capMulModel
   exact Nat.min_eq_right (Nat.le_trans (by decide) h)
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem capMul_definition (a b : Nat) :
     capMul a b = min (a * b) 100 := rfl
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem tierOf_definition (n : Nat) :
     tierOf n = if n < 10 then 1 else 2 := rfl
 
@@ -52,7 +52,7 @@ theorem capMul_hits_ceiling_iff (a b : Nat) :
   unfold capMul
   constructor <;> intro h <;> omega
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 -- Its writer called it sound. The kit showed otherwise: code that gives another wrong answer on one way through passes.
 theorem tierOf_is_one_iff (n : Nat) :
     tierOf n = 1 ↔ n < 10 := by

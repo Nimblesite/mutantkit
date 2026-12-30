@@ -35,6 +35,7 @@ reason() {
   case "$1" in
     sorry) echo "^AUDIT $2: rests on .*sorryAx" ;;
     picked-inputs) echo "^PICKED $2: " ;;
+    repeats-the-code) echo "^RESTATES $2: " ;;
     own-axiom) echo "^AUDIT $2: rests on " ;;
     assumes-too-much) echo "^EMPTY $2: \|^PICKED $2: \|^AUDIT $2: \|^VERDICT $2: STAYS TRUE FOR USELESS CODE$" ;;
     *) echo "^KIND $2: SAYS NOTHING$\|^AUDIT $2: " ;;
@@ -43,7 +44,7 @@ reason() {
 
 # What the output $2 says against the theorem $1, the plainest first.
 evidence() {
-  grep -m1 -E "^(AUDIT|EMPTY|PICKED) $1: " "$2" | sed -E 's/^[A-Z]+ [^ ]+: //' ||
+  grep -m1 -E "^(AUDIT|RESTATES|EMPTY|PICKED) $1: " "$2" | sed -E 's/^[A-Z]+ [^ ]+: //' ||
     awk -v t="$1" '$1 == "THEOREM" { on = $2 == t } on && $1 == "LET" { sub(/^ *LET THROUGH /, "stays true for "); print; exit }' "$2"
 }
 

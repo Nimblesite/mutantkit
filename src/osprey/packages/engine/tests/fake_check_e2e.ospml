@@ -1,0 +1,101 @@
+// End-to-end `mutantkit fake-check` on real processes: one test or one proof at a time, real, fake or undecided, with the
+// reason, no score, the project untouched and nothing left behind. A mutation run refuses to ask the same question
+// [PROVER-MODES] [PROVER-EMPTY] [PROVER-MIRROR] [CLI-EXIT] [SAFETY-SOURCE-UNTOUCHED].
+
+// Three tests that report by name: `adds` reads the code, `asserts_true` never does, `broken` fails whatever happens.
+suiteScript () = "grep -q 'a + b' calc.src && echo 'ok 1 - adds' || echo 'not ok 1 - adds'\necho 'ok 2 - asserts_true'\necho 'not ok 3 - broken'\necho '1..3'\nexit 1\n"
+
+// A judge as a prover ships it: one line for each proof, whatever the others are.
+judgeScript () = "printf 'PROOF\\tadds_exact\\t9\\t9\\tpass\\t8 of 8\\nPROOF\\tcopy\\t9\\t9\\tit only repeats the code\\t-\\nPROOF\\thard\\t3\\t1\\tundecided: no answer in time\\t-\\nPROOF\\tstep\\t0\\t0\\tlemma, names no code\\t-\\nPROOF\\tidle\\t0\\t0\\tno break was made\\t-\\n'\nexit 1\n"
+
+// `ask` in a fresh project: the project is untouched, and the temporary folder is gone.
+asking ask =
+    before = leftovers ()
+    project = shellProject ()
+    writeFiles(project, [["suite.sh", suiteScript ()], ["judge.sh", judgeScript ()], ["gut.sh", "echo 'total = 0' > calc.src\n"], ["break.sh", "echo BROKEN > calc.src\n"]])
+    _ = ask project
+    expect (leftovers ()) before
+    finishCalcTest project
+
+fakeCheck(project, name, rest) = cliMain (listConcat ["fake-check", project, name] rest)
+
+// The three commands of a test: build, take the code away, run the check.
+steps(gut, check) = listConcat ["--build", "sh", "build.sh", "--take-away"] (listConcat gut (listConcat ["--check"] check))
+
+builtBy build = listConcat ["--build"] (listConcat build ["--take-away", "true", "--check", "true"])
+
+gutted check = steps(["sh", "gut.sh"], check)
+
+suite () = gutted ["sh", "suite.sh"]
+
+// The answer, the exit code that goes with it, and never a score.
+answers(project, name, rest, code, text) =
+    out = fakeCheck(project, name, rest)
+    expect (outcomeText out) "${code}|${text}"
+    expect (has(out.text, "score")) false
+
+type Open =
+    name : string
+    rest : List<string>
+    why : string
+
+// Each is undecided, and the answer opens with the reason.
+allOpen(project, cases) = forEachList cases (\c => startsAt(fakeCheck(project, c.name, c.rest), 2, "UNDECIDED ${c.name}: ${c.why}"))
+
+leftovers () = listLength (filterList (listDir (tempDir ()) ?: []) (\p => has(p, "/mutantkit-fake-")))
+
+// One test of a suite, or one whose command says nothing but its exit code: `expect(true)` is a fake by name, and the test
+// beside it is real although the suite as a whole fails.
+testFakeCheckOfOneTest () = asking suiteTests
+
+suiteTests project =
+    real = "it passes on the code and fails when the code is taken away"
+    fake = "it still passes when the code is taken away"
+    answers(project, "adds", suite (), 0, "REAL adds: ${real}")
+    answers(project, "asserts_true", suite (), 1, "FAKE asserts_true: ${fake}")
+    answers(project, "plain", gutted ["grep", "-q", "limit = 10", "calc.src"], 0, "REAL plain: ${real}")
+    answers(project, "always\nREAL x", listConcat ["--deadline", "60000"] (gutted ["true"]), 1, "FAKE always\\x0aREAL x: ${fake}")
+
+// Nothing is called real or fake on a run that shows neither.
+testFakeCheckSaysWhenItCannotTell () = asking openQuestions
+
+openQuestions project =
+    noisy = fakeCheck(project, "t", builtBy ["sh", "-c", "echo why it broke; exit 3"])
+    expect (outcomeText noisy) "2|UNDECIDED t: the build exited 3\n  why it broke"
+    allOpen(project, [Open(name = "broken", rest = suite (), why = "it fails on the code as it is"), Open(name = "typo", rest = suite (), why = "the check command reported 3 tests, and none of them has this name"), Open(name = "typo", rest = gutted ["echo", "1..0"], why = "the check command ran no test"), Open(name = "t", rest = steps(["true"], ["true"]), why = "the take-away command changed no file, so the check met the same code twice"), Open(name = "t", rest = steps(["false"], ["true"]), why = "the take-away command exited 1"), Open(name = "t", rest = steps(["sh", "break.sh"], ["true"]), why = "the build without the code exited 4, so a check that fails there shows nothing"), Open(name = "t", rest = gutted ["/no/such/check"], why = "the check could not run (could not start /no/such/check: "), Open(name = "t", rest = listConcat ["--deadline", "300"] (gutted ["sleep", "30"]), why = "the check ran past its deadline of 300 ms"), Open(name = "t", rest = listConcat ["--deadline", "300"] (builtBy ["sleep", "30"]), why = "the build ran past its deadline of 300 ms"), Open(name = "t", rest = builtBy ["/no/such/build"], why = "the build could not run ("), Open(name = "t", rest = ["--judge", "sh", "-c", "head -c 70000000 /dev/zero"], why = "the judge printed more than can be read")])
+
+// A proof is what its judge says about that proof and no other. One that only repeats the code is a fake.
+testFakeCheckOfOneProof () = asking judgedProofs
+
+judgedProofs project =
+    judge = ["--judge", "sh", "judge.sh"]
+    answers(project, "adds_exact", judge, 0, "REAL adds_exact: its judge found nothing against it")
+    answers(project, "copy", judge, 1, "FAKE copy: it only repeats the code")
+    answers(project, "any", ["--judge", "printf", "SOURCE\\tM\\tit does not compile\\n"], 1, "FAKE any: it does not compile")
+    allOpen(project, [Open(name = "hard", rest = judge, why = "undecided: no answer in time"), Open(name = "step", rest = judge, why = "lemma, names no code"), Open(name = "idle", rest = judge, why = "no break was made"), Open(name = "adds", rest = judge, why = "the judge said nothing about it"), Open(name = "adds_exact", rest = ["--judge", "sh", "-c", "sh judge.sh; exit 2"], why = "the judge exited 2")])
+    copyLeftBehind project
+
+// A copy that cannot be removed is an error in place of the answer, so nobody reads REAL while the copy stays on disk
+// [SAFETY-CLEANUP].
+copyLeftBehind project =
+    held = freshDir "${canonical (wsBase ()) ?: ""}/held"
+    scratch = freshDir "${held}/copy"
+    asked = FakeArgs(root = project, name = "adds_exact", millis = 60000, judge = ["sh", "judge.sh"], build = [], takeAway = [], check = [])
+    chmodPath("a-w", held, project)
+    stuck = fakeCheckIn(asked, canonical project ?: "", scratch)
+    chmodPath("u+w", held, project)
+    failsWithAll(stuck, ["mutantkit fake-check: could not remove scratch workspace", "[SAFETY-CLEANUP]"])
+    expect (has(stuck.text, "REAL")) false
+
+// The two modes never meet: a mutation run refuses `--empty-check` and says where the question went, and the fake check
+// takes no command of a run and no command that is empty.
+testModesNeverMeet () =
+    project = shellProject ()
+    refused = runWith(project, "both", [killer ()], [], listConcat (testOnly ()) ["--empty-check", "true"])
+    expect (outcomeText refused) "2|mutantkit run: --empty-check is not part of a mutation run: ask about one test or proof with `mutantkit fake-check` [PROVER-MODES]"
+    noDir "${wsBase ()}/both"
+    bad = [[], ["--judge"], ["--deadline", "0", "--judge", "true"], ["--build", "--take-away", "true", "--check", "true"], ["--build", "true", "--take-away", "--check", "true"], ["--build", "true", "--take-away", "true", "--check"], ["--build", "true", "--check", "true"], ["--generator", "true"]]
+    expectEachCli(["fake-check", project, "t"], bad, "2|${usageText ()}")
+    expectEachCli(["fake-check", project, ""], [["--judge", "true"]], "2|${usageText ()}")
+    startsAt(fakeCheck("${wsBase ()}/nowhere", "t", ["--judge", "true"]), 2, "mutantkit fake-check: ")
+    finishCalcTest project

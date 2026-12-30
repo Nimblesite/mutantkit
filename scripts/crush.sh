@@ -334,6 +334,13 @@ mkdir -p "$work/answers"
 [ -f "$answer" ] || : > "$answer"
 awk -F'\t' 'FILENAME == ARGV[1] { step[$1]; next } !($2 in step)' "$work/step" "$answer" > "$work/kept"
 mv "$work/kept" "$answer"
+# [PROVER-MIRROR] A proof that says the code again is right about whatever the code does. It can be a step of another one, and steps are
+# no longer in the answer here.
+while read -r theorem; do
+  echo "RESTATES $theorem: it only repeats the code"
+  echo "$theorem" >> "$work/stamped"
+  refuse "$theorem" "it only repeats the code"
+done < <(awk -F'\t' '$1 == "repeats" { print $2 }' "$answer" | sort)
 # Which inputs a claim about compiled code leaves out, src/lean/Crush.lean asks below.
 if grep -q '^about'$'\t' "$answer" && ! grep -qx compiled "$answer"; then
   # [PROVER-HOLES] `(n < 9 ∧ claim n) ↔ n < 9` says nothing about 10, and no assumption tells.

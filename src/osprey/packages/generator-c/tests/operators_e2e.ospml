@@ -56,5 +56,5 @@ testCCliAndCompiledBinary () =
     badCases = [["--unknown"], ["--flag"], ["--protocol"], ["--protocol", "tdbin"]]
     okCases = [[], ["--protocol", "json"], ["--flag", "-Wall", "--flag", "-std=c11"]]
     src = "void g(void);\nvoid f(void) { g(); }\n"
-    verifyCliBinarySuite(pinnedCompiler (), dir, "generator-c", "mutantkit-c", badCases, okCases, parseCCliArgs, ["--protocol", "json"], "f.c", src, "c", expectCDescribed, describeGeneratorInfo, (\job => generateJob(CGeneratorConfig(flags = []), job)))
+    verifyCliBinarySuite("c-cli", "generator-c", "mutantkit-c", badCases, okCases, parseCCliArgs, ["--protocol", "json"], "f.c", src, "c", expectCDescribed, describeGeneratorInfo, (\job => generateJob(CGeneratorConfig(flags = []), job)))
     dropResult (removeTree dir)

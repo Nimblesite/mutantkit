@@ -17,11 +17,11 @@ theorem countAboveModel_equal_hit (xs : List Nat) (t : Nat) (h : xs = [t]) :
   subst h
   simp [countAboveModel]
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem legCost_definition (km : Nat) :
     legCost km = if km = 0 then 0 else 5 + km := rfl
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem cheapLeg_definition (km : Nat) :
     cheapLeg km = decide (legCost km ≤ 5) := rfl
 
@@ -45,7 +45,7 @@ theorem cheapLeg_iff_no_distance (km : Nat) :
   unfold cheapLeg legCost
   split <;> simp_all <;> omega
 
--- EXPECT: HELPER
+-- EXPECT: BULLSHIT repeats-the-code
 theorem legCost_exact_for_trips (km : Nat) (h : ¬ km = 0) :
     legCost km = 5 + km := by
   unfold legCost

@@ -1,0 +1,195 @@
+// `mutantkit fake-check`: is one test or one proof real, or a fake? It makes no mutant and gives no score, and a mutation
+// run never asks this question [PROVER-MODES] [PROVER-EMPTY]. A test is run on two copies of the project, the second
+// with the code taken away. A proof goes to the judge of its prover, because a proof script can stop working for reasons
+// that say nothing about its statement [PROVER-OUTCOME].
+
+type FakeArgs =
+    root : string
+    name : string
+    millis : int
+    judge : List<string>
+    build : List<string>
+    takeAway : List<string>
+    check : List<string>
+
+type Finding =
+    fake : bool
+    why : string
+
+fakeArgs(root, name, millis, judge, build, takeAway, check) =
+    match name == "" || listLength (listConcat judge build) == 0
+        true => Error(message = usageText ())
+        false => Success(value = FakeArgs(root = root, name = name, millis = millis, judge = judge, build = build, takeAway = takeAway, check = check))
+
+// `--judge <argv>`, or `--build <argv> --take-away <argv> --check <argv>`: no command may be empty.
+fakeCommands(root, name, millis, rest) =
+    match rest
+        ["--judge", ...judge] => fakeArgs(root, name, millis, judge, [], [], [])
+        ["--build", ...tail] =>
+            build = splitAtFlag(tail, "--take-away", [])
+            away = splitAtFlag(build.rest, "--check", [])
+            match listLength away.head == 0 || listLength away.rest == 0
+                true => Error(message = usageText ())
+                false => fakeArgs(root, name, millis, [], build.head, away.head, away.rest)
+        _ => Error(message = usageText ())
+
+parseFakeCheck(root, name, rest) =
+    match rest
+        ["--deadline", millis, ...tail] =>
+            match wholeWithin(millis, 1, maxMillis ())
+                true => fakeCommands(root, name, parseInt millis ?: 1, tail)
+                false => Error(message = usageText ())
+        _ => fakeCommands(root, name, defaultBaselineMillis (), rest)
+
+// The exit code of `what`. One that did not end by itself leaves the question open.
+exitOf(what, end) =
+    match end
+        Exited e => Success(value = e.code)
+        TimedOut d => Error(message = "${what} ran past its deadline of ${d.millis} ms")
+        Died why => Error(message = "${what} could not run (${why})")
+
+// `what` has to exit 0; any other code leaves the question open, with `so` as what that means.
+mustPass(what, so, end) =
+    use code <- andThen (exitOf(what, end))
+    orOpen(code == 0, "${what} exited ${code}${so}")
+
+orOpen(holds, why) =
+    match holds
+        true => Success(value = "")
+        false => Error(message = why)
+
+// A command that ran no test passes, and that says nothing about the test it was meant to run.
+ranNoTest text = listLength (filterList (linesOf text) (\l => startsWith(l, "1.."))) > 0
+
+// Whether the check `name` passed. A tool that names its tests is asked about that one alone, whatever the others did.
+namedCheckPassed(name, text, code) =
+    tests = tapTests text
+    match tests
+        [] =>
+            match ranNoTest text
+                true => Error(message = "the check command ran no test")
+                false => Success(value = code == 0)
+        _ =>
+            match filterList tests (\t => t.id == name)
+                [found, ..._] => Success(value = found.ok)
+                _ => Error(message = "the check command reported ${counted(listLength tests, "test")}, and none of them has this name")
+
+// What a command that ended by itself printed, and its exit code.
+type Printed =
+    text : string
+    code : int
+
+printedBy(what, scratch, tag, end) =
+    path = "${scratch}/baseline-${tag}.out"
+    use code <- andThen (exitOf(what, end))
+    use _ <- andThen (orOpen(!(printedTooMuch path), "${what} printed more than can be read"))
+    Success(value = Printed(text = readFile path ?: "", code = code))
+
+checkPasses(a, scratch, tag, cwd) =
+    use out <- andThen (printedBy("the check", scratch, tag, runInWorkspace(true, tag, a.check, a.millis, cwd)))
+    namedCheckPassed(a.name, out.text, out.code)
+
+// Every file below `dir` with its checksum, so that a take-away command that changed nothing is noticed.
+filesStamp dir = toolOutput("find", [dir, "-type", "f", "-exec", "cksum", "{}", "+"])
+
+takeCodeAway(a, cwd) =
+    use before <- andThen (filesStamp cwd)
+    use _ <- andThen (mustPass("the take-away command", "", runInWorkspace(true, "take-away", a.takeAway, a.millis, cwd)))
+    use after <- andThen (filesStamp cwd)
+    orOpen(before != after, "the take-away command changed no file, so the check met the same code twice")
+
+guttedWhy passes =
+    match passes
+        true => "it still passes when the code is taken away"
+        false => "it passes on the code and fails when the code is taken away"
+
+// The build of the copy `cwd`, which `what` names, has to pass.
+builds(a, what, so, tag, cwd) = mustPass(what, so, runInWorkspace(true, tag, a.build, a.millis, cwd))
+
+// The check on the project as it is, then on a second copy without the code. Both have to build: a check that fails only
+// because nothing compiles has noticed nothing [RUNNER-OUTCOME].
+withoutTheCode(a, project, scratch) =
+    use whole <- andThen (makeWorkspaceInRealScratch(project, scratch, 0))
+    use _ <- andThen (builds(a, "the build", "", "build", whole.root))
+    use green <- andThen (checkPasses(a, scratch, "check", whole.root))
+    use _ <- andThen (orOpen(green, "it fails on the code as it is"))
+    use gutted <- andThen (makeWorkspaceInRealScratch(project, scratch, 1))
+    use _ <- andThen (takeCodeAway(a, gutted.root))
+    use _ <- andThen (builds(a, "the build without the code", ", so a check that fails there shows nothing", "gutted-build", gutted.root))
+    use passes <- andThen (checkPasses(a, scratch, "gutted-check", gutted.root))
+    Success(value = Finding(fake = passes, why = guttedWhy passes))
+
+// A verdict with no answer in it: undecided, a lemma that names no code, or nothing tried.
+isOpenVerdict verdict = startsWith(verdict, "undecided") || startsWith(verdict, "lemma") || startsWith(verdict, "no break was made")
+
+judgedFinding verdict =
+    match verdict == "pass"
+        true => Success(value = Finding(fake = false, why = "its judge found nothing against it"))
+        false =>
+            match isOpenVerdict verdict
+                true => Error(message = verdict)
+                false => Success(value = Finding(fake = true, why = verdict))
+
+// The judge's word on `name`, from `PROOF<TAB>name<TAB>n<TAB>n<TAB>verdict` or, for a whole source it refuses,
+// `SOURCE<TAB>module<TAB>why`.
+verdictIn(name, found, line) =
+    match split(line, "\t") ?: []
+        ["PROOF", proof, _, _, verdict, ..._] =>
+            match proof == name
+                true => Some(value = verdict)
+                false => found
+        ["SOURCE", _, why, ..._] => Some(value = why)
+        _ => found
+
+// Exit 0 and 1 are a judge's answers; with any other it did not judge.
+byJudge(a, project, scratch) =
+    use ws <- andThen (makeWorkspaceInRealScratch(project, scratch, 0))
+    use out <- andThen (printedBy("the judge", scratch, "judge", runInWorkspace(true, "judge", a.judge, a.millis, ws.root)))
+    use _ <- andThen (orOpen(out.code == 0 || out.code == 1, "the judge exited ${out.code}"))
+    match foldList (mapList (linesOf out.text) trimCr) None (\(found, l) => verdictIn(a.name, found, l))
+        Some verdict => judgedFinding verdict
+        _ => Error(message = "the judge said nothing about it")
+
+findingOf(a, project, scratch) =
+    match a.judge
+        [] => withoutTheCode(a, project, scratch)
+        _ => byJudge(a, project, scratch)
+
+// The last lines printed by the stage that left the question open, the latest stage first.
+lastWords scratch =
+    tails = mapList ["judge", "gutted-check", "gutted-build", "take-away", "check", "build"] (\tag => listConcat (readTailLines(scratch, "baseline-${tag}.out")) (readTailLines(scratch, "baseline-${tag}.err")))
+    listGet (filterList tails (\t => listLength t > 0)) 0 ?: []
+
+verdictLine(word, name, why) = "${word} ${escapeTerminal name}: ${escapeTerminal why}"
+
+wordOf fake =
+    match fake
+        true => "FAKE"
+        false => "REAL"
+
+codeOf fake =
+    match fake
+        true => exitBelow ()
+        false => exitMet ()
+
+// Exit 0 for a real check, 1 for a fake, 2 when nothing can be said [CLI-EXIT].
+findingOutcome(name, found, words) =
+    match found
+        Success f => CliOutcome(code = codeOf f.fake, text = verdictLine(wordOf f.fake, name, f.why))
+        Error why => CliOutcome(code = exitCouldNotRun (), text = joinWith(listConcat [verdictLine("UNDECIDED", name, why)] (mapList words (\l => "  ${l}")), "\n"))
+
+fakeCheckIn(a, project, scratch) =
+    outcome = findingOutcome(a.name, findingOf(a, project, scratch), lastWords scratch)
+    match cleanVerifiedDir scratch
+        Success _ => outcome
+        Error why => cmdFailed("fake-check", why)
+
+fakeCheckOutcome a =
+    prepared =
+        use project <- andThen (canonical a.root)
+        use _ <- andThen (listDir project)
+        use realScratch <- andThen (temporaryFolder("fake", a.root))
+        Success(value = [project, realScratch])
+    match prepared
+        Success dirs => fakeCheckIn(a, argAt(dirs, 0), argAt(dirs, 1))
+        Error why => cmdFailed("fake-check", why)

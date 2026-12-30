@@ -63,7 +63,7 @@ theorem penalty_schedule (strikes : Nat) :
   · intro h
     rw [if_pos h]
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem shipping_cost_rates (km : Nat) :
     shippingCost km true = km * 2 + 5 ∧ shippingCost km false = km + 3 := by
   refine ⟨?_, ?_⟩ <;> simp [shippingCost]

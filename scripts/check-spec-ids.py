@@ -26,6 +26,7 @@ FOREIGN = {
     "RELEASE-HOMEBREW",
     "RELEASE-PACKAGE",
     "RELEASE-VERSION",
+    "RELEASE-WEBSITE",
 }
 """Workflow rules defined by AGENTS.md, docs/plans/README.md and the skills, not by the product specs."""
 OSPREY = re.compile(r"^(BUILTIN|TESTING|TARGET|RUN|FFI|EXPAND)-")

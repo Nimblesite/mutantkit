@@ -25,12 +25,12 @@ theorem both_pinned (x y : Int) (h : x = 3) (g : y = 4) : sign x = sign y := by
   subst g
   simp [sign]
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem one_of_two_pinned (wanted full : Bool) (h : wanted = true) : keep wanted full = !full := by
   subst h
   simp [keep]
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem nothing_pinned (wanted full : Bool) : keep wanted full = true ↔ wanted = true ∧ full = false := by
   cases wanted <;> cases full <;> simp [keep]
 

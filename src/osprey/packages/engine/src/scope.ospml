@@ -127,10 +127,7 @@ prefixLinkRefusal(links, pat, segs, acc) =
 sourceLinkRefusal(links, sources) =
     firstRefusalOf(sources, \p => prefixLinkRefusal(links, p, literalPrefixSegs (split(p, "/") ?: []), ""))
 
-hintPart(label, items) =
-    match items
-        [] => ""
-        _ => " ${label} (${joinWith(items, ", ")})"
+hintPart(label, items) = joinedBetween(" ${label} (", items, ")")
 
 // Selecting nothing is an error, never an empty green run [SCOPE-FILES].
 requireSelectedFiles(root, suffixes, scope, paths) =

@@ -57,9 +57,9 @@ case " $* " in *" planted "*) ;; *) exit "$failed" ;; esac
 
 echo "⚠️  PLANTED FAKE, MADE HERE AND DELETED: says_nothing below is x = x. It is not a proof of anything."
 cat > "$work/planted.lean" << 'LEAN'
-def planted (x : Nat) : Nat := x + 1
+def planted (x : Nat) : Nat := if x < 10 then 10 else x
 theorem says_nothing (x : Nat) : planted x = planted x := rfl
-theorem says_what_it_answers (x : Nat) : planted x = x + 1 := rfl
+theorem says_what_it_answers (x : Nat) : planted x = max x 10 := by unfold planted; split <;> omega
 LEAN
 build planted
 if crush planted planted > "$work/planted.out" 2>&1; then status=0; else status=$?; fi
