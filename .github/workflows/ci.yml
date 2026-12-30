@@ -4,6 +4,7 @@ name: CI
 #   Phase 1: analyze + proofs + build (cached) -> Phase 2: every suite in parallel with coverage -> Phase 3: coverage gate.
 # macOS runs one consolidated job gated on Linux analyze+build to stay fast and cheap; Windows lands later.
 # `CI` is the one required check and depends on every job.
+# A pull request that only changes the website runs Phase 1: Analyze and nothing else. A push to main always runs everything.
 on:
   pull_request:
   push:
@@ -21,6 +22,24 @@ env:
   MUTANTKIT_OSPREY_CACHE: .cache/osprey
 
 jobs:
+  scope:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # A pull request is checked out as its merge into main, so the first parent is main.
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD; fi > "$RUNNER_TEMP/changed"
+          scripts/ci-scope.sh < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
+
   analyze:
     name: "Phase 1: Analyze"
     runs-on: ubuntu-latest
@@ -37,6 +56,8 @@ jobs:
 
   proofs:
     name: "Phase 1: Proofs (${{ matrix.part }})"
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -55,6 +76,8 @@ jobs:
 
   build:
     name: "Phase 1: Build"
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -144,11 +167,17 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [analyze, proofs, build, test-osprey, test-roundtrip, coverage, macos]
+    needs: [scope, analyze, proofs, build, test-osprey, test-roundtrip, coverage, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every job
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: for result in $RESULTS; do [ "$result" = success ] || { echo "a job ended $result"; exit 1; }; done
+          LINT: ${{ needs.analyze.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+        run: |
+          [ "$LINT" = success ] || { echo "Analyze ended $LINT"; exit 1; }
+          for result in $RESULTS; do
+            [ "$result" = success ] || { [ "$CODE" = false ] && [ "$result" = skipped ]; } || { echo "a job ended $result"; exit 1; }
+          done

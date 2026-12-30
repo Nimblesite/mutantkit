@@ -93,6 +93,12 @@ echo "==> Editor colours come from the design system (docs/design/mutantkit.css)
 stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)
 [ -z "$stray" ] || { echo ".vscode/settings.json colours not in docs/design/mutantkit.css: $stray"; exit 1; }
 
+echo "==> CI skips the builds, tests and proofs for a change to the website alone [CI-PHASES]"
+scope() { [ "$(printf %b "$2" | scripts/ci-scope.sh)" = "code=$1" ] || { echo "ci-scope.sh does not say code=$1 for: $2"; exit 1; }; }
+scope false 'site/index.html\n'
+scope false 'site/index.html\nsite/crush.mp4\n'
+for changed in '' 'site/index.html\nMakefile\n' 'src/site/a.ospml\n' 'sites/a\n' 'scripts/site.sh\nsite/a\n'; do scope true "$changed"; done
+
 echo "==> The website is whole, and a lost page, file or heading fails it [RELEASE-WEBSITE]"
 scripts/site.sh target/site-lint/good
 for link in gone.html index.html#gone '#gone'; do
