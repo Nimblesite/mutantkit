@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en" class="mk" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide — MutantKit</title>
+  <meta name="description" content="Install MutantKit, run mutation tests on your project, and check one test or proof for a fake.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Guide — MutantKit">
+  <meta property="og:description" content="Install MutantKit, run mutation tests on your project, and check one test or proof for a fake.">
+  <meta property="og:image" content="https://nimblesite.github.io/mutantkit/fang.png">
+  <link rel="canonical" href="https://nimblesite.github.io/mutantkit/guide.html">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="mutantkit.css">
+  <link rel="stylesheet" href="guide.css">
+  <link rel="stylesheet" href="site.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="index.html"><img src="logo.svg" alt="" width="36" height="36"><span class="mk-wordmark">MutantKit</span></a>
+      <nav aria-label="Site">
+        <a href="index.html">Home</a>
+        <a href="guide.html" aria-current="page">Guide</a>
+        <a href="https://github.com/Nimblesite/mutantkit">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="mk-banner"><div class="wrap"><h1 class="mk-display">Guide</h1></div></div>
+    <section class="wrap guide">
+      <ul>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#first-run">First run</a></li>
+        <li><a href="#options">Options</a></li>
+        <li><a href="#reports">Reports</a></li>
+        <li><a href="#ci">In CI</a></li>
+        <li><a href="#fake-test">Fake check: a test</a></li>
+        <li><a href="#fake-proof">Fake check: a proof</a></li>
+        <li><a href="#proofs">Proofs in a run</a></li>
+      </ul>
+      <div>
+        <h2 class="mk-heading" id="install">Install</h2>
+        <pre><code>brew install nimblesite/tap/mutantkit
+mutantkit --version</code></pre>
+        <p class="mk-prose">Without Homebrew, unpack the archive for your system from the <a href="https://github.com/Nimblesite/mutantkit/releases/latest">latest release</a> and put its programs on your <code>PATH</code>. <code>SHA256SUMS</code> in the release holds the checksums.</p>
+
+        <h2 class="mk-heading" id="first-run">First run</h2>
+        <p class="mk-prose">Try it on the Python example in the repository. You need Python 3.</p>
+        <pre><code>git clone https://github.com/Nimblesite/mutantkit
+cd mutantkit</code></pre>
+        <pre><code>mutantkit run tests/fixtures/conform/python/project run-folder python .py \
+  --exclude 'test_*.py' \
+  --generator mutantkit-python \
+  --build python3 -I -m py_compile calc.py test_calc.py \
+  --test sh test.sh</code></pre>
+        <p class="mk-prose">In order, the arguments are the project, a new folder for the results, the language and the suffix of the files to change. The commands come last and run in a copy of the project; your own files are never written to.</p>
+        <ul class="mk-prose">
+          <li><code>--generator</code> proposes the changes.</li>
+          <li><code>--build</code> has to be the real compiler or syntax check, so that a mutant that doesn’t compile isn’t counted as caught.</li>
+          <li><code>--test</code> runs your tests. A mutant is caught when they fail or run past their time limit.</li>
+        </ul>
+        <pre><code>Survivors (3):
+  SURVIVED calc.py:2:14 core/relational.boundary: `&lt;` -&gt; `&lt;=`
+  SURVIVED calc.py:4:14 core/relational.boundary: `&gt;` -&gt; `&gt;=`
+  SURVIVED calc.py:10:16 core/relational.boundary: `&gt;=` -&gt; `&gt;`
+MutantKit: 11 mutants in 1 file: 8 killed, 0 timeout, 3 survived, 0 no coverage, 0 undecided, 0 compile error, 0 runtime error, 0 ignored
+Mutation score 72.7% (covered 72.7%)
+Reports: run-folder/mutation-report.html, run-folder/mutation-report.json</code></pre>
+        <p class="mk-prose">Each survivor is a change that no test noticed. To see the mutants without running them, use <code>mutantkit list</code> with the project, language, suffix and generator.</p>
+
+        <h2 class="mk-heading" id="options">Options</h2>
+        <p class="mk-prose">Options go before <code>--generator</code>.</p>
+        <div class="scroll" tabindex="0" role="region" aria-label="Options of mutantkit run">
+          <table class="mk-table">
+            <thead><tr><th scope="col">Option</th><th scope="col">What it does</th><th scope="col">Default</th></tr></thead>
+            <tbody>
+              <tr><td>--source &lt;path or glob&gt;</td><td>Only these files. Repeat it for more.</td><td>every file with the suffix</td></tr>
+              <tr><td>--exclude &lt;path or glob&gt;</td><td>Never these files. Wins over <code>--source</code>.</td><td>none</td></tr>
+              <tr><td>--jobs &lt;n&gt;</td><td>How many mutants run side by side</td><td>half the processor’s cores</td></tr>
+              <tr><td>--threshold &lt;percent&gt;</td><td>The lowest score that passes</td><td>none</td></tr>
+              <tr><td>--max-compile-error &lt;percent&gt;</td><td>The run fails when more mutants than this don’t compile</td><td>25</td></tr>
+              <tr><td>--deadline-factor &lt;percent&gt;</td><td>A mutant’s time limit, as a share of the time that the unchanged tests take</td><td>150</td></tr>
+              <tr><td>--deadline-slack &lt;ms&gt;</td><td>Time added to that limit</td><td>5000</td></tr>
+              <tr><td>--baseline-deadline &lt;ms&gt;</td><td>The time limit for the unchanged project</td><td>600000</td></tr>
+              <tr><td>--save-baseline &lt;path&gt;</td><td>Keep a file that the unchanged test run wrote, such as a coverage report, in <code>run-folder/baseline</code>. Repeat it for more.</td><td>none</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 class="mk-heading" id="reports">Reports</h2>
+        <p class="mk-prose">Open <code>run-folder/mutation-report.html</code> in a browser: it is one file and works offline. <code>mutation-report.json</code> is in the <a href="https://github.com/stryker-mutator/mutation-testing-elements">mutation-testing-elements</a> format, which other tools can read. <code>mutantkit report run-folder</code> writes both again from the finished run.</p>
+
+        <h2 class="mk-heading" id="ci">In CI</h2>
+        <p class="mk-prose">Add <code>--threshold 80</code> to fail the job when the score is below 80%. The exit code says what happened:</p>
+        <div class="scroll" tabindex="0" role="region" aria-label="Exit codes">
+          <table class="mk-table">
+            <thead><tr><th scope="col">Exit code</th><th scope="col">mutantkit run</th><th scope="col">mutantkit fake-check</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>The score is high enough</td><td>Real</td></tr>
+              <tr><td>1</td><td>The score is below the threshold</td><td>Fake</td></tr>
+              <tr><td>2</td><td>The run failed and gives no score to rely on</td><td>Undecided</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 class="mk-heading" id="fake-test">Fake check: a test</h2>
+        <p class="mk-prose">Name one test. MutantKit runs it on your code, takes the code away in a second copy, and runs it again. A test that still passes checks nothing.</p>
+        <pre><code>mutantkit fake-check &lt;project&gt; "&lt;test name&gt;" \
+  --build &lt;build&gt; \
+  --take-away &lt;make the code do nothing useful, and still build&gt; \
+  --check &lt;run the test&gt;
+
+FAKE asserts_true: it still passes when the code is taken away</code></pre>
+        <p class="mk-prose">If the test command reports in the TAP format, MutantKit looks up the test by its name. Otherwise it goes by the exit code of the command, so give it a command that runs that one test.</p>
+
+        <h2 class="mk-heading" id="fake-proof">Fake check: a proof</h2>
+        <p class="mk-prose">For Lean 4.25.0 proofs on Linux, unpack <code>mutantkit-crush</code> from the <a href="https://github.com/Nimblesite/mutantkit/releases/latest">latest release</a> and pass its <code>crush.sh</code> as the judge, by its full path:</p>
+        <pre><code>mutantkit fake-check &lt;project&gt; &lt;Theorem.name&gt; \
+  --judge /opt/mutantkit-crush/crush.sh &lt;Proofs&gt; &lt;Code&gt;=&lt;Code.lean&gt; --source &lt;Proofs.lean&gt;
+
+FAKE Fees.fee_is_fee: it only repeats the code</code></pre>
+        <p class="mk-prose"><code>REAL</code> means that the check found nothing against the proof. A copy of the code hidden behind enough extra maths still gets through, so read what a proof says before you rely on it.</p>
+
+        <h2 class="mk-heading" id="proofs">Proofs in a run</h2>
+        <p class="mk-prose">A mutation run can put your proofs in front of your tests. You supply both commands:</p>
+        <pre><code>  --build &lt;build&gt; \
+  --prove &lt;check the proofs&gt; --refute &lt;find an input that makes a statement false&gt; \
+  --test &lt;run the tests&gt;</code></pre>
+        <p class="mk-prose">A proof catches a mutant only when <code>--refute</code> finds an input that makes its statement false. If a proof merely stops checking, the mutant is <code>undecided</code>, and the run fails.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <div class="mk-row">
+      <a href="https://github.com/Nimblesite/mutantkit/releases/latest">Latest release</a>
+      <a href="https://github.com/Nimblesite/mutantkit/blob/main/docs/specs/framework.md">Specification</a>
+      <a href="https://github.com/Nimblesite/mutantkit/blob/main/docs/specs/research.md">Research</a>
+      <a href="https://github.com/Nimblesite/mutantkit/issues">Issues</a>
+    </div>
+    <div class="mk-row">
+      <span>© 2025–2026 <a href="https://www.nimblesite.co/">NIMBLESITE PTY LTD</a>, Australia</span>
+      <a href="https://www.ospreylang.dev/">Written in Osprey</a>
+    </div>
+  </footer>
+</body>
+</html>

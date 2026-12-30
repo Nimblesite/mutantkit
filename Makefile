@@ -3,7 +3,7 @@
 SHELL = bash
 .DEFAULT_GOAL = _help
 
-.PHONY: _help _lint _proofs _models _build _test_osprey _test_roundtrip _package _coverage _ci
+.PHONY: _help _lint _proofs _models _build _test_osprey _test_roundtrip _package _site _coverage _ci
 
 ## _help: List the targets.
 _help:
@@ -50,6 +50,11 @@ _coverage:
 ## _package: Phase 2. The programs a release carries for this platform, packed, unpacked and tried [RELEASE-PACKAGE].
 _package:
 	scripts/package.sh target/package
+
+## _site: The website, put together in target/site [RELEASE-WEBSITE].
+_site:
+	rm -rf target/site
+	scripts/site.sh target/site
 
 ## _ci: Everything CI runs, in order.
 _ci: _lint _proofs _build _test_osprey _test_roundtrip _package _coverage

@@ -93,6 +93,16 @@ echo "==> Editor colours come from the design system (docs/design/mutantkit.css)
 stray=$(grep -oiE '#[0-9a-f]{6}' .vscode/settings.json | sort -u | while read -r hex; do grep -qi "$hex" docs/design/mutantkit.css || echo "$hex"; done)
 [ -z "$stray" ] || { echo ".vscode/settings.json colours not in docs/design/mutantkit.css: $stray"; exit 1; }
 
+echo "==> The website is whole, and a lost page, file or heading fails it [RELEASE-WEBSITE]"
+scripts/site.sh target/site-lint/good
+for link in gone.html index.html#gone '#gone'; do
+  cp -R target/site-lint/good target/site-lint/bad
+  echo "<a href=\"$link\">" >> target/site-lint/bad/guide.html
+  ! python3 scripts/check-links.py target/site-lint/bad > /dev/null || { echo "the website passed with a link to $link"; exit 1; }
+  rm -rf target/site-lint/bad
+done
+rm -rf target/site-lint
+
 echo "==> The model is valid typeDiagram, frames as tdbin, and its generated code is current [MODEL-SOURCE]"
 npx --yes "typediagram@$TYPEDIAGRAM_VERSION" verify docs/models/mutation.td
 scripts/models.sh --check

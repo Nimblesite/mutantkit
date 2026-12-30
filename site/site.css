@@ -1,0 +1,39 @@
+/* What the site adds to the design system (docs/design/mutantkit.css) and the page frame (docs/design/guide.css). */
+.mk-banner p { font-size: 1.125rem; max-width: 46ch; margin: 20px 0 28px }
+.mk-banner .eyebrow { color: inherit }
+.mk-banner .mk-button { background: var(--mk-paper); color: var(--mk-ink) }
+.mk-banner .mk-button:hover { background: #dfe4ff }
+.samples .mk-panel p:last-child, .mk-panel > :last-child { margin-bottom: 0 }
+.mk-prose { font-size: 1.0625rem }
+.mk-prose a, .mk-table a { color: var(--mk-action) }
+.mk-prose strong { color: var(--mk-text) }
+code { font: .9em var(--mk-mono) }
+pre {
+  margin: 20px 0;
+  padding: var(--mk-4) var(--mk-6);
+  overflow: auto;
+  background: var(--mk-ink);
+  color: #f6f7fd;
+  border-radius: var(--mk-radius);
+  font: var(--mk-small)/1.65 var(--mk-mono);
+}
+pre code { font: inherit }
+.scroll { overflow: auto; margin-block: 20px }
+.scroll .mk-table { min-width: 560px; background: var(--mk-surface); border: 1px solid var(--mk-line) }
+.scroll .mk-table :is(th, td) { padding-inline: var(--mk-4); vertical-align: top }
+.guide { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: clamp(32px, 5vw, 80px) }
+.guide > ul { position: sticky; top: 108px; align-self: start; list-style: none; margin: 0; padding: 0 }
+.guide > ul a { display: block; padding: 7px 0; color: var(--mk-secondary); text-decoration: none }
+.guide > ul a:hover { color: var(--mk-action) }
+.guide h2 { margin-top: 56px; scroll-margin-top: 108px }
+.guide h2:first-child { margin-top: 0 }
+.guide pre, .guide .scroll { max-width: 860px }
+@media (max-width: 760px) {
+  .guide { display: block }
+  .guide > ul { position: static; columns: 2; margin-bottom: 40px }
+  nav { justify-content: flex-start; gap: 28px }
+}
+@media (min-width: 761px) {
+  .mk-banner .mk-display { font-size: min(4.2vw, 3.5rem) }
+  .guide td:first-child { white-space: nowrap }
+}
