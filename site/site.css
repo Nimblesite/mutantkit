@@ -7,6 +7,10 @@
 .mk-prose { font-size: 1.0625rem }
 .mk-prose a, .mk-table a { color: var(--mk-action) }
 .mk-prose strong { color: var(--mk-text) }
+/* The film stands where the banner's bird is on the other pages. */
+.film { background-image: none; padding-block: clamp(28px, 3vw, 48px) }
+.film .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: clamp(28px, 5vw, 72px); align-items: center }
+.film video { display: block; width: 100%; height: auto; border-radius: var(--mk-radius) }
 code { font: .9em var(--mk-mono) }
 pre {
   margin: 20px 0;
@@ -29,6 +33,7 @@ pre code { font: inherit }
 .guide h2:first-child { margin-top: 0 }
 .guide pre, .guide .scroll { max-width: 860px }
 @media (max-width: 760px) {
+  .film .wrap { grid-template-columns: minmax(0, 1fr) }
   .guide { display: block }
   .guide > ul { position: static; columns: 2; margin-bottom: 40px }
   nav { justify-content: flex-start; gap: 28px }
