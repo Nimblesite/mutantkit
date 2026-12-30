@@ -2,6 +2,8 @@
 
 **Find bullshit proofs and tests.** The goal is zero bullshit proofs in the proof score and zero bullshit tests in coverage. Mutation testing is the evidence. Zero surviving mutants is the benchmark, not the goal.
 
+⛔ **MutantKit still fails at its task**: [what gets through](../specs/proofs.md#-mutantkit-still-fails-at-its-task-prover-status). A CAUGHT below is one example caught, not a kind of fake shut out.
+
 Worked top to bottom. A box is ticked only with the commit and the output of the run named in it. Until then the row is **NOT CAUGHT** or **NOT DONE**: no "partly", no "should". Nothing in the tool may name a proof, a file or an example to get a catch. What is left of the spec beyond this list is in [proofs.md](proofs.md).
 
 A catch needs all of: the real withdrawn proof or bullshit test, the command, MutantKit's own output, the commit, a CI test in this repository that repeats it, and a good proof or test passing the same command.
@@ -17,7 +19,7 @@ A catch needs all of: the real withdrawn proof or bullshit test, the command, Mu
 - [ ] **Every mutant ends caught by a proof, caught by a test, or proven equal** to the original for every input by a proof or exhaustive check MutantKit reruns. Never a hand-kept skip list. Run: section 5 at zero survivors.
 - [ ] **"We can depend on it"** written in the spec as checks that pass or fail.
 - [ ] **Limits written down**: MutantKit cannot show a claim is the right one, nor fully settle whether it repeats the code. That stays with the signers.
-- [ ] **Lean mutation.** Built in `src/lean/Crush.lean`, on Lean's own elaborated terms: every definition a theorem names made useless together, then single small edits (change, add, remove, constants) of each definition against every theorem that names it; survivors and undecided fail the run. Useless code is in CI; small edits are not yet (100 s on the deadline file) and recursive definitions are not edited. Still open: mutate the Lean definitions the proofs are about, with the same full set of changes, and recheck the theorems. A theorem that still passes on broken definitions is named with the mutants it missed. Run: section 3. **One core since the reuse order:** the judge is Nimblesite/osprey's proof-guard (`Sampling.lean`, `Useless.lean`, `Breaks.lean --mixes`), fetched at the commit and SHA-256s in `scripts/proof-guard.sha256` and run by `scripts/crush.sh`; no copy is kept here. `src/lean/Crush.lean` lists the theorems (private ones too) and takes a second look only at what the proof-guard cannot decide, where "still holds" is a kernel-checked proof. Still to fold in: its own useless copies and inputs (use `Breaks.standIns` and `Sampling`), `Audit.lean` for axioms.
+- [ ] **Lean mutation.** Built in `src/lean/Crush.lean`, on Lean's own elaborated terms: every definition a theorem names made useless together, then single small edits (change, add, remove, constants) of each definition against every theorem that names it; survivors and undecided fail the run. Useless code is in CI; small edits are not yet (100 s on the deadline file) and recursive definitions are not edited. Still open: mutate the Lean definitions the proofs are about, with the same full set of changes, and recheck the theorems. A theorem that still passes on broken definitions is named with the mutants it missed. Run: section 3. **One judge:** osprey's (`Audit.lean`, `Breaks.lean`, `Compiles.lean`, `Holes.lean`, `Sampling.lean`, `Stated.lean`, `Useless.lean`) moved to `src/lean` in 0.5.0 and is kept nowhere else. `src/lean/Crush.lean` lists the theorems (private ones too) and takes a second look only at what it cannot decide.
 - [ ] **The slogan** in the README (done) and the proofs spec, in his words.
 - [ ] **One-way ratchet in CI.** Once a kind of fake is caught, CI fails if it stops being caught. Once a mutant is killed, CI fails if it survives again. Nothing is loosened to go green. Run: a CI step that replays every CAUGHT row of this file and compares each run's killed mutants with a committed list that only grows; a test that plants a regression in each and sees the step fail.
 
@@ -31,7 +33,7 @@ A catch needs all of: the real withdrawn proof or bullshit test, the command, Mu
 
 ## 3. The fifteen withdrawn proofs
 
-All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at `99742d3a`, the last commit where they counted; `43b00df5` withdrew them because each stays true when the code it names is replaced by useless code. They are Lean theorems about Lean definitions, so every one needs the Lean mutator of section 1. Mutate.lean passed eight of them and lean-audit flagged none. **9 of 15 CAUGHT.** Command: `scripts/check-crusher.sh` (in `make _proofs`, so CI repeats it), which runs `lean --run src/lean/Crush.lean <proof module> <code module> --useless-only` on the files at that commit, each checked against a pinned SHA-256. It exits 1 on each file with a refused theorem and names it; the same command passes `enter_finally_shields` and `kind_is_the_remainder`, which Osprey's review calls sound, and refuses a planted `x = x` while passing the sound theorem beside it. Expected verdicts and where each comes from: [verdicts.tsv](../../tests/crusher/verdicts.tsv). Not yet through `mutantkit run`: the check is run directly.
+All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at `99742d3a`, the last commit where they counted; `43b00df5` withdrew them because each stays true when the code it names is replaced by useless code. They are Lean theorems about Lean definitions, so every one needs the Lean mutator of section 1. Mutate.lean passed eight of them and lean-audit flagged none. **15 of 15 CAUGHT.** Command: `scripts/check-crusher.sh` (in `make _proofs`, so CI repeats it), which runs `scripts/crush.sh <proof module> <code module>` on the files at that commit, each checked against a pinned SHA-256. It exits 1 on each file with a refused theorem and names it; the same command passes `enter_finally_shields` and `kind_is_the_remainder`, which Osprey's review calls sound, and refuses a planted `x = x` while passing the sound theorem beside it. Expected verdicts and where each comes from: [verdicts.tsv](../../tests/crusher/verdicts.tsv). Not yet through `mutantkit run`: the check is run directly.
 
 | # | Theorem | Proof file | Code file | Status |
 | --- | --- | --- | --- | --- |
@@ -40,13 +42,13 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | 3 | `runtime.DeadlineRulesProofs.asks_clock_iff_clock_matters` | DeadlineRulesProofs.lean | deadline_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
 | 4 | `runtime.DeadlineRulesProofs.shields_roundtrip` | DeadlineRulesProofs.lean | deadline_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
 | 5 | `runtime.DeadlineRulesProofs.skipping_the_clock_changes_nothing` | DeadlineRulesProofs.lean | deadline_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
-| 6 | `runtime.GpuFaultRulesProofs.chunk_stays_inside` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | NOT CAUGHT: it notices every useless version; it needs small edits or a number width |
-| 7 | `runtime.GpuFaultRulesProofs.first_failing_lane_wins` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | **CAUGHT**: stays true with `faultWord` always 0 and `chunkMax` 0, found by Osprey's proof-guard through `scripts/crush.sh` |
-| 8 | `types.PositivityProofs.call_knots_iff` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
-| 9 | `types.PositivityProofs.knots_iff_hands_itself` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
-| 10 | `types.PositivityProofs.places_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
-| 11 | `types.PositivityProofs.reach_is_what_names_lead_to` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
-| 12 | `types.PositivityProofs.taken_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | NOT CAUGHT: undecided, no input of its types could be built |
+| 6 | `runtime.GpuFaultRulesProofs.chunk_stays_inside` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | **CAUGHT**: stays true with `chunkLanes` right on every way through but one, which makes 1 lane of 100 |
+| 7 | `runtime.GpuFaultRulesProofs.first_failing_lane_wins` | GpuFaultRulesProofs.lean | gpu_fault_rules.lean | **CAUGHT**: stays true with `faultWord` always 0 and `chunkMax` 0, found by `scripts/crush.sh` |
+| 8 | `types.PositivityProofs.call_knots_iff` | PositivityProofs.lean | positivity.lean | **CAUGHT**: refused, because the claim is worded with a type made of the code that it is about, so it can't be tried on other code |
+| 9 | `types.PositivityProofs.knots_iff_hands_itself` | PositivityProofs.lean | positivity.lean | **CAUGHT**: refused, because the claim is worded with a type made of the code that it is about, so it can't be tried on other code |
+| 10 | `types.PositivityProofs.places_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | **CAUGHT**: refused, because the claim is worded with a type made of the code that it is about, so it can't be tried on other code |
+| 11 | `types.PositivityProofs.reach_is_what_names_lead_to` | PositivityProofs.lean | positivity.lean | **CAUGHT**: refused, because the claim is worded with a type made of the code that it is about, so it can't be tried on other code |
+| 12 | `types.PositivityProofs.taken_are_the_handed_ones` | PositivityProofs.lean | positivity.lean | **CAUGHT**: refused, because the claim is worded with a type made of the code that it is about, so it can't be tried on other code |
 | 13 | `types.TypeRulesProofs.mapped_mentions_iff` | TypeRulesProofs.lean | type_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
 | 14 | `types.TypeRulesProofs.no_such_variable_iff_unchanged` | TypeRulesProofs.lean | type_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
 | 15 | `types.TypeRulesProofs.replacements_compose` | TypeRulesProofs.lean | type_rules.lean | **CAUGHT**: STAYS TRUE FOR USELESS CODE |
@@ -63,13 +65,13 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | Kind | Real example | Status |
 | --- | --- | --- |
 | Says nothing (`x = x`) | planted at test time only, with the warning | **CAUGHT**: `scripts/check-crusher.sh` refuses `planted x = planted x` and passes `planted x = x + 1` |
-| Survives junk code, one function | replacements_compose | **CAUGHT** (the five PositivityProofs are NOT CAUGHT: undecided) |
+| Survives junk code, one function | replacements_compose | **CAUGHT** |
 | Survives junk code, two functions together | shields_roundtrip | **CAUGHT** |
-| Holds only for picked or small inputs | allAbove_cases, anyAbove_cases (`>` → `>=` survives) | NOT CAUGHT: the first real run showed the survivor, and exited 0 |
-| Assumes what the code never checks | fieldEnd_exact | NOT CAUGHT. First try: drop each hypothesis the code does not establish and see whether the theorem is then false on the unmutated code |
+| Holds only for picked or small inputs | allAbove_cases, anyAbove_cases (`>` → `>=` survives) | **CAUGHT** on the planted ones: `ChosenProofs` in `fakes.tsv`, "it only runs inputs that somebody chose" |
+| Assumes what the code never checks | fieldEnd_exact | **CAUGHT** on the planted ones: a hypothesis whose comment names no check in the code is refused by name ([PROVER-GIVEN](../specs/proofs.md)) |
 | Just repeats the code | none picked yet | NOT CAUGHT. First try: a proof killed by every mutant of its function and by no mutant elsewhere, whose statement unfolds to the definition, is listed for the signers; whether it can be refused is open ([PROVER-MIRROR]) |
-| Proofs the tools could not decide | the eight Mutate.lean passed | 4 of 8 CAUGHT (frees_iff_drop_empties, asks_clock_iff_clock_matters, shields_roundtrip, no_such_variable_iff_unchanged); NOT CAUGHT: chunk_stays_inside, first_failing_lane_wins, knots_iff_hands_itself, taken_are_the_handed_ones |
-| chunk_stays_inside | itself | NOT CAUGHT |
+| Proofs the tools could not decide | the eight Mutate.lean passed | **CAUGHT**, all 8 |
+| chunk_stays_inside | itself | **CAUGHT** |
 | Unit tests that cannot fail | to be taken from Osprey's history | NOT CAUGHT |
 
 ### The corpus of planted fakes

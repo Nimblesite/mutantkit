@@ -22,13 +22,19 @@ structure Edit where
 
 def isCodePart (e : Expr) : MetaM Bool := do
   let type ← inferType e
-  if type.isSort then return false
+  if type.isSort && !type.isProp then return false
   if (← isClass? type).isSome then return false
   if ← isProof e then return false
   return true
 
-/-- The edits of this expression itself: the operator changed, an operand kept alone, a constant in its place, another
-input of the same type, a negation added. -/
+/-- What answers the same whichever operand comes first. -/
+def eitherWay : List Name := [``HAdd.hAdd, ``HMul.hMul, ``and, ``or, ``And, ``Or, ``Eq, ``Ne, ``BEq.beq, ``bne]
+
+/-- A number that somebody wrote down. -/
+def isNumeral (e : Expr) : Bool := e.isAppOfArity ``OfNat.ofNat 3 || e.isRawNatLit
+
+/-- The edits of this expression itself: the operator changed, its operands swapped, an operand kept alone, a constant in its place, a
+number one higher or lower, another input of the same type, a negation added. -/
 def editsHere (e : Expr) : MetaM (Array Edit) := do
   unless ← isCodePart e do return #[]
   let type ← inferType e
@@ -42,13 +48,25 @@ def editsHere (e : Expr) : MetaM (Array Edit) := do
           let swapped ← mkAppM becomes #[args[args.size - 2]!, args[args.size - 1]!]
           out := out.push { kind := "change", label := s!"`{shown}` -> `{← ppExpr swapped}`", value := swapped }
         catch _ => pure ()
-  if e.isApp then
+    if args.size ≥ 2 && !isNumeral e && !eitherWay.contains head then
+      let (left, right) := (args[args.size - 2]!, args[args.size - 1]!)
+      if left != right && (← isCodePart left) && (← isCodePart right) && (← isDefEq (← inferType left) (← inferType right)) then
+        let swapped := mkAppN e.getAppFn ((args.set! (args.size - 2) right).set! (args.size - 1) left)
+        out := out.push { kind := "change", label := s!"`{shown}` -> `{← ppExpr swapped}`", value := swapped }
+  if isNumeral e then
+    let written := if e.isApp then e.getAppArgs[1]! else e
+    if let some n := written.rawNatLit? then
+      for other in if n == 0 then [1] else [n + 1, n - 1] do
+        if let some value ← ofNat? type other then
+          out := out.push { kind := "constant", label := s!"`{shown}` -> `{other}`", value }
+  if e.isApp && !isNumeral e then
     for arg in e.getAppArgs do
       if (← isCodePart arg) && (← isDefEq (← inferType arg) type) then
         out := out.push { kind := "remove", label := s!"`{shown}` -> `{← ppExpr arg}`", value := arg }
   unless type.isProp do
     for (name, constant) in ← sameAnswers type do
-      unless ← isDefEq constant e do
+      -- No deeper: Lean unfolds the largest word one by one to compare it with zero.
+      unless ← withReducible (isDefEq constant e) do
         out := out.push { kind := "constant", label := s!"`{shown}` -> `{name}`", value := constant }
   if e.isFVar then
     for other in ← getLCtx do
@@ -62,11 +80,18 @@ def editsHere (e : Expr) : MetaM (Array Edit) := do
 /-- Every single edit of an expression, in it, in a part of it or inside a function it writes. -/
 partial def editsOf (e : Expr) : MetaM (Array Edit) := do
   let here ← editsHere e
+  if isNumeral e then return here
   match e with
-  | .app f a =>
-    let inF := (← editsOf f).map fun edit => { edit with value := .app edit.value a }
-    let inA := (← editsOf a).map fun edit => { edit with value := .app f edit.value }
-    return here ++ inF ++ inA
+  | .app .. =>
+    -- Only what somebody wrote is edited: not half an application, a type, a proof, or how Lean decides a condition.
+    let args := e.getAppArgs
+    let mut out := here
+    for i in [0:args.size] do
+      let type ← whnfR (← inferType args[i]!)
+      if type.getForallBody.isSort && !type.isProp then continue
+      if (← isClass? type).isSome || (← isProof args[i]!) then continue
+      out := out ++ (← editsOf args[i]!).map fun edit => { edit with value := mkAppN e.getAppFn (args.set! i edit.value) }
+    return out
   | .lam name domain body info =>
     return here ++ (← withLocalDecl name info domain fun x => do
       (← editsOf (body.instantiate1 x)).mapM fun edit => return { edit with value := ← mkLambdaFVars #[x] edit.value })
@@ -89,7 +114,8 @@ def refit (e : Expr) : MetaM Expr :=
     let mut type ← inferType e.getAppFn
     for i in [0:args.size] do
       let .forallE _ domain range binder ← whnf type | break
-      if !(← isDefEq (← inferType args[i]!) domain) then
+      -- No deeper: whether `n > 9223372036854775807` is also `n > 0` takes Lean for ever.
+      if !(← withReducible (isDefEq (← inferType args[i]!) domain)) then
         if binder.isInstImplicit then args := args.set! i (← synthInstance domain)
         else if let some written ← fieldAt? e.getAppFn args i then args := args.set! i written
       type := range.instantiate1 args[i]!

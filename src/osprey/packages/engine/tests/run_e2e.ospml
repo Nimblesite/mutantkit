@@ -93,7 +93,7 @@ testRunJudgesEveryMutant () =
     expect [textOf "${project}/calc.src", textOf "${project}/data é.src"] [calcText (), dataText ()]
     noWorkspace "${wsBase ()}/main"
     events = textOf "${wsBase ()}/main/${eventsFileName ()}"
-    hasAll(events, ["\"contentHash\":\"0d0ce1eb20f9641b6d7543a2d357affd0a1c756697abe96298d7c1caa27eb186\"", "\"contentHash\":\"4eb27dba8a4acf09d8f23ff4b245db725d4cd9e67f5b859a622779078e798e6f\"", "\"total\":9,\"toRun\":8", "\"BaselineFinished\"", "\"RunFinished\"", "\"name\":\"command\",\"version\":\"0.4.0\"", "\"distinguishesBuild\":true"])
+    hasAll(events, ["\"contentHash\":\"0d0ce1eb20f9641b6d7543a2d357affd0a1c756697abe96298d7c1caa27eb186\"", "\"contentHash\":\"4eb27dba8a4acf09d8f23ff4b245db725d4cd9e67f5b859a622779078e798e6f\"", "\"total\":9,\"toRun\":8", "\"BaselineFinished\"", "\"RunFinished\"", "\"name\":\"command\",\"version\":\"0.5.0\"", "\"distinguishesBuild\":true"])
     json = textOf "${wsBase ()}/main/${elementsFileName ()}"
     hasAll(json, ["\"statusReason\":\"the build command exited 4\"", "\"statusReason\":\"the build command ran past its deadline of ", "\"statusReason\":\"arid: logging\"", "\"status\":\"Timeout\""])
     expect (count(events, "\"MutantFinished\"")) 9
@@ -471,4 +471,29 @@ testSignalFaultVerdicts () =
     expect (eventSignature "${base}/sig-bld") ["b6:runtimeError"]
     baseRed = runWith(project, "sig-base", oneMutant (), [], listConcat (fast ()) (thenTest ["sh", "-c", "kill -6 $$"]))
     failsWith(baseRed, "a command could not run on the unmutated project (")
+    finishCalcTest project
+
+runSave(project, name, flags, testCmd) =
+    runWith(project, name, oneMutant (), [], listConcat flags (thenTest testCmd))
+
+// `--save-baseline` saves requested workspace artifacts and baseline test streams before workspace cleanup, while
+// refusing escapes, links, missing artifacts, pre-planted `baseline/`, and non-`run` usage [SCORE-PROJECT] [SAFETY-INPUT].
+testSaveBaselineArtifacts () =
+    project = shellProject ()
+    base = wsBase ()
+    secret = "${base}/secret.txt"
+    succeeds (writeFile(secret, "do-not-leak"))
+    saveTest = "mkdir -p reports; echo cov-data > cov.json; echo nested-sum > reports/summary.txt; echo out-stream; echo err-stream >&2; grep -q 'a + b' calc.src"
+    green = runSave(project, "save-ok", ["--save-baseline", "cov.json", "--save-baseline", "reports/summary.txt"], ["sh", "-c", saveTest])
+    expectOneKilled green
+    noWorkspace "${base}/save-ok"
+    expect (mapList ["cov.json", "reports/summary.txt", "baseline-test.out", "baseline-test.err"] (\p => textOf "${base}/save-ok/baseline/${p}")) ["cov-data\n", "nested-sum\n", "out-stream\n", "err-stream\n"]
+    expect (outcomeText (cliMain ["list", project, "alpha", ".src", "--save-baseline", "cov.json", "--generator", "cat", oneReply "save-list.json"])) "2|${usageText ()}"
+    failsWith(runSave(project, "save-esc", ["--save-baseline", "../escape"], ["true"]), "[SAFETY-INPUT]")
+    expect (runSave(project, "save-miss", ["--save-baseline", "absent.json"], ["true"])).code 2
+    sym = runSave(project, "save-sym", ["--save-baseline", "link.json"], ["sh", "-c", "ln -s \"$1\" link.json", "_", secret])
+    planted = runSave(project, "save-plant", ["--save-baseline", "cov.json"], ["sh", "-c", "echo ok > cov.json; ln -s \"$1\" ../../baseline", "_", base])
+    expect [sym.code, planted.code] [2, 2]
+    noFile "${base}/save-sym/baseline/link.json"
+    noFile "${base}/cov.json"
     finishCalcTest project

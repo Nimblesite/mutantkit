@@ -39,7 +39,8 @@ theorem saturatingDrop_implies_self (x y z : Nat) (h : saturatingDrop x y = z) :
     saturatingDrop x y = z :=
   h
 
--- EXPECT: SOUND
+-- EXPECT: WEAK
+-- Its writer called it sound. The kit showed otherwise: code that gives another wrong answer on one way through passes.
 theorem clampTo_fixes_exactly_inside (lo hi x : Nat) (h : lo ≤ hi) :
     clampTo lo hi x = x ↔ lo ≤ x ∧ x ≤ hi := by
   unfold clampTo

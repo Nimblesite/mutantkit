@@ -27,7 +27,6 @@ build sorted_map arc_count deadline_rules gpu_fault_rules type_rules positivity 
 
 failed=0
 caught=0
-missed=0
 table=$(grep -v '^#' "$here/tests/crusher/verdicts.tsv")
 all=$(printf '%s\n' "$table" | cut -f1 | sort -u)
 if [ $# = 0 ]; then
@@ -41,12 +40,11 @@ for proofs in "$@"; do
   if crush "$proofs" "$code" --seconds 20 > "$work/$proofs.out" 2>&1; then status=0; else status=$?; fi
   while IFS=$'\t' read -r _ _ theorem source want; do
     said=$(grep "^VERDICT $theorem: " "$work/$proofs.out" | sed "s/^VERDICT $theorem: //" || true)
-    case "$want" in "NOT CAUGHT: "*) missed=$((missed + 1)); expect=${want#NOT CAUGHT: } ;; *) expect=$want ;; esac
-    [ "$source" != withdrawn ] || [ "$want" != "$expect" ] || caught=$((caught + 1))
-    if [ "$said" = "$expect" ]; then
+    if [ "$said" = "$want" ]; then
+      [ "$source" != withdrawn ] || caught=$((caught + 1))
       echo "$want: $theorem ($source)"
     else
-      echo "WRONG: $theorem ($source) is '$said', expected '$expect'"
+      echo "WRONG: $theorem ($source) is '$said', expected '$want'"
       failed=1
     fi
   done < <(printf '%s\n' "$table" | awk -F'\t' -v m="$proofs" '$1 == m')
@@ -54,7 +52,7 @@ for proofs in "$@"; do
   { [ "$refused" -gt 0 ] && [ "$status" = 1 ]; } || { [ "$refused" = 0 ] && [ "$status" = 0 ]; } ||
     { echo "WRONG: $proofs refused $refused theorems and exited $status"; failed=1; }
 done
-echo "withdrawn proofs refused by name: $caught of $((caught + missed)); NOT CAUGHT: $missed"
+echo "withdrawn proofs refused by name: $caught"
 case " $* " in *" planted "*) ;; *) exit "$failed" ;; esac
 
 echo "⚠️  PLANTED FAKE, MADE HERE AND DELETED: says_nothing below is x = x. It is not a proof of anything."

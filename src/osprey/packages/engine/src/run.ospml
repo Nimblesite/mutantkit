@@ -1,7 +1,7 @@
 // `mutantkit run`: discover, read the generator's reply, copy the project, baseline, then each mutant in the copy,
 // writing every event to the run folder as it happens [EXEC-PIPELINE] [REPORT-EVENTS] [SAFETY-SOURCE-UNTOUCHED].
 
-engineVersion () = "0.4.0"
+engineVersion () = "0.5.0"
 
 // Everything the mutant loop needs, fixed once the baseline is green.
 type RunContext =
@@ -79,13 +79,13 @@ baselineOf(timed, tests) =
 
 contextWith(ctx, commands, deadlines, events) = ctx(commands = commands, deadlines = deadlines, events = events)
 
-// Append one event to the run folder's events file.
+// Append one event to the run folder's events file atomically so a kill mid-write never truncates it.
 recordEvent(ctx, e) =
     use line <- andThen (encodeEvent e)
     text = match ctx.events == ""
         true => line
         false => "${ctx.events}\n${line}"
-    use _ <- andThen (writePlainInVerified(ctx.realOut, eventsFileName (), text))
+    use _ <- andThen (writePlainAtomicInVerified(ctx.realOut, eventsFileName (), text))
     Success(value = contextWith(ctx, ctx.commands, ctx.deadlines, text))
 
 // The deadlines [build, test, prove, refute] a timed run of the unmutated project gives [RUNNER-TIMEOUT]. The refute
@@ -147,11 +147,13 @@ afterBaseline(a, ctx, g, started, baseRun) =
                 Some why => refusedWithLog(ctx, emptyCheckStage (), why)
                 _ => afterGreenBaseline(a, recorded, g, started, timed)
 
-// The baseline is green and every statement says something: the mutants run, unless the baseline changed a source.
+// The baseline is green and every statement says something: save requested baseline artifacts, then run the mutants.
 afterGreenBaseline(a, recorded, g, started, timed) =
     match workspaceDrift(recorded.workspace.root, recorded.files)
         Some why => Error(message = why)
-        _ => runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
+        _ =>
+            use _ <- andThen (saveBaselineArtifacts(recorded.realOut, recorded.scratch, recorded.workspace.root, a.saveBaseline))
+            runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
 
 // The run ends with `why`, and the run folder keeps what the refusing stage printed [EXEC-PIPELINE] [PROVER-EMPTY].
 refusedWithLog(ctx, stage, why) =

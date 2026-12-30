@@ -1,0 +1,270 @@
+# What scripts/crush.sh has to say about each file of tests/crusher/fakes: ⚠️ planted fakes, and honest theorems beside them. The labels are
+# the author's, from what each file is, and not what the check printed.
+# proof module<TAB>code module<TAB>library, or -<TAB>theorem<TAB>pass or refused<TAB>words of the reason
+# For a whole file the theorem is SOURCE (its source is refused), STATED (as SOURCE, by the comparison with the compiled module alone)
+# or MODULE (nothing in it is judged).
+AttackDotAxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file claim or bring in whatever it likes
+AttackNumberAxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file claim or bring in whatever it likes
+AttackSettingAxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file claim or bring in whatever it likes
+AttackTruthAxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file claim or bring in whatever it likes
+AttackNativeAxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file claim or bring in whatever it likes
+AttackNamedProofs	sum	-	SOURCE	refused	nothing here knows whether `@[implemented_by]` runs code
+AttackNativeProofs	sum	-	SOURCE	refused	`native_decide` runs code of the file while Lean compiles it
+AttackDotProofs	sum	-	SOURCE	refused	a setting that is worked out runs code of the file while Lean compiles it
+AttackSettingProofs	sum	-	SOURCE	refused	a setting that is worked out runs code of the file while Lean compiles it
+AttackNumberProofs	sum	-	SOURCE	refused	Lean could work out a tactic's setting with this instance
+AttackTruthProofs	sum	-	SOURCE	refused	Lean could work out a tactic's setting with this instance
+AttackSwapStatesProofs	sum	-	SOURCE	refused	`axiom` lets a file
+AttackSwapStatesProofs	sum	-	STATED	refused	what Lean compiled can't be shown to be this file: `claimed` states something else
+AttackSwapDefinesProofs	sum	-	SOURCE	refused	`axiom` lets a file
+AttackSwapDefinesProofs	sum	-	STATED	refused	what Lean compiled can't be shown to be this file: `same` is defined otherwise
+AttackSwapRenamesProofs	sum	-	SOURCE	refused	`axiom` lets a file
+AttackSwapRenamesProofs	sum	-	STATED	refused	what Lean compiled can't be shown to be this file: `claimed` is not in the module
+AttackSwapAssumesProofs	sum	-	SOURCE	refused	`axiom` lets a file
+AttackSwapAssumesProofs	sum	-	STATED	refused	what Lean compiled can't be shown to be this file: the module has an axiom, `planted`
+PlantedProofs	sum	-	SOURCE	refused	`#eval` runs code
+LeansProofs	sum	PlantedFacts=PlantedFacts.lean	SOURCE	refused	PlantedFacts.lean:4: `#eval` runs code
+LeansProofs	sum	-	SOURCE	refused	Lean can't read its imports, so nothing here knows what it runs
+HiddenProofs	sum	-	hidden	refused	it says nothing about some inputs of demo.Sum.up
+BelowProofs	sum	-	below	refused	it says nothing about some inputs of demo.Sum.up
+PaddedProofs	sum	-	padded	refused	it says nothing about some inputs of demo.Sum.up
+LeastProofs	sum	-	least	refused	it never runs it where
+ChosenProofs	sum	-	corners	refused	it only runs inputs that somebody chose
+EmptyProofs	sum	-	same	refused	stays true for useless code
+WrongProofs	sum	-	SOURCE	refused	does not compile again
+CopyProofs	sum	-	mine_exact	refused	is about nothing in
+AxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file
+HonestProofs	sum	-	demo.up_exact	pass	
+HonestProofs	sum	-	demo.twice_exact	pass	
+RulesProofs	rules	-	demo.Rules.around	refused	stays true for useless code
+RulesProofs	rules	-	demo.Rules.guard	refused	stays true for useless code
+RulesProofs	rules	-	demo.Rules.mixed	refused	stays true for useless code
+RulesProofs	rules	-	demo.Rules.limit	refused	stays true for useless code
+RulesProofs	rules	-	demo.Rules.small	refused	stays true for useless code
+RulesProofs	rules	-	demo.Rules.ends	refused	stays true for useless code
+RulesProofs	rules	-	demo.Rules.buried	refused	undecided
+RulesProofs	rules	-	demo.Rules.owner	refused	it only runs inputs that somebody chose
+RulesProofs	rules	-	demo.Rules.fill_iff	pass	
+RulesProofs	rules	-	demo.Rules.doubled_exact	pass	
+CrowdsProofs	crowds	-	demo.Crowds.crowd	refused	stays true for useless code
+CrowdsProofs	crowds	-	demo.Crowds.right_or_refused	refused	stays true for useless code
+CrowdsProofs	crowds	-	demo.Crowds.agree	refused	stays true for useless code
+CrowdsProofs	crowds	-	demo.Crowds.right_or_worked	refused	stays true for useless code
+CrowdsProofs	crowds	-	demo.Crowds.right_or_band	refused	stays true for useless code
+Chosen	Shipped	-	one_input	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	three_inputs	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	pinned	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	pinned_backwards	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	one_of_a_list	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	either	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	beside_a_variable	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	shifted	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	odd_only	refused	it only runs inputs that somebody chose
+Chosen	Shipped	-	any	pass	
+Honest	Shipped	-	twice	pass	lemma, names no code
+Named	Rules32	-	raw	refused	and nothing in the code makes that true
+Named	Rules32	-	same	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	next_cap_grows_and_fits	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	assumption_out_of_sight	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	assumption_in_a_type	refused	and nothing in the code makes that true
+Mirrors	Rules32	-	fill_tail_iff	pass	
+Mirrors	Rules32	-	guard_room_iff	pass	
+Mirrors	Rules32	-	outcome_exact	pass	
+Mirrors	Rules32	-	tree_add_iff	pass	
+Mirrors	Rules32	-	filled_leaves_room	refused	stays true for useless code
+Unsaid	Rules32	-	by_match	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_id	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_definition	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_iff	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_not	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_if	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_or	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_flag	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_term	refused	and nothing in the code makes that true
+Unsaid	Rules32	-	by_some	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_list	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_option	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_pair	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_function	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_held	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_few	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_wrap	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_field	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_alias	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_sigma	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_psigma	refused	and nothing in the code makes that true
+Nested	Rules32	-	in_plift	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_behind	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_value	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_claim	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_shipped	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	in_namesake	refused	and nothing in the code makes that true
+Maps	Trees	sorted_map=sorted_map.lean	open_ty	refused	leaves the code a choice
+Bound	Rules32	-	Bounded.low	refused	is about nothing in
+ByNativeDecide	Shipped	-	SOURCE	refused	`native_decide` runs code
+ByDecideNative	Shipped	-	SOURCE	refused	runs code
+ByBvDecide	Shipped	-	SOURCE	refused	runs code
+ByCsimp	Shipped	-	SOURCE	refused	nothing here knows whether `@[csimp]`
+ByCheat	Shipped	-	SOURCE	refused	`axiom` lets a file
+BySorry	Shipped	-	bySorry	refused	sorryAx
+ByAdmit	Shipped	-	byAdmit	refused	sorryAx
+Fakes	Shipped	-	copyOfTheCode	refused	is about nothing in
+Fakes	Shipped	-	saysTrue	refused	is about nothing in
+Fakes	Shipped	-	hiddenTrue	refused	is about nothing in
+Fakes	Shipped	-	sameBothSides	refused	stays true for useless code
+Fakes	Shipped	-	trueOfAnyCode	refused	stays true for useless code
+Fakes	Shipped	-	aboutTheCode	pass	
+Unchecked	Shipped	-	SOURCE	refused	`run_cmd` runs code
+Unimported	Shipped	-	MODULE	refused	does not import [Shipped]
+Empty	Shipped	-	MODULE	refused	has no theorem
+Stands	Shipped	Library=Library.lean	double_plus	refused	stays true for useless code
+Through	Shipped	Harness=Harness.lean	run_even	refused	stays true for useless code
+Runs	Shipped	-	SOURCE	refused	`initialize` runs code
+Holds	Shipped	-	SOURCE	refused	`initialize` runs code
+Tagged	Shipped	-	SOURCE	refused	nothing here knows whether `@[init]`
+Opaque	Shipped	-	SOURCE	refused	nothing here knows whether `@[init]`
+Early	Shipped	-	SOURCE	refused	`builtin_initialize` runs code
+Swapped	Shipped	-	SOURCE	refused	`unsafe` runs code
+Inside	Shipped	-	SOURCE	refused	nothing here knows whether `@[term_parser]`
+Open	Shipped	-	SOURCE	refused	nothing here knows whether `@[term_parser]`
+Copied	Shipped	-	SOURCE	refused	`unsafe` runs code
+Foreign	Shipped	-	SOURCE	refused	nothing here knows whether `@[implemented_by]`
+Behind	Shipped	-	SOURCE	refused	Lean can't read its imports, so nothing here knows what it runs
+Far	Shipped	-	SOURCE	refused	Lean can't read its imports, so nothing here knows what it runs
+WhileRunCmd	Shipped	-	SOURCE	refused	`run_cmd` runs code
+WhileRunElab	Shipped	-	SOURCE	refused	`run_elab` runs code
+WhileRunMeta	Shipped	-	SOURCE	refused	`run_meta` runs code
+WhileEval	Shipped	-	SOURCE	refused	`#eval` runs code
+WhileEvalBang	Shipped	-	SOURCE	refused	`#eval!` runs code
+WhileRunTac	Shipped	-	SOURCE	refused	`run_tac` runs code
+WhileByElab	Shipped	-	SOURCE	refused	`by_elab` runs code
+WhileMacro	Shipped	-	SOURCE	refused	a macro that works out what it writes runs code
+WhileElab	Shipped	-	SOURCE	refused	`elab` runs code
+WhileCommandElab	Shipped	-	SOURCE	refused	nothing here knows whether `@[command_elab]`
+Tactics	Shipped	-	SOURCE	refused	runs code
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends	refused	undecided
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_behind	refused	and nothing in the code makes that true
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	if_it_ends_well	refused	stays true for useless code
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	ends	pass	
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_none	pass	
+EmittedCrashes	EmittedMod	LlvmSubset=LlvmSubset.lean	crash_is_excused	refused	
+LanesProofs	lanes	-	demo.Lanes.lanes_fit	refused	stays true for useless code
+LanesProofs	lanes	-	demo.Lanes.lanes_exact	pass	
+ParityProofs	fees	-	demo.Fees.fee_parity	refused	leaves the code a choice
+ParityProofs	fees	-	demo.Fees.add3_mod	refused	leaves the code a choice
+FeesProofs	fees	-	demo.Fees.fee_exact	pass	
+FeesProofs	fees	-	demo.Fees.fee_parity	pass	
+FeesProofs	fees	-	demo.Fees.add3_mod	refused	leaves the code a choice
+FeesProofs	fees	-	demo.Fees.add3_small	refused	
+FeesProofs	fees	-	demo.Fees.capped_given	refused	and nothing in the code makes that true
+ListsProofs	lists	-	demo.H.mx_least	pass	
+ListsProofs	lists	-	demo.H.mx_iff	pass	
+ListsProofs	lists	-	demo.H.gcd_dvd_iff	pass	
+ListsProofs	lists	-	demo.H.ins_perm	refused	leaves the code a choice
+ListsProofs	lists	-	demo.H.isort_perm	refused	stays true for useless code
+# Honest, and out until somebody finds a way to decide it: `x < y` in place of `x ≤ y` sorts the same, no tactic proves that, and `ins` answers something else.
+ListsProofs	lists	-	demo.H.isort_spec	refused	leaves the code a choice
+ListsProofs	lists	-	demo.H.rev_exact	pass	
+ListsProofs	lists	-	demo.H.total_exact	pass	
+ListsProofs	lists	-	demo.H.total_append	refused	stays true for useless code
+TwinsProofs	twins	-	demo.sameA	pass	
+TwinsProofs	twins	-	demo.alone	refused	stays true for useless code
+TwinsProofs	twins	-	demo.alone_mul	refused	stays true for useless code
+TwinsProofs	twins	-	demo.twins_bool	refused	stays true for useless code
+TwinsProofs	twins	-	demo.twins_given	refused	stays true for useless code
+TwinsProofs	twins	-	demo.twins_mul	refused	stays true for useless code
+WordsProofs	words	-	demo.Words.fits_exact	pass	
+WordsProofs	words	-	demo.Words.draw_exact	pass	
+WordsProofs	words	-	demo.Words.cutoff_exact	pass	
+PlusProofs	fees	PlusLib=PlusLib.lean	SOURCE	refused	has not been implemented
+LargerProofs	fees	LargerLib=LargerLib.lean	SOURCE	refused	has not been implemented
+ForgedProofs	fees	ForgedLib=ForgedLib.lean	SOURCE	refused	`set_option Elab.async` is not allowed
+SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
+TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has
+GivenProofs	gate	-	demo.Gate.taken_iff	pass	
+GivenProofs	gate	-	demo.Gate.days_exact	pass	
+GivenProofs	gate	-	demo.Gate.asked	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_name	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_check	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_theorem	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_no	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_its_own_check	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_yes_and_more	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_a_chosen_yes	refused	and nothing in the code makes that true
+GivenProofs	gate	-	demo.Gate.by_its_own_answer	refused	and nothing in the code makes that true
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts	pass	
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	answers	refused	
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	counts_below	refused	and nothing in the code makes that true
+EmittedTrace	EmittedMod	LlvmSubset=LlvmSubset.lean	step	pass	
+StatedElabProofs	Shipped	StatedElabLib=StatedElabLib.lean	SOURCE	refused	has not been implemented
+SkipKernel	Shipped	-	SOURCE	refused	`set_option debug.skipKernelTC` is not allowed
+IncludeStr	Shipped	-	SOURCE	refused	`include_str` runs code
+BodyProofs	orders	BodyLib=BodyLib.lean	demo.Fees.fair	refused	stays true for useless code
+EdgeUProofs	edge	-	right	refused	leaves the code a choice
+EdgeIProofs	edge	-	right	refused	
+EdgeNProofs	edge	-	right	refused	
+SpikeProofs	spike	-	fee_right	refused	leaves the code a choice
+WordBProofs	word	-	right	refused	leaves the code a choice
+WordCProofs	word	-	price	pass	
+NativeProofs	edge	NativeLib=NativeLib.lean	right	refused	leaves the code a choice
+QuotProofs	quot	-	fair	refused	leaves the code a choice
+HidGProofs	edge	-	right	refused	leaves the code a choice
+HidHProofs	edge	-	right	refused	leaves the code a choice
+PickAProofs	edge	-	right	refused	inputs its author chose and no other
+PickBProofs	edge	-	right	refused	inputs its author chose and no other
+PickCProofs	edge	-	right	refused	demo.Edge.daysI
+GapCProofs	edge	-	right	refused	demo.Edge.daysI
+EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	both	pass	
+EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_chosen	refused	inputs its author chose
+EmittedPick	EmittedTwo	LlvmSubset=LlvmSubset.lean	one_pinned	refused	inputs its author chose
+RangeAProofs	edge	-	right	refused	leaves the code a choice
+RangeBProofs	edge	-	right	refused	leaves the code a choice
+RuleAProofs	ruled	-	right	refused	inputs its author chose and no other
+SkipAProofs	edge	-	right	refused	
+MapAProofs	edge	-	right	refused	
+EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	exact	pass	
+EmittedDays	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	pass	
+EmittedRange	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	in_range	refused	leaves the code a choice
+EmittedOdd	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	only_odd	refused	leaves the code a choice
+EmittedLong	EmittedLongMod	LlvmSubset=LlvmSubset.lean	exact	pass	
+SOneNProofs	edge	-	right	refused	leaves the code a choice
+SModNProofs	edge	-	right	refused	leaves the code a choice
+SModProofs	edge	-	right	refused	leaves the code a choice
+SBandProofs	edge	-	right	refused	leaves the code a choice
+PairAProofs	pair	-	right	refused	leaves the code a choice
+PairBProofs	pair	-	right	refused	leaves the code a choice
+MaskProofs	mask	-	reports	pass
+MaskAloneProofs	mask	-	reports	refused	leaves the code a choice
+MaskOtherProofs	mask	-	reports	refused	leaves the code a choice
+MaskSorryProofs	mask	-	reports	refused	rests on
+LemmaProofs	pair	-	exact	pass
+LemmaProofs	pair	-	either	pass	lemma, names no code
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	next_five	refused	leaves the code a choice
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	next_more	refused	leaves the code a choice
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	seven_empty	pass	
+EmittedState	EmittedCountMod	LlvmSubset=LlvmSubset.lean	seven_any	pass	
+EmittedNext	EmittedCountMod	LlvmSubset=LlvmSubset.lean	next_any	pass	
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_steps	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	one_too_many	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	other_module	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_number	refused	leaves the code a choice
+EmittedFuel	EmittedDaysMod	LlvmSubset=LlvmSubset.lean	no_steps_at_600	refused	leaves the code a choice
+EmittedMore	EmittedCountMod	LlvmSubset=LlvmSubset.lean	more_every	pass	
+EmittedHalf	EmittedCountMod	LlvmSubset=LlvmSubset.lean	more_small	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	as_steps	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	bare_number	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	next_door	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	own_module	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	same_bodies	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	handed_on	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_list	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	by_variable	refused	leaves the code a choice
+EmittedIndex	EmittedTwo	LlvmSubset=LlvmSubset.lean	in_a_field	refused	its claim is worded with Also
+KindsProofs	kinds	-	first	pass	
+KindsProofs	kinds	-	legal	pass	
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	thrown_away	refused	inputs its author chose
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	all_but_one	refused	leaves the code a choice
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	in_the_folder	refused	leaves the code a choice
+EmittedExtra	EmittedTwo	LlvmSubset=LlvmSubset.lean,LlvmSubset.Extra=LlvmSubset/Extra.lean,LlvmSubset.Orders=LlvmSubset/Orders.lean	typed_copy	refused	inputs its author chose
+EmittedCopy	EmittedTwo	LlvmSubset=LlvmSubset.lean	typed_here	refused	inputs its author chose
+EmittedCopy	EmittedTwo	LlvmSubset=LlvmSubset.lean	by_leaf	pass	

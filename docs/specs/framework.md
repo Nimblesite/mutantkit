@@ -423,6 +423,12 @@ The claim always names the files, the kinds of mutation and the number of mutant
 
 `--threshold N` fails the run below a mutation score of `N`. `--ratchet <file>` fails it below the score recorded in that file and raises the file when the score rises, so the score only goes up ([Chekam2017]).
 
+### Every project has a score [SCORE-PROJECT]
+
+A project that uses MutantKit records its mutation score beside its coverage floor, or the reason it has none yet. One score counts tests and proofs together: a mutant is caught by either, once. A mutant that ran without an answer (`Undecided`, `RuntimeError`) is not caught.
+
+MutantKit runs the project's tests. Its baseline is that project's test run in CI, with its failures and coverage ([MODEL-BASELINE]), so CI has no second run of the same tests on the same platform. This holds for MutantKit's own packages too. Osprey states the rule for its projects in [its proof guard spec](https://github.com/Nimblesite/osprey/blob/main/docs/specs/tooling/ProofGuard.md#mutation-score-per-project-mutation-score).
+
 ### Subsumption [SCORE-SUBSUMED]
 
 `--matrix` runs every covering test against every mutant instead of stopping at the first kill, records the full kill matrix, and also reports the score over non-subsumed mutants only ([Ammann2014]). It costs several times a normal run and is meant for studying a suite, not for every pull request.
@@ -560,7 +566,7 @@ dart_mutant is a starting point, not the exemplar. The design comes from [the re
 
 ### Osprey [MIGRATE-OSPREY]
 
-Osprey's own mutation testing is the `osprey` preset: the Osprey generator ([GENERATOR-OSPREY]) and the `osprey-test` runner, run as `osprey mutate` from the toolchain. It replaces the hand-written single-edit negative controls where a generated mutant says the same thing, and gives every Osprey package a mutation score beside its coverage.
+Osprey's own mutation testing is the `osprey` preset: the Osprey generator ([GENERATOR-OSPREY]) and the `osprey-test` runner, run as `osprey mutate` from the toolchain. It replaces the hand-written single-edit negative controls where a generated mutant says the same thing, and gives every Osprey package a mutation score beside its coverage ([SCORE-PROJECT]).
 
 ## Requirements on Osprey [DEPEND-OSPREY]
 

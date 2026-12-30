@@ -47,7 +47,8 @@ theorem loyaltyTier_zero_iff (pts : Nat) : loyaltyTier pts = 0 ↔ pts < 100 := 
   unfold loyaltyTier
   split <;> (try split) <;> constructor <;> intro <;> omega
 
--- EXPECT: SOUND
+-- EXPECT: WEAK
+-- Its writer called it sound. The kit showed otherwise: code that gives another wrong answer on one way through passes.
 theorem shippingFee_is_four_iff (w : Nat) : shippingFee w = 4 ↔ w ≤ 5 := by
   unfold shippingFee
   split <;> constructor <;> intro <;> omega
