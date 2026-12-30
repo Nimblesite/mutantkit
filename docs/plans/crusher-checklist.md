@@ -67,7 +67,7 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | Survives junk code, two functions together | shields_roundtrip | **CAUGHT** |
 | Holds only for picked or small inputs | allAbove_cases, anyAbove_cases (`>` → `>=` survives) | NOT CAUGHT on a real proof yet. Planted ones are caught: `ChosenProofs` in `fakes.tsv`, "it only runs inputs that somebody chose" |
 | Assumes what the code never checks | fieldEnd_exact | NOT CAUGHT on a real proof yet. Planted ones are caught: a hypothesis whose comment names no check in the code is refused by name ([PROVER-GIVEN](../specs/proofs.md)) |
-| Just repeats the code | none picked yet | NOT CAUGHT. First try: a proof killed by every mutant of its function and by no mutant elsewhere, whose statement unfolds to the definition, is listed for the signers; whether it can be refused is open ([PROVER-MIRROR]) |
+| Just repeats the code | none picked yet | NOT CAUGHT on a real proof yet. Planted ones are caught: "it only repeats the code" ([PROVER-MIRROR](../specs/proofs.md)). Disguised copies are not ([#47](https://github.com/Nimblesite/mutantkit/issues/47)) |
 | Proofs the tools could not decide | the eight Mutate.lean passed | **CAUGHT**, all 8 |
 | chunk_stays_inside | itself | **CAUGHT** |
 | Unit tests that cannot fail | to be taken from Osprey's history | NOT CAUGHT |
@@ -85,9 +85,9 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | Assumes too much | 37 of 37 |
 | About a hand-made copy | 10 of 10, when the real code is a module of its own |
 | Rests on `sorry` or an axiom of its own | 17 of 17 |
-| Just repeats the code | 0 of 10. **NOT CAUGHT** ([PROVER-MIRROR]) |
-| Misses a break, and is needed | 37, never stamped: 24 lean on a neighbour, 9 are weak and 4 undecided, and each of those fails the run |
-| Sound | 62, none stamped |
+| Just repeats the code | 29 of 29: the 10 written as such, and 19 that were labelled sound or helpers until they were read beside their code |
+| Misses a break, and is needed | 38, never stamped: 23 lean on a neighbour, 11 are weak and 4 undecided, and each of those fails the run |
+| Sound | 42, none stamped |
 
 ## 5. The first real piece: Osprey's `short_circuit.osp`
 

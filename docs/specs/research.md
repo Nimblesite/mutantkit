@@ -163,7 +163,7 @@ Mutation testing where a proof, not a test, has to notice the change. Read in De
 
 ## What the research does not settle [RESEARCH-OPEN]
 
-- **A proof that repeats the code** is killed by every mutant and scores full marks. Nothing in [RESEARCH-PROOFS] detects it ([PROVER-MIRROR]).
+- **A proof that repeats the code** is killed by every mutant and scores full marks. Nothing in [RESEARCH-PROOFS] detects it; what MutantKit refuses and what it misses is in [PROVER-MIRROR].
 - **A score is comparable only within one configuration.** Change the operators, the filters or the sampling and the number moves. A report therefore records all three ([REPORT-ELEMENTS]).
 - **Learned mutants** (from a language model or mined fixes) find faults fixed rules cannot express ([Tip2025], [Harman2025]) and are not repeatable. They enter as one more generator, marked `Learned`, off by default, recorded in full and counted apart ([GENERATOR-LEARNED]).
 - **Model-judged equivalence** looked solved in 2024 and did not hold up on new data in 2026 ([Tian2024], [Tandon2026]). It is advice for ordering survivors, never a verdict ([EQUIV-ADVICE]).

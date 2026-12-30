@@ -80,9 +80,11 @@ plainWritableInFolder(dir, name) =
     use realDir <- andThen (canonical dir)
     plainWritableAtReal(realDir, name, notPlainInFolder)
 
-writePlainInFolder(dir, name, text) =
-    use path <- andThen (plainWritableInFolder(dir, name))
+writeAt(pathRes, text) =
+    use path <- andThen pathRes
     writeFile(path, text)
+
+writePlainInFolder(dir, name, text) = writeAt(plainWritableInFolder(dir, name), text)
 
 readAt pathRes =
     use path <- andThen pathRes
@@ -99,9 +101,7 @@ verifiedWritable(realDir, name) =
     use verified <- andThen (verifyRealDir(realDir, notPlainFolder))
     plainWritableAtReal(verified, name, notPlainInFolder)
 
-writePlainInVerified(realDir, name, text) =
-    use path <- andThen (verifiedWritable(realDir, name))
-    writeFile(path, text)
+writePlainInVerified(realDir, name, text) = writeAt(verifiedWritable(realDir, name), text)
 
 writableTargetMode path =
     match fileMode path

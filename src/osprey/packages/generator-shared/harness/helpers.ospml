@@ -195,7 +195,9 @@ verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed)
     expectRefusedContaining(decodeReplyAt(outLines, 1), "jsonDecode")
     expect (listLength (unwrapGen (decodeReplyAt(outLines, 2))).mutants) 1
 
-verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn, flagArgv, rel, src, lang, checkDescribed, describeFn, generateFn) =
+verifyCliBinarySuite(tag, pkgName, binName, badCases, okCases, parseFn, flagArgv, rel, src, lang, checkDescribed, describeFn, generateFn) =
+    compiler = pinnedCompiler ()
+    dir = freshDir tag
     bin = "${dir}/${binName}"
     expect (runExitCode(compiler, ["build", cliPackageDirFor pkgName, "--warnings-as-errors", "-o", bin])) 0
     forEachList badCases (\argv => expectFail (parseFn argv))
@@ -207,6 +209,7 @@ verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn
     verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed)
     batchOut = serveBatch(binName, describeFn, generateFn, ["", "   ", "not-json", "\"DescribeGenerator\""])
     expect (listLength batchOut) 2
+    dropResult (removeTree dir)
 
 hasSkipMatching(skipped, pred) =
     foldList skipped false (\(ok, s) => ok || pred s)

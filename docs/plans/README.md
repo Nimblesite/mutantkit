@@ -5,7 +5,7 @@ The backlog `/factory` reads ([PLAN-MAP]). A plan holds only what is left: tick 
 | Plan | What is left |
 | --- | --- |
 | [Framework](framework.md) | Everything: the gaps in Osprey, the model's generated code, the engine, generators on each language's own parser, the runners, the reporters, conformance, then moving dart_mutant and Osprey onto it |
-| [Proofs](proofs.md) | **User priority.** MutantKit stops fake proofs and tests that cannot fail: the engine's `Undecided`, `--refute` and `--empty-check`, the Lean generator and verifier, then Osprey's score tool on top of it ([PROVER-PURPOSE]) |
+| [Proofs](proofs.md) | **User priority.** MutantKit stops fake proofs and tests that cannot fail: the engine's `Undecided` and `--refute`, the fake check, the Lean generator and verifier, then Osprey's score tool on top of it ([PROVER-PURPOSE]) |
 | [Osprey gaps](osprey-gaps.md) | Open 0.49.0 compiler/runtime gaps, upstream issue links and temporary workarounds; zero legacy Rust crates remain ([DEPEND-OSPREY], [ARCH-OSPREY-ONLY]) |
 
 ## Order of attack

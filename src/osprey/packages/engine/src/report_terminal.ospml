@@ -25,10 +25,7 @@ isC1(text, i, n) =
 
 c1Escape next = "\\u00${hexByte next}"
 
-textContOk(text, pos, end) =
-    match pos >= end
-        true => true
-        false => isCont (byteAt text pos ?: 0) && textContOk(text, wrapAdd pos 1, end)
+textContOk(text, pos, end) = allCont((\i => byteAt text i ?: 0), pos, end)
 
 // Byte width (2..4) of a valid multi-byte UTF-8 sequence starting at `i`, or 0 if invalid [SAFETY-INPUT].
 validUtf8Width(text, i, n, b0) =

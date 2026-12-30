@@ -514,6 +514,7 @@ A preset is a named, versioned configuration shipped by a package: `mutantkit --
 | `mutantkit run` | The whole pipeline |
 | `mutantkit list` | Steps 1 and 2 only: print the mutants, run nothing |
 | `mutantkit report` | Rebuild reports from a run folder |
+| `mutantkit fake-check` | Say whether one test or one proof is real or a fake. No mutants, no score, and never part of a run ([PROVER-FAKE-CHECK]) |
 | `mutantkit plugins` | Show each plugin's `Describe` reply |
 
 ### Exit codes [CLI-EXIT]
@@ -523,6 +524,8 @@ A preset is a named, versioned configuration shipped by a package: `mutantkit --
 | 0 | Ran, and the score met the threshold |
 | 1 | Ran, and the score is below the threshold or the ratchet |
 | 2 | Could not run: bad configuration, red baseline, plugin failure, too many `RuntimeError` or `CompileError` |
+
+For `mutantkit fake-check`: 0 real, 1 a fake, 2 undecided.
 
 ### Version [CLI-VERSION]
 

@@ -41,15 +41,17 @@ parseFakeCheck(root, name, rest) =
                 false => Error(message = usageText ())
         _ => fakeCommands(root, name, defaultBaselineMillis (), rest)
 
-// `what` has to exit 0; any other end leaves the question open, with `so` as what that means.
-mustPass(what, so, end) =
+// The exit code of `what`. One that did not end by itself leaves the question open.
+exitOf(what, end) =
     match end
-        Exited e =>
-            match e.code == 0
-                true => Success(value = "")
-                false => Error(message = "${what} exited ${e.code}${so}")
-        TimedOut d => Error(message = "${what} ran past its deadline of ${d.millis} ms${so}")
-        Died why => Error(message = "${what} could not run (${why})${so}")
+        Exited e => Success(value = e.code)
+        TimedOut d => Error(message = "${what} ran past its deadline of ${d.millis} ms")
+        Died why => Error(message = "${what} could not run (${why})")
+
+// `what` has to exit 0; any other code leaves the question open, with `so` as what that means.
+mustPass(what, so, end) =
+    use code <- andThen (exitOf(what, end))
+    orOpen(code == 0, "${what} exited ${code}${so}")
 
 orOpen(holds, why) =
     match holds
@@ -79,13 +81,9 @@ type Printed =
 
 printedBy(what, scratch, tag, end) =
     path = "${scratch}/baseline-${tag}.out"
-    match end
-        Exited e =>
-            match printedTooMuch path
-                true => Error(message = "${what} printed more than can be read")
-                false => Success(value = Printed(text = readFile path ?: "", code = e.code))
-        TimedOut d => Error(message = "${what} ran past its deadline of ${d.millis} ms")
-        Died why => Error(message = "${what} could not run (${why})")
+    use code <- andThen (exitOf(what, end))
+    use _ <- andThen (orOpen(!(printedTooMuch path), "${what} printed more than can be read"))
+    Success(value = Printed(text = readFile path ?: "", code = code))
 
 checkPasses(a, scratch, tag, cwd) =
     use out <- andThen (printedBy("the check", scratch, tag, runInWorkspace(true, tag, a.check, a.millis, cwd)))
@@ -100,23 +98,26 @@ takeCodeAway(a, cwd) =
     use after <- andThen (filesStamp cwd)
     orOpen(before != after, "the take-away command changed no file, so the check met the same code twice")
 
-guttedFinding passes =
+guttedWhy passes =
     match passes
-        true => Finding(fake = true, why = "it still passes when the code is taken away")
-        false => Finding(fake = false, why = "it passes on the code and fails when the code is taken away")
+        true => "it still passes when the code is taken away"
+        false => "it passes on the code and fails when the code is taken away"
+
+// The build of the copy `cwd`, which `what` names, has to pass.
+builds(a, what, so, tag, cwd) = mustPass(what, so, runInWorkspace(true, tag, a.build, a.millis, cwd))
 
 // The check on the project as it is, then on a second copy without the code. Both have to build: a check that fails only
 // because nothing compiles has noticed nothing [RUNNER-OUTCOME].
 withoutTheCode(a, project, scratch) =
     use whole <- andThen (makeWorkspaceInRealScratch(project, scratch, 0))
-    use _ <- andThen (mustPass("the build", "", runInWorkspace(true, "build", a.build, a.millis, whole.root)))
+    use _ <- andThen (builds(a, "the build", "", "build", whole.root))
     use green <- andThen (checkPasses(a, scratch, "check", whole.root))
     use _ <- andThen (orOpen(green, "it fails on the code as it is"))
     use gutted <- andThen (makeWorkspaceInRealScratch(project, scratch, 1))
     use _ <- andThen (takeCodeAway(a, gutted.root))
-    use _ <- andThen (mustPass("the build without the code", ", so a check that fails there shows nothing", runInWorkspace(true, "gutted-build", a.build, a.millis, gutted.root)))
+    use _ <- andThen (builds(a, "the build without the code", ", so a check that fails there shows nothing", "gutted-build", gutted.root))
     use passes <- andThen (checkPasses(a, scratch, "gutted-check", gutted.root))
-    Success(value = guttedFinding passes)
+    Success(value = Finding(fake = passes, why = guttedWhy passes))
 
 // A verdict with no answer in it: undecided, a lemma that names no code, or nothing tried.
 isOpenVerdict verdict = startsWith(verdict, "undecided") || startsWith(verdict, "lemma") || startsWith(verdict, "no break was made")
@@ -161,13 +162,20 @@ lastWords scratch =
 
 verdictLine(word, name, why) = "${word} ${escapeTerminal name}: ${escapeTerminal why}"
 
+wordOf fake =
+    match fake
+        true => "FAKE"
+        false => "REAL"
+
+codeOf fake =
+    match fake
+        true => exitBelow ()
+        false => exitMet ()
+
 // Exit 0 for a real check, 1 for a fake, 2 when nothing can be said [CLI-EXIT].
 findingOutcome(name, found, words) =
     match found
-        Success f =>
-            match f.fake
-                true => CliOutcome(code = exitBelow (), text = verdictLine("FAKE", name, f.why))
-                false => CliOutcome(code = exitMet (), text = verdictLine("REAL", name, f.why))
+        Success f => CliOutcome(code = codeOf f.fake, text = verdictLine(wordOf f.fake, name, f.why))
         Error why => CliOutcome(code = exitCouldNotRun (), text = joinWith(listConcat [verdictLine("UNDECIDED", name, why)] (mapList words (\l => "  ${l}")), "\n"))
 
 fakeCheckIn(a, project, scratch) =
@@ -179,8 +187,7 @@ fakeCheckIn(a, project, scratch) =
 fakeCheckOutcome a =
     prepared =
         use project <- andThen (canonical a.root)
-        use scratch <- andThen (claimListScratch("${tempDir ()}/mutantkit-fake-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}", 0))
-        use realScratch <- andThen (canonical scratch)
+        use realScratch <- andThen (temporaryFolder("fake", a.root))
         Success(value = [project, realScratch])
     match prepared
         Success dirs => fakeCheckIn(a, argAt(dirs, 0), argAt(dirs, 1))

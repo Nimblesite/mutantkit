@@ -146,11 +146,9 @@ afterBaseline(a, ctx, g, started, baseRun) =
 
 // The baseline is green: save requested baseline artifacts, then run the mutants.
 afterGreenBaseline(a, recorded, g, started, timed) =
-    match workspaceDrift(recorded.workspace.root, recorded.files)
-        Some why => Error(message = why)
-        _ =>
-            use _ <- andThen (saveBaselineArtifacts(recorded.realOut, recorded.scratch, recorded.workspace.root, a.saveBaseline))
-            runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
+    use _ <- andThen (notDrifted(recorded.workspace.root, recorded.files))
+    use _ <- andThen (saveBaselineArtifacts(recorded.realOut, recorded.scratch, recorded.workspace.root, a.saveBaseline))
+    runMutants(a, withDeadlines(recorded, deadlinesFrom(a.rule, a.commands, timed)), g, started)
 
 // The run ends with `why`, and the run folder keeps what the refusing stage printed [EXEC-PIPELINE].
 refusedWithLog(ctx, stage, why) =

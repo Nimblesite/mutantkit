@@ -25,9 +25,8 @@ aloneContext(a, ctx) =
     match baselineRefusal(timed.verdict, a.baselineMillis)
         Some why => Error(message = "judging alone [EXEC-LOAD]: the unmutated project passed before the mutants ran and not after, so the machine or the tests are not stable and no verdict is given: ${why}")
         _ =>
-            match workspaceDrift(ctx.workspace.root, ctx.files)
-                Some why => Error(message = why)
-                _ => Success(value = withDeadlines(ctx, longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, a.commands, timed))))
+            use _ <- andThen (notDrifted(ctx.workspace.root, ctx.files))
+            Success(value = withDeadlines(ctx, longerDeadlines(ctx.deadlines, deadlinesFrom(a.rule, a.commands, timed))))
 
 // The outcome `r`'s mutant has alone; a verdict slowness cannot produce stands as it is (never a runner crash).
 aloneOutcome(ctx, index, r) =

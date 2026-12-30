@@ -11,16 +11,15 @@ Critical, and never ticked off: they are what every release has to get closer to
 
 ## The fake check
 
-- [ ] The fake check refuses each proof that it finds to only repeat the code, by name. 0.5.1 passes it and leaves a note in the `.answer` file ([PROVER-MIRROR])
+- [x] The fake check refuses each proof that it finds to only repeat the code, by name ([PROVER-MIRROR]). `f97aaf5`
 - [ ] Plant disguised copies as tests, and count how many are refused ([PROVER-MIRROR-DISGUISED])
-- [ ] The fake check is a command of its own: `--empty-check` leaves `mutantkit run` ([PROVER-MODES], [PROVER-EMPTY])
-- [ ] The fake check takes the name of one proof or test. The Lean check judges a whole file today ([PROVER-MODES])
+- [x] The fake check is a command of its own that takes the name of one proof or test, and `--empty-check` leaves `mutantkit run` ([PROVER-MODES], [PROVER-FAKE-CHECK], [PROVER-EMPTY]). `f97aaf5`
 
 ## The engine
 
 - [ ] The run fails when the share of `Undecided` is too large to trust the score ([PROVER-REPORT])
 - [ ] Which proof killed a mutant, named by the proof command
-- [ ] An empty check for tests in the `osprey-test` runner: every test run again with the code under test taken away ([PROVER-EMPTY])
+- [ ] A take-away command for Osprey code, so that the fake check needs none from the user ([PROVER-EMPTY])
 - [ ] Two scores, tests and proofs, in every reporter ([PROVER-REPORT])
 
 ## Operators

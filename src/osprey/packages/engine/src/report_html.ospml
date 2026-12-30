@@ -63,10 +63,13 @@ statusLabel name =
         "RuntimeError" => "Runtime error"
         _ => name
 
-joinPrefixed(prefix, ids) =
-    match ids
+// The items between `before` and `after`, or nothing at all when there are none.
+joinedBetween(before, items, after) =
+    match items
         [] => ""
-        _ => "${prefix}${joinWith(ids, ", ")}"
+        _ => "${before}${joinWith(items, ", ")}${after}"
+
+joinPrefixed(prefix, ids) = joinedBetween(prefix, ids, "")
 
 htmlStatusDetail status =
     match status

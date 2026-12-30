@@ -49,7 +49,7 @@ leanc -O2 -c -o stack.o stack.c
 # The programs load the proofs as Lean does, so they use the toolchain's own libraries and find each other's names at run time.
 # macOS takes DYLD_LIBRARY_PATH away from whatever /usr/bin/xargs starts, so there each program holds the path itself.
 rpath=()
-[ "$(uname -s)" != Darwin ] || rpath=(-Wl,-rpath,"$(lean --print-prefix)/lib/lean")
+[ "$(uname -s)" != Darwin ] || rpath=("-Wl,-rpath,$(lean --print-prefix)/lib/lean")
 for program in "${programs[@]}"; do
   objects=(stack.o)
   while read -r module; do objects+=("$module.o"); done < <(needs() {

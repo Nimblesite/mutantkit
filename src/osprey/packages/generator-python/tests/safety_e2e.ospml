@@ -15,12 +15,11 @@ verifyOneProcessIsolation dir =
     expect (lines (stripLineBreak (readFile logFile ?: ""))) ["-I"]
 
 testIsolationOneProcessAndCli () =
-    compiler = pinnedCompiler ()
     dir = freshDir "py-iso"
     verifyOneProcessIsolation dir
-    okCases = [[], ["--python", "python3", "--protocol", "json"]]
-    verifyCliBinarySuite(compiler, dir, "generator-python", "mutantkit-python", badPyCliCases (), okCases, parsePyCliArgs, ["--python", "python3", "--protocol", "json"], "sample.py", "def f(x):\n    return x + 1\n", "python", verifyPyDescribed, describeGeneratorInfo, (\j => generateJob(PyGeneratorConfig(python = "python3"), j)))
     dropResult (removeTree dir)
+    okCases = [[], ["--python", "python3", "--protocol", "json"]]
+    verifyCliBinarySuite("py-cli", "generator-python", "mutantkit-python", badPyCliCases (), okCases, parsePyCliArgs, ["--python", "python3", "--protocol", "json"], "sample.py", "def f(x):\n    return x + 1\n", "python", verifyPyDescribed, describeGeneratorInfo, (\j => generateJob(PyGeneratorConfig(python = "python3"), j)))
 
 okFileObj(hash, sites, enc, cmt, arid, equiv) =
     "{\"files\":[{\"sha256\":\"${hash}\",\"sites\":${sites},\"enclosing\":${enc},\"comments\":${cmt},\"arid\":${arid},\"equiv\":${equiv}}]}"

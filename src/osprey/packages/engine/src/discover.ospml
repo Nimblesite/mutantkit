@@ -48,10 +48,13 @@ isCont b = b >= 128 && b <= 191
 
 isContAt(bytes, i) = isCont (byteOr(bytes, i))
 
-contRangeOk(bytes, pos, end) =
+// Whether `byteThere` gives a UTF-8 continuation byte at every place from `pos` up to `end`.
+allCont(byteThere, pos, end) =
     match pos >= end
         true => true
-        false => isContAt(bytes, pos) && contRangeOk(bytes, wrapAdd pos 1, end)
+        false => isCont (byteThere pos) && allCont(byteThere, wrapAdd pos 1, end)
+
+contRangeOk(bytes, pos, end) = allCont((\i => byteOr(bytes, i)), pos, end)
 
 utf8TailOk(bytes, i, n, width) =
     end = wrapAdd i width
