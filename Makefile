@@ -1,9 +1,9 @@
-# MutantKit: a generic mutation testing framework, written in Osprey. Every target is tooling and starts with `_`.
+# MutantKit: a generic mutation testing framework, written in Osprey. Every target is tooling and starts with `_`, except `website`.
 # CI runs the same targets in its three phases [CI-PHASES].
 SHELL = bash
 .DEFAULT_GOAL = _help
 
-.PHONY: _help _lint _proofs _models _build _test_osprey _test_roundtrip _package _site _site_open _coverage _ci
+.PHONY: _help _lint _proofs _models _build _test_osprey _test_roundtrip _package _site website _coverage _ci
 
 ## _help: List the targets.
 _help:
@@ -56,8 +56,8 @@ _site:
 	rm -rf target/site
 	scripts/site.sh target/site
 
-## _site_open: Put the website together and open it in the browser.
-_site_open: _site
+## website: Build the website and open it in the browser.
+website: _site
 	python3 -m webbrowser "file://$(CURDIR)/target/site/index.html"
 
 ## _ci: Everything CI runs, in order.
