@@ -37,7 +37,7 @@ finishList(files, res, cleanRes) =
     Success(value = listText(files, g))
 
 runList a =
-    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, [], a.scope))
+    use files <- andThen (discoverFiles(a.root, a.suffixes, a.language, a.scope))
     prefix = "${tempDir ()}/mutantkit-list-${substring(sha256Hex "${a.root}:${monotonicMillis ()}", 0, 12) ?: "0"}"
     use scratch <- andThen (claimListScratch(prefix, 0))
     use realScratch <- andThen (canonical scratch)

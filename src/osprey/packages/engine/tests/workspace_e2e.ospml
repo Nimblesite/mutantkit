@@ -197,7 +197,8 @@ checkUnicodeNormalization base =
 // events writes leave no `.tmp` file behind [EXEC-WORKSPACE] [REPORT-EVENTS].
 checkBuildSkipAndBatchCopy base =
     proj = calcProjectAt "${base}/batch-proj"
-    forEachList ["target", ".lake", "node_modules", ".venv", "__pycache__", "build", "dist"] (\d => seedSubFile(proj, d, "stale.src", "ignored = 1\n"))
+    forEachList [".lake", "node_modules", ".venv", "__pycache__"] (\d => seedSubFile(proj, d, "stale.src", "ignored = 1\n"))
+    forEachList ["target", "build", "dist"] (\d => seedSubFile(proj, d, "stale.txt", "ignored = 1\n"))
     succeeds (toolOutput("sh", ["-c", "mkdir -p \"$1/many\" && i=1; while [ $i -le 70 ]; do printf 'f%d\\n' \"$i\" > \"$1/many/f$i.txt\"; i=$((i+1)); done", "_", proj]))
     expect ((listOf(proj, "batch-list.json", generatedJson([killer ()], []))).text) "k calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 1 file, 1 to run"
     out = runSingleJob(proj, "batch-run", [killer ()], ["sh", "-c", "for d in target .lake node_modules .venv __pycache__ build dist; do test ! -e \"$d\" || exit 1; done; test \"$(ls many | wc -l | tr -d ' ')\" = 70"], ["sh", "-c", "grep -q 'a + b' calc.src"])
@@ -205,10 +206,35 @@ checkBuildSkipAndBatchCopy base =
     expect (isError (fileMode "${base}/batch-run/${eventsFileName ()}.tmp")) true
     noWorkspace "${base}/batch-run"
 
+// `build`, `dist` and `target` are left out only when they are folders with no source file in them: a source folder of
+// that name is listed, copied and judged, a file of that name is copied, and `.venv` is left out whatever it holds
+// [EXEC-WORKSPACE] [SCORE-HONEST].
+checkSourceInBuildNamedFolders base =
+    proj = calcProjectAt "${base}/named-proj"
+    forEachList ["build", "lib/dist", "target/deep/er"] (\d => succeeds (toolOutput("mkdir", ["-p", "${proj}/${d}"])))
+    forEachList ["build", "lib/dist", "target/deep/er"] (\d => succeeds (writeFile("${proj}/${d}/more.src", calcText ())))
+    forEachList [".venv", "lib/build"] (\d => seedSubFile(proj, d, "stale.txt", "x\n"))
+    seedSubFile(proj, ".venv", "vendored.src", "ignored = 1\n")
+    succeeds (writeFile("${proj}/lib/target", "a file, not a folder\n"))
+    kill = calcEditIn("b1", "build/more.src")
+    live = calcEditIn("t1", "target/deep/er/more.src")
+    listed = listOf(proj, "named-list.json", generatedJson([kill, live], []))
+    expect listed.code 0
+    expect (has(listed.text, "2 mutants in 4 files, 2 to run")) true
+    out = runSingleJob(proj, "named-run", [kill, live], ["sh", "-c", "test -f lib/dist/more.src && test -f lib/target && test ! -e .venv && test ! -e lib/build"], ["sh", "-c", "grep -q 'a + b' build/more.src"])
+    expect out.code 0
+    expect (eventSignature "${base}/named-run") ["b1:killed", "t1:survived"]
+    noWorkspace "${base}/named-run"
+
+calcEditIn(id, file) =
+    m = swapPlus(id, "-")
+    m(file = file)
+
 testCleanupAndUnicodePaths () =
     project = shellProject ()
     base = wsBase ()
     checkCleanupAfterRunAndReport(project, base)
     checkUnicodeNormalization base
     checkBuildSkipAndBatchCopy base
+    checkSourceInBuildNamedFolders base
     finishCalcTest project

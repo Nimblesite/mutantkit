@@ -91,7 +91,7 @@ downgradeNote(actual, requested) =
 singleWorkerList(a, ctx, requested, prior) =
     match requested == 1
         true => Success(value = [ctx.workspace])
-        false => makeFreshWorkspaces(a.list.root, ctx.scratch, prior, 1)
+        false => makeFreshWorkspaces(a.list, ctx.scratch, prior, 1)
 
 poolDrift(workspaces, files) =
     firstRefusalOf(workspaces, \ws => workspaceDrift(ws.root, files))
@@ -105,7 +105,7 @@ provePool(a, ctx, requested, trying, prior) =
             use workspaces <- andThen (singleWorkerList(a, ctx, requested, prior))
             Success(value = ProvedPool(workspaces = workspaces, deadlines = ctx.deadlines, note = downgradeNote(1, requested)))
         false =>
-            use active <- andThen (makeFreshWorkspaces(a.list.root, ctx.scratch, prior, trying))
+            use active <- andThen (makeFreshWorkspaces(a.list, ctx.scratch, prior, trying))
             results = runLoadedBaseline(ctx, a.baselineMillis, active)
             match poolDrift(active, ctx.files)
                 Some why => Error(message = why)

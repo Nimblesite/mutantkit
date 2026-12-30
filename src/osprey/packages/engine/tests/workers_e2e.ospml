@@ -292,12 +292,12 @@ testRunWorkerBudgetAndLargeProject () =
     noWorkspace "${base}/big1"
     // Exercise a worker fiber exceeding its per-mutant budget directly: coordinator returns Error without hanging.
     touchAt("2024-01-02T00:00:00Z", "${project}/big_0.src")
-    files = discoverFiles(project, [".src"], "alpha", [], FileScope(sources = [], excludes = [])) ?: []
+    files = discoverFiles(project, [".src"], "alpha", FileScope(sources = [], excludes = [])) ?: []
     tracked = trackFiles(project, files)
     expect (mutantBudget([1, 1], tracked) >= 27000) true
     budgetRun = freshDir "${base}/budget-run"
     scratch = "${budgetRun}/workspace"
-    ws = makeWorkspace(project, scratch, 0, []) ?: Workspace(root = "", worker = 0)
+    ws = makeWorkspace(project, scratch, 0, [".src"]) ?: Workspace(root = "", worker = 0)
     cmds = testCommands(["true"], ["sh", "-c", "grep -q 'a + b' calc.src"])
     args = RunArgs(list = ListArgs(root = project, language = "alpha", suffixes = [".src"], scope = FileScope(sources = [], excludes = []), generator = ["true"], generatorMillis = 5000), out = budgetRun, commands = cmds, jobs = 1, threshold = None, maxCompileError = 25, rule = defaultDeadlineRule (), baselineMillis = 5000, saveBaseline = [])
     ctx = RunContext(scratch = scratch, workspace = ws, commands = cmds, deadlines = [5000, 5000], files = tracked, events = "", out = budgetRun, realOut = canonical budgetRun ?: budgetRun)

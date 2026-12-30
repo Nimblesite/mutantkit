@@ -170,20 +170,20 @@ cleanWorkspaces(realScratch, next, count) =
             use _ <- andThen (cleanVerifiedDir "${realScratch}/worker-${next}")
             cleanWorkspaces(realScratch, wrapAdd next 1, count)
 
-makeWorkspaces(root, realScratch, next, total, acc) =
+makeWorkspaces(list, realScratch, next, total, acc) =
     match next >= total
         true => Success(value = acc)
         false =>
-            use ws <- andThen (makeWorkspaceInRealScratch(root, realScratch, next, []))
-            makeWorkspaces(root, realScratch, wrapAdd next 1, total, listAppend acc ws)
+            use ws <- andThen (makeWorkspaceInRealScratch(list.root, realScratch, next, list.suffixes))
+            makeWorkspaces(list, realScratch, wrapAdd next 1, total, listAppend acc ws)
 
 // Fresh cold copies for workers `0..total-1`: verify `realScratch` is still the exact plain directory, remove only
 // the copies `0..prior-1` the engine previously created, then create every worker exclusively [EXEC-WORKSPACE]
 // [EXEC-LOAD] [SAFETY-SOURCE-UNTOUCHED].
-makeFreshWorkspaces(root, realScratch, prior, total) =
+makeFreshWorkspaces(list, realScratch, prior, total) =
     use _ <- andThen (verifyRealDir(realScratch, notPlainFolder))
     use _ <- andThen (cleanWorkspaces(realScratch, 0, prior))
-    makeWorkspaces(root, realScratch, 0, total, [])
+    makeWorkspaces(list, realScratch, 0, total, [])
 
 seedWorkers(ctx, workspaces, doneCh, budget, st) =
     foldList workspaces st (\(acc, ws) => dispatchNext(ctx, ws, doneCh, budget, 0, acc))
