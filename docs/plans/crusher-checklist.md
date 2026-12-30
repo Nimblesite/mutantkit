@@ -10,7 +10,6 @@ A catch needs all of: the real withdrawn proof or bullshit test, the command, Mu
 
 ## 1. Orders (Christian, 28 December 2026)
 
-- [x] **Undecided fails the whole run.** Any undecided mutant, deadlines included: exit 2, each one named with its reason, no option turns it into a pass. Run: engine tests `proofs: each mutant meets the proofs first…` and `proofs: verdicts hold side by side…` (`prover_e2e.ospml`, `undecidedFailsTheRun`), which also rerun `mutantkit report --threshold 0 --max-compile-error 100` on the stored run and get exit 2.
 - [ ] **Comprehensive mutations on by default.** Change, add and remove operators, swap values, swap inputs and arguments, change constants and conditions, drop or reorder statements, return a constant, break several functions together. A run that leaves a kind out cannot report zero survivors. Run: a generator test that lists a fixture with no `--operators` and gets every kind; an engine test where a run with a kind switched off refuses to say "No survivors".
 - [ ] **Mutants made per kind in every report.** Run: report test with the count for each kind.
 - [ ] **The catalogue**, each kind `built` or `not built`, in the spec with its research.
@@ -25,7 +24,6 @@ A catch needs all of: the real withdrawn proof or bullshit test, the command, Mu
 
 ## 2. The mutator for Osprey source
 
-- [x] The saved mutator work is committed and its six tests pass. Run: `osprey test src/osprey/packages/generator-osprey/tests` → `tests=6 passed=6`. The two failures were one stale number: operators described, 6 before, 16 now.
 - [ ] **No test asserts a single mutant of the new kinds.** `core/literal.integer`, `core/parameter.swap`, `core/argument.swap`, `core/call.unwrap`, `core/unary.insert`, `core/arithmetic.remove`, `core/relational.remove`, `core/logical.remove`: each gets a fixture with the full expected list written by hand from the source, in both flavors, and every mutant parsed by the compiler.
 - [ ] 70 of 235 mutants of the first real run did not compile (26 `parameter.swap`, 28 `call.unwrap`). Use the types: a parameter is replaced only by one of the same type. Blocked on what `osprey --ast-json` gives; if it gives no types, an issue on osprey and a row in [osprey-gaps.md](osprey-gaps.md).
 - [ ] Drop or reorder a statement, return a constant, force a condition.
