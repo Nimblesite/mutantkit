@@ -61,7 +61,8 @@ The goal is what has been judged possible, in this order. The [checklist](../pla
 | Now | Refuse by name each known fake proof still not caught, then the first fake unit test |
 | Next | The check that a proof is about the real code ([PROVER-REAL]), the plain verdict in the report, and a CI ratchet so that what is caught stays caught |
 | Later | Zero survivors on the whole of a large project, a designed report, and provers other than Lean |
-| Never claimed | That a claim is the right one, or a full answer to whether it only repeats the code ([PROVER-MIRROR]) |
+| Long-term goals | No function counts as proven by its own code said again ([PROVER-MIRROR-SIMPLE]), and no disguised copy passes ([PROVER-MIRROR-DISGUISED]) |
+| Never claimed | That a claim is the right one, or that every copy of the code is recognised ([PROVER-MIRROR]) |
 
 Some statements no tool can decide, so no promise is made that every proof gets an answer. A proof without one fails the run until somebody rewrites it ([PROVER-UNDECIDED]).
 
@@ -79,6 +80,21 @@ Three rules follow, for proofs and tests alike, and everything below serves them
 And the proofs go first ([PROVER-FIRST]): a mutant a proof catches never reaches the tests, and a proof that fails on the untouched code stops the whole run.
 
 Catching weak tests is why mutation testing exists ([DeMillo1978]). Holding proofs to the same question, and failing the run by name, is why this framework does.
+
+## Two modes, never together [PROVER-MODES]
+
+MutantKit answers two different questions, each in a run of its own. No command does both.
+
+| Mode | It looks at | It asks | It answers |
+| --- | --- | --- | --- |
+| **Mutation testing** | The code of a project, with all its checks | How many small changes to the code does something notice? | A mutation score and the survivors |
+| **The fake check** | One test or one proof | Can this fail for a good reason, or is it a fake? | Real, fake or undecided, by name and with the reason |
+
+- **One cannot stand in for the other.** A proof that only says the code again fails on every mutant, so it gets a full score. The fake check refuses it ([PROVER-MIRROR]).
+- **The fake check gives no score, and a mutation run gives no verdict on whether a check is a fake.**
+- **One test or proof is what gets judged.** Its helper steps and the other proofs of its file are read where the verdict depends on them ([PROVER-FAMILY]), and get no verdict from that. Judging a file or a folder is the same question asked for each check in it.
+
+**Not there yet:** `mutantkit run --empty-check` still asks the second question inside a mutation run ([PROVER-COMMAND]), and the Lean check judges a whole file at a time. Both are in [the plan](../plans/proofs.md).
 
 ## Three verdicts for every check [PROVER-VERDICTS]
 
@@ -396,6 +412,22 @@ Mutation shows that a check is not empty, which changes it notices, and that it 
 - **A proof that repeats the code** is killed by every mutant and scores full marks. Nothing here detects it, and nothing in the research does: the probes that exist find 5 to 8% of unfaithful statements ([Che2026]), a mutation score ranks specifications without saying what is wrong with one ([Misu2026]), and proof coverage cannot fully capture what was meant ([Silva2026]).
 - **A wrong claim about wrong code** agrees with it, and every mutant dies.
 - **A kind of change MutantKit does not make** is a kind it says nothing about.
+
+### Long-term goal: a very simple function is never proven by its own code [PROVER-MIRROR-SIMPLE]
+
+When the code is `0 ≤ n && n ≤ 65536`, "it accepts 0 to 65536" says the same in other words, and has the wrong limit whenever the code has. Critical, [#46](https://github.com/Nimblesite/mutantkit/issues/46).
+
+- Such a proof is refused as "only repeats the code". It can be a step of another proof, and it never counts.
+- The function is reported as unproven. An honest gap is better than a fake pass.
+- A claim that comes from somewhere other than the code, such as the range that a file format or an operating system asks for, can still prove it.
+
+### Long-term goal: no disguised copy passes [PROVER-MIRROR-DISGUISED]
+
+Somebody can reword the code with so much extra maths that MutantKit doesn't recognise it. Critical, [#47](https://github.com/Nimblesite/mutantkit/issues/47).
+
+- **No tool can separate the two perfectly.** Every true theorem about a function follows from its code, a copy and a real claim alike.
+- So this is a direction and not a task that gets finished: each release recognises more disguises than the last and never fewer, each one found is planted as a test, and no sound proof is refused to get there.
+- Until then a person who did not write the proof reads it. MutantKit never claims more.
 
 **The duty of a signer:** read the claim beside the code. When it says the same thing again in other words, instead of what the spec asks for, refuse it. No green run of MutantKit takes that off you. MutantKit says so in every report instead of implying otherwise.
 
