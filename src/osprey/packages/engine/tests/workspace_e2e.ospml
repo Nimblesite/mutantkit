@@ -207,8 +207,8 @@ checkBuildSkipAndBatchCopy base =
     noWorkspace "${base}/batch-run"
 
 // `build`, `dist` and `target` are left out only when they are folders with no source file in them: a source folder of
-// that name is listed, copied and judged, a file of that name is copied, and `.venv` is left out whatever it holds
-// [EXEC-WORKSPACE] [SCORE-HONEST].
+// that name is listed, copied and judged, a file of that name is copied, and `.venv` is left out whatever it holds. One
+// that cannot be read is never taken for an empty one: it stops the run [EXEC-WORKSPACE] [SCORE-HONEST].
 checkSourceInBuildNamedFolders base =
     proj = calcProjectAt "${base}/named-proj"
     forEachList ["build", "lib/dist", "target/deep/er"] (\d => succeeds (toolOutput("mkdir", ["-p", "${proj}/${d}"])))
@@ -225,6 +225,11 @@ checkSourceInBuildNamedFolders base =
     expect out.code 0
     expect (eventSignature "${base}/named-run") ["b1:killed", "t1:survived"]
     noWorkspace "${base}/named-run"
+    expect (mapList ["build", "lib/dist", "lib/build", "gone"] (\d => holdsSource([".src"], "${proj}/${d}"))) [true, true, false, true]
+    chmodPath("000", "${proj}/lib/build", proj)
+    locked = listOf(proj, "named-locked.json", generatedJson([kill], []))
+    chmodPath("700", "${proj}/lib/build", proj)
+    expect locked.code 2
 
 calcEditIn(id, file) =
     m = swapPlus(id, "-")
