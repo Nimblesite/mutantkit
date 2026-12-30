@@ -15,7 +15,6 @@ cat <<RUBY
 class Mutantkit < Formula
   desc "Mutation testing for any language and any test tool"
   homepage "https://github.com/Nimblesite/mutantkit"
-  version "$version"
   license "MIT"
 
   on_macos do
