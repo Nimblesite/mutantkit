@@ -73,6 +73,19 @@ judgedProofs project =
     answers(project, "copy", judge, 1, "FAKE copy: it only repeats the code")
     answers(project, "any", ["--judge", "printf", "SOURCE\\tM\\tit does not compile\\n"], 1, "FAKE any: it does not compile")
     allOpen(project, [Open(name = "hard", rest = judge, why = "undecided: no answer in time"), Open(name = "step", rest = judge, why = "lemma, names no code"), Open(name = "idle", rest = judge, why = "no break was made"), Open(name = "adds", rest = judge, why = "the judge said nothing about it"), Open(name = "adds_exact", rest = ["--judge", "sh", "-c", "sh judge.sh; exit 2"], why = "the judge exited 2")])
+    copyLeftBehind project
+
+// A copy that cannot be removed is an error in place of the answer, so nobody reads REAL while the copy stays on disk
+// [SAFETY-CLEANUP].
+copyLeftBehind project =
+    held = freshDir "${canonical (wsBase ()) ?: ""}/held"
+    scratch = freshDir "${held}/copy"
+    asked = FakeArgs(root = project, name = "adds_exact", millis = 60000, judge = ["sh", "judge.sh"], build = [], takeAway = [], check = [])
+    chmodPath("a-w", held, project)
+    stuck = fakeCheckIn(asked, canonical project ?: "", scratch)
+    chmodPath("u+w", held, project)
+    failsWithAll(stuck, ["mutantkit fake-check: could not remove scratch workspace", "[SAFETY-CLEANUP]"])
+    expect (has(stuck.text, "REAL")) false
 
 // The two modes never meet: a mutation run refuses `--empty-check` and says where the question went, and the fake check
 // takes no command of a run and no command that is empty.

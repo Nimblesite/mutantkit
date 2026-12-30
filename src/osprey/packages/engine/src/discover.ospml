@@ -46,8 +46,6 @@ byteOr(bytes, i) = listGet bytes i ?: 0
 
 isCont b = b >= 128 && b <= 191
 
-isContAt(bytes, i) = isCont (byteOr(bytes, i))
-
 // Whether `byteThere` gives a UTF-8 continuation byte at every place from `pos` up to `end`.
 allCont(byteThere, pos, end) =
     match pos >= end
