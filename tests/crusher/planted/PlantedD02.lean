@@ -18,11 +18,11 @@ theorem inRangeModel_top_excluded (lo hi : Int) :
     inRangeModel lo hi hi = false := by
   simp [inRangeModel]
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem gap_definition (x y : Int) :
     gap x y = if x ≤ y then y - x else x - y := rfl
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isClose_definition (x y : Int) :
     isClose x y = decide (gap x y ≤ 2) := rfl
 

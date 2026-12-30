@@ -47,12 +47,15 @@ __attribute__((constructor)) static void mutantkit_worker_stack(void) {
 EOF
 leanc -O2 -c -o stack.o stack.c
 # The programs load the proofs as Lean does, so they use the toolchain's own libraries and find each other's names at run time.
+# macOS takes DYLD_LIBRARY_PATH away from whatever /usr/bin/xargs starts, so there each program holds the path itself.
+rpath=()
+[ "$(uname -s)" != Darwin ] || rpath=(-Wl,-rpath,"$(lean --print-prefix)/lib/lean")
 for program in "${programs[@]}"; do
   objects=(stack.o)
   while read -r module; do objects+=("$module.o"); done < <(needs() {
     sed -n 's/^import //p' "$1.lean" | while read -r one; do [ ! -f "$one.c" ] || { echo "$one"; needs "$one"; }; done; }; needs "$program" | sort -u)
   lower=$(tr '[:upper:]' '[:lower:]' <<< "$program")
-  leanc -rdynamic -o "$work/bin/$lower" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
+  leanc -rdynamic ${rpath[@]+"${rpath[@]}"} -o "$work/bin/$lower" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
   mv -f "$work/bin/$lower" "$out/bin/$lower"
 done
 for olean in Sampling.olean Useless.olean; do

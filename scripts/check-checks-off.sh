@@ -25,6 +25,7 @@ nothing-backs-it	Named	scripts/crush.sh	s/\$1 == "assumes"/$1 == "off"/
 copy-of-the-code	Unimported	scripts/crush.sh	s/^if \[ -s "\$work\/whole" \]; then$/if false; then/
 crash-on-entry	EmittedCrashes	src/lean/Breaks.lean	s/("a crash on entry", stops) :: others/others/
 leaves-a-choice	MaskAloneProofs	scripts/crush.sh	s#unique\.\[0-9\]\* | sort > #unique.[0-9]* | sed '/^choice/d' > #
+repeats-the-code	PlantedD01	scripts/crush.sh	s/\$1 == "restates"/$1 == "off"/
 one-end-wrong	LanesProofs	src/lean/Useless.lean	s/ ++ (← oneEnd body)//
 CHECKS
 

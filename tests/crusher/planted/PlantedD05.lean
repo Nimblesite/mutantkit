@@ -20,11 +20,11 @@ theorem clampIntModel_inside_band (lo hi x : Int) (h1 : ¬ x < lo) (h2 : ¬ x > 
   unfold clampIntModel
   rw [if_neg h1, if_neg h2]
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem clampInt_definition (lo hi x : Int) :
     clampInt lo hi x = if x < lo then lo else if x > hi then hi else x := rfl
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isWarm_definition (t : Int) :
     isWarm t = decide (t ≥ 20) := rfl
 

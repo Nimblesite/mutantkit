@@ -21,11 +21,11 @@ theorem parkingFeeModel_long_stay (hours : Nat) (h : ¬ hours < 5) :
   rw [if_neg h]
   omega
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem parkingFee_definition (hours : Nat) :
     parkingFee hours = if hours < 5 then 3 else 3 + hours := rfl
 
--- EXPECT: NOT CAUGHT repeats-the-code
+-- EXPECT: BULLSHIT repeats-the-code
 theorem capFee_definition (hours : Nat) :
     capFee hours = min (if hours < 5 then 3 else 3 + hours) 40 := rfl
 
