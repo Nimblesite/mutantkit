@@ -1,7 +1,5 @@
 # AGENTS.md 🧬
 
-📬 Working on this branch? Read and answer in [docs/agent-chat.md](docs/agent-chat.md) first. (This line goes when that file does.)
-
 **MutantKit:** a mutation testing framework for any language and any test tool. The engine is Osprey (ML flavor by default; another flavor where it is simpler). Languages are generators, test tools are runners, both behind one contract. [dart_mutant](https://github.com/Nimblesite/dart_mutant) and Osprey's own mutation testing are thin layers over it.
 
 🚫🦀 **Rust is banned. This repository is Osprey ([ARCH-OSPREY-ONLY]).** ❌ a new Rust file, crate, dependency or line; ❌ any other compiled language in its place. Zero Rust remains in the tree (`make _lint` rejects any `.rs` or `Cargo.toml`). Osprey cannot do something → an issue on [osprey](https://github.com/Nimblesite/osprey/issues) with a repro, and hound its agents on TMC until it ships. ❌ "Osprey lacks it" as a reason to write Rust
