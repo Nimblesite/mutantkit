@@ -32,30 +32,52 @@ for module in "${libraries[@]}"; do lean -o "$module.olean" -c "$module.c" "$mod
 printf '%s\n' "${programs[@]}" | xargs -P 3 -I{} lean -c {}.c {}.lean >&2
 printf '%s\n' "${libraries[@]}" "${programs[@]}" | xargs -P 4 -I{} leanc -O2 -c -o {}.o {}.c
 # Lean worker threads default to an 8 MB stack regardless of `ulimit -s`; raise to 64/128 MB (demand-paged) for deep terms.
+# [PROVER-MEMORY] macOS has no `ulimit -v` and no /proc, so there each program watches itself: past MUTANTKIT_MEMORY kB, or eight gigabytes, it ends.
 cat > stack.c << 'EOF'
-#if !defined(_WIN32)
 #include <stddef.h>
 extern void _ZN4lean7lthread21set_thread_stack_sizeEm(size_t);
+#if defined(__APPLE__)
+#include <stdint.h>
+// Lean's compiler comes without the headers of macOS.
+extern int proc_pid_rusage(int, int, void *), getpid(void), usleep(unsigned), fflush(void *), pthread_create(void **, const void *, void *(*)(void *), void *);
+extern long write(int, const void *, size_t);
+extern long long atoll(const char *);
+extern char *getenv(const char *);
+extern _Noreturn void _exit(int);
+struct usage { uint8_t uuid[16]; uint64_t user, system, idle, interrupt, pageins, wired, resident, footprint, start, exit; };
+#define END(why) do { fflush(NULL); write(2, why "\n", sizeof why); _exit(3); } while (0)
+static uint64_t most = 8000000;
+static void *mutantkit_watch(void *none) {
+  for (;;) {
+    struct usage held;
+    if (proc_pid_rusage(getpid(), 0, &held) != 0) END("nobody can tell how much memory this takes");
+    if ((held.resident > held.footprint ? held.resident : held.footprint) / 1024 > most) END("it took too much memory");
+    usleep(50000);
+  }
+  return none;
+}
+#endif
 __attribute__((constructor)) static void mutantkit_worker_stack(void) {
 #if defined(__APPLE__)
   _ZN4lean7lthread21set_thread_stack_sizeEm(64UL * 1024UL * 1024UL);
+  const char *said = getenv("MUTANTKIT_MEMORY");
+  void *watch;
+  if (said && atoll(said) > 0) most = (uint64_t)atoll(said);
+  if (pthread_create(&watch, NULL, mutantkit_watch, NULL) != 0) END("nothing can watch how much memory this takes");
 #else
   _ZN4lean7lthread21set_thread_stack_sizeEm(128UL * 1024UL * 1024UL);
 #endif
 }
-#endif
 EOF
 leanc -O2 -c -o stack.o stack.c
 # The programs load the proofs as Lean does, so they use the toolchain's own libraries and find each other's names at run time.
-# macOS takes DYLD_LIBRARY_PATH away from whatever /usr/bin/xargs starts, so there each program holds the path itself.
-rpath=()
-[ "$(uname -s)" != Darwin ] || rpath=("-Wl,-rpath,$(lean --print-prefix)/lib/lean")
+# None of them holds the path of this machine's Lean: a release runs on others, and whoever starts them says where it is.
 for program in "${programs[@]}"; do
   objects=(stack.o)
   while read -r module; do objects+=("$module.o"); done < <(needs() {
     sed -n 's/^import //p' "$1.lean" | while read -r one; do [ ! -f "$one.c" ] || { echo "$one"; needs "$one"; }; done; }; needs "$program" | sort -u)
   lower=$(tr '[:upper:]' '[:lower:]' <<< "$program")
-  leanc -rdynamic ${rpath[@]+"${rpath[@]}"} -o "$work/bin/$lower" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
+  leanc -rdynamic -o "$work/bin/$lower" "$program.o" "${objects[@]}" -lleanshared_1 -lleanshared -lInit_shared
   mv -f "$work/bin/$lower" "$out/bin/$lower"
 done
 for olean in Sampling.olean Useless.olean; do

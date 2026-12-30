@@ -110,7 +110,7 @@ mutantkit fake-check &lt;project&gt; "&lt;test name&gt;" \
   --take-away &lt;make the code do nothing useful, and still build&gt; \
   --check &lt;run the test&gt;
 
-# A Lean proof: ask the Lean check from the release (Linux), by its full path
+# A Lean proof: ask the Lean check from the release (macOS arm64 or Linux x64), by its full path
 mutantkit fake-check &lt;project&gt; &lt;Theorem.name&gt; \
   --judge /opt/mutantkit-crush/crush.sh &lt;Proofs&gt; &lt;Code&gt;=&lt;Code.lean&gt; --source &lt;Proofs.lean&gt;</code></pre>
 

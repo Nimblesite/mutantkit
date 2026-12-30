@@ -14,8 +14,12 @@ kit=$work/pack/$name
 "$here/scripts/build-crusher.sh" "$kit"
 cp "$here/scripts/crush.sh" "$here/scripts/crush-events.py" "$here/scripts/rebuild.sh" "$here/scripts/judge-list.sh" "$here/LICENSE" "$here/NOTICE.md" "$kit/"
 echo "$version" > "$kit/VERSION"
-tar -C "$work/pack" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - "$name" | gzip -n > "$out/$name.tar.gz"
-(cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+# The tar of macOS knows neither --sort nor --mtime.
+case "$(uname -s)" in
+  Darwin) (cd "$work/pack" && find "$name" -exec touch -h -t 197001010000 {} + && find "$name" | LC_ALL=C sort | COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --no-recursion -cf - -T -) ;;
+  *) tar -C "$work/pack" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - "$name" ;;
+esac | gzip -n > "$out/$name.tar.gz"
+(cd "$out" && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
 
 mkdir "$work/try"
 tar -C "$work/try" -xzf "$out/$name.tar.gz"

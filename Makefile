@@ -18,6 +18,7 @@ _proofs:
 	$(if $(filter-out theorems,$(PART)),,scripts/check-proofs.sh)
 	$(if $(filter theorems ChecksOff Fakes release Planted%,$(PART)),,scripts/check-crusher.sh $(PART))
 	$(if $(filter-out Planted%,$(PART)),,scripts/check-planted.sh $(PLANTED))
+	$(if $(filter-out Fakes,$(PART)),,scripts/check-walls.sh)
 	$(if $(filter-out Fakes,$(PART)),,scripts/check-fakes.sh)
 	$(if $(filter-out Fakes,$(PART)),,scripts/check-answers.sh)
 	$(if $(filter-out Fakes,$(PART)),,FIRST=yes scripts/check-fakes.sh HiddenProofs Named RulesProofs TwinsProofs EmittedCrashes)

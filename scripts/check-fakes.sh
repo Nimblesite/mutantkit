@@ -48,7 +48,7 @@ judge() {
   while IFS=$'\t' read -r theorem want why; do
     case "$theorem" in
       SOURCE) said=$(sed -n "s/^SOURCE"$'\t'"$1"$'\t'"//p" "$out") ;;
-      STATED) said=$("$kit/bin/stated" "$1.lean" "$1" "$1.olean" 2>&1 || true) ;;
+      STATED) said=$(DYLD_LIBRARY_PATH=$LEAN_SYSROOT/lib/lean "$kit/bin/stated" "$1.lean" "$1" "$1.olean" 2>&1 || true) ;;
       MODULE) said=$(grep -F -- "$why" "$out" || true) ;;
       *) said=$(awk -F'\t' -v t="$theorem" '$1 == "PROOF" && $2 == t { print $5 }' "$out") ;;
     esac

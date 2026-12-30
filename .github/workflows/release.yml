@@ -55,7 +55,7 @@ jobs:
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=completed" -q '[.workflow_runs[].conclusion] | index("success")')
           [ -n "$passed" ] && [ "$passed" != null ] || { echo "::error::CI has not passed on $GITHUB_SHA"; exit 1; }
 
-  # [RELEASE-PACKAGE] The programs of each platform, and on Linux the Lean check [PROVER-BINARY], each tried after it is
+  # [RELEASE-PACKAGE] The programs of each platform and the Lean check [PROVER-BINARY], each tried after it is
   # packed and attested before it is uploaded.
   build:
     name: Pack (${{ matrix.os }})
@@ -75,8 +75,7 @@ jobs:
           persist-credentials: false
       - run: scripts/stamp-version.py "$GITHUB_REF_NAME"
       - run: scripts/package.sh release
-      - if: runner.os == 'Linux'
-        run: scripts/release-crusher.sh release
+      - run: scripts/release-crusher.sh release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*.tar.gz
@@ -105,7 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd release && sha256sum -- *.tar.gz > SHA256SUMS && [ "$(wc -l < SHA256SUMS)" -eq 3 ])
+          (cd release && sha256sum -- *.tar.gz > SHA256SUMS && [ "$(wc -l < SHA256SUMS)" -eq 4 ])
           cosign sign-blob --yes --bundle release/SHA256SUMS.sigstore.json release/SHA256SUMS
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
 
