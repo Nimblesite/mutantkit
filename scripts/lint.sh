@@ -125,6 +125,9 @@ tool "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile
 ! tool "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$elements_schema" "$cases/elements-bad-status.json" > /dev/null 2>&1 || { echo "elements schema accepted an invalid status"; exit 1; }
 ! tool "check-jsonschema==$CHECK_JSONSCHEMA_VERSION" check-jsonschema --schemafile "$elements_schema" "$cases/elements-no-version.json" > /dev/null 2>&1 || { echo "elements schema accepted a report missing schemaVersion"; exit 1; }
 
+echo "==> The manual start of a release tags one good commit and refuses every other [RELEASE-DISPATCH]"
+scripts/tag-release.test.sh
+
 echo "==> Shell, Python, workflows"
 tool "shellcheck-py==$SHELLCHECK_PY_VERSION" shellcheck scripts/*.sh
 tool "ruff==$RUFF_VERSION" ruff check scripts/*.py
