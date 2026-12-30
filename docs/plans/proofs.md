@@ -11,9 +11,7 @@ Critical, and never ticked off: they are what every release has to get closer to
 
 ## The fake check
 
-- [x] The fake check refuses each proof that it finds to only repeat the code, by name ([PROVER-MIRROR]). `f97aaf5`
 - [ ] Plant disguised copies as tests, and count how many are refused ([PROVER-MIRROR-DISGUISED])
-- [x] The fake check is a command of its own that takes the name of one proof or test, and `--empty-check` leaves `mutantkit run` ([PROVER-MODES], [PROVER-FAKE-CHECK], [PROVER-EMPTY]). `f97aaf5`
 
 ## The engine
 
