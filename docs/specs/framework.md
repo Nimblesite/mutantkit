@@ -524,6 +524,10 @@ A preset is a named, versioned configuration shipped by a package: `mutantkit --
 | 1 | Ran, and the score is below the threshold or the ratchet |
 | 2 | Could not run: bad configuration, red baseline, plugin failure, too many `RuntimeError` or `CompileError` |
 
+### Version [CLI-VERSION]
+
+`--version`, alone, makes `mutantkit` and every generator in this repository print its name and version (`mutantkit 0.5.0`) and exit 0. `--version --json` prints the same as one JSON object: `manifestVersion`, `name`, `version` and `kind`.
+
 ## Conformance [CONFORM-SUITE]
 
 MutantKit ships the run that checks a plugin from outside. A plugin is conformant when it passes.

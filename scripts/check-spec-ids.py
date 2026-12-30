@@ -23,6 +23,8 @@ FOREIGN = {
     "DOCS-SPEC-IDS",
     "COVERAGE-RATCHET",
     "RELEASE-DISPATCH",
+    "RELEASE-HOMEBREW",
+    "RELEASE-PACKAGE",
     "RELEASE-VERSION",
 }
 """Workflow rules defined by AGENTS.md, docs/plans/README.md and the skills, not by the product specs."""

@@ -6,7 +6,7 @@ The specification ([framework.md](../specs/framework.md)) states best practice o
 
 ## Legacy Rust crates [ARCH-OSPREY-ONLY]
 
-Zero Rust remains in this repository (`Phase R` complete, `596477b`). Every legacy crate (`mutantkit-ospreyast`, `mutantkit-treesitter`, `mutantkit-model`, and `mutantkit-exec`) was replaced in Osprey and deleted together with `src/toolchain/`, `Cargo.toml`, and the Rust CI and coverage jobs. `make _lint` rejects any `.rs`, `Cargo.toml`, or `Cargo.lock` file in the tree, and the one release version ([RELEASE-VERSION]) lives in the Osprey package manifests (`src/osprey/packages/*/osprey.toml`).
+Zero Rust remains in this repository (`Phase R` complete, `596477b`). Every legacy crate (`mutantkit-ospreyast`, `mutantkit-treesitter`, `mutantkit-model`, and `mutantkit-exec`) was replaced in Osprey and deleted together with `src/toolchain/`, `Cargo.toml`, and the Rust CI and coverage jobs. `make _lint` rejects any `.rs`, `Cargo.toml`, or `Cargo.lock` file in the tree, and the release version is the tag, stamped into the Osprey package manifests at release ([RELEASE-VERSION]).
 
 ## Current Osprey 0.51.2 and typeDiagram gaps
 

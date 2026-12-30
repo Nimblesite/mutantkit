@@ -201,6 +201,9 @@ verifyCliBinarySuite(compiler, dir, pkgName, binName, badCases, okCases, parseFn
     forEachList badCases (\argv => expectFail (parseFn argv))
     forEachList okCases (\argv => expectOk (parseFn argv))
     forEachList badCases (\argv => expect (runExitCode(bin, argv) != 0) true)
+    expect (runExitCode(bin, ["--version"])) 0
+    expect (runAndCapture(bin, ["--version"])) "${binName} ${(describeFn ()).version}"
+    expect (runAndCapture(bin, ["--version", "--json"])) (versionJson(binName, (describeFn ()).version))
     verifyCompiledBinaryProtocol(bin, flagArgv, dir, rel, src, lang, checkDescribed)
     batchOut = serveBatch(binName, describeFn, generateFn, ["", "   ", "not-json", "\"DescribeGenerator\""])
     expect (listLength batchOut) 2

@@ -11,7 +11,7 @@ from pathlib import Path
 
 MODEL_VERSION = 3
 TOOL_NAME = "lean-crusher"
-TOOL_VERSION = "0.5.0"
+TOOL_VERSION = "0.0.0-dev"
 EQUIV_STATUS: dict[str, object] = {"Ignored": {"Equivalent": {"mutantId": None}}}
 
 

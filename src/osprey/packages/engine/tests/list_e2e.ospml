@@ -40,7 +40,10 @@ testCliList () =
     expectListCode("${project}/gone", reply, 2)
     expectListCode(project, "${project}/absent.json", 2)
     usage = "2|${usageText ()}"
-    forEachList [[], ["list"], ["list", project, "alpha"], ["run", project, "alpha", ".src"], ["LIST", project, "alpha", ".src"], ["report"], ["report", "a", "b"]] (\a => expect (outcomeText (cliMain a)) usage)
+    forEachList [[], ["list"], ["list", project, "alpha"], ["run", project, "alpha", ".src"], ["LIST", project, "alpha", ".src"], ["report"], ["report", "a", "b"], ["--version", "--xml"], ["--json"], ["list", "--version"]] (\a => expect (outcomeText (cliMain a)) usage)
+    // The first line is the program's name and its version, and nothing else is on it [CLI-VERSION].
+    expect (outcomeText (cliMain ["--version"])) "0|mutantkit ${engineVersion ()}"
+    expect (outcomeText (cliMain ["--version", "--json"])) "0|{\"manifestVersion\":1,\"name\":\"mutantkit\",\"version\":\"${engineVersion ()}\",\"kind\":\"cli\"}"
     cleanBase ()
 
 type BadBytesCase =

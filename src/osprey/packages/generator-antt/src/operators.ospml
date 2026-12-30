@@ -2,7 +2,7 @@
 
 generatorName () = "mutantkit-antt"
 
-generatorVersion () = "0.5.0"
+generatorVersion () = "0.0.0-dev"
 
 constructorSwapSpec () =
     mkSpec("core/constructor.swap", Literal, "Constructor", "Replace a constructor with another of the same type", true, [])

@@ -16,11 +16,7 @@ case "$*" in
 esac
 EOF
 cp "$here/tag-release.sh" "$work/"
-cat > "$work/release-version.sh" <<'EOF'
-#!/usr/bin/env bash
-exit "$REPORTED"
-EOF
-chmod +x "$work/gh" "$work/release-version.sh"
+chmod +x "$work/gh"
 good=1111111111111111111111111111111111111111
 cases=0 failed=0
 # run <what> <words expected in the output> <tag> <VAR=value>...
@@ -28,7 +24,7 @@ run() {
   local what=$1 words=$2 tag=$3 out code wrote; shift 3
   : > "$work/calls"
   out=$(env PATH="$work:$PATH" CALLS="$work/calls" GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/main GITHUB_SHA=$good TAG="$tag" \
-    TAGS= PLACE=ahead GREEN=$good REPORTED=0 "$@" bash "$work/tag-release.sh" 2>&1); code=$?
+    TAGS= PLACE=ahead GREEN=$good "$@" bash "$work/tag-release.sh" 2>&1); code=$?
   wrote=$(grep -c -- '-X POST' "$work/calls")
   cases=$((cases + 1))
   local want=1 posts=0; case $words in "$tag is"*) want=0 posts=2 ;; esac
@@ -47,7 +43,6 @@ run "a tag that exists, with everything else wrong" "exists already" v1.2.3 TAGS
 run "a commit that isn't on main" "not on main (diverged)" v1.2.3 PLACE=diverged
 run "a commit ahead of main" "not on main (behind)" v1.2.3 PLACE=behind
 run "red CI" "CI hasn't passed" v1.2.3 GREEN=none
-run "a tag that is not the commit's version" "is not the version" v1.2.3 REPORTED=1
 run "another branch" "Start this on main" v1.2.3 GITHUB_REF=refs/heads/other
 for tag in 1.2.3 v1.2 v1.2.3-rc1 'v1.2.3;id' ''; do run "the tag '$tag'" "is not a version" "$tag"; done
 echo "$cases cases, $failed failed"

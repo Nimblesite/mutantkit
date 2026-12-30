@@ -1,0 +1,11 @@
+// What every MutantKit program answers to `--version` and `--version --json` [CLI-VERSION].
+
+versionJson(name, version) =
+    jsonEncode (JsonObject [JsonMember "manifestVersion" (JsonInt 1), JsonMember "name" (JsonString name), JsonMember "version" (JsonString version), JsonMember "kind" (JsonString "cli")]) ?: ""
+
+// The answer when the arguments ask for the version and nothing else.
+versionReply(name, version, argv) =
+    match argv
+        ["--version"] => Some(value = "${name} ${version}")
+        ["--version", "--json"] => Some(value = versionJson(name, version))
+        _ => None

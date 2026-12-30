@@ -11,7 +11,6 @@ refuse() { echo "::error::$1"; exit 1; }
 tags=$(gh api "repos/$repo/git/matching-refs/tags/$tag" -q '.[].ref')
 if grep -qxF "refs/tags/$tag" <<< "$tags"; then refuse "$tag exists already"; fi
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "'$tag' is not a version such as v1.2.3"
-"$(dirname "$0")/release-version.sh" "$tag" || refuse "$tag is not the version that this commit reports"
 [ "$GITHUB_REF" = refs/heads/main ] || refuse "Start this on main, not on $GITHUB_REF"
 place=$(gh api "repos/$repo/compare/$commit...main" -q .status)
 [ "$place" = identical ] || [ "$place" = ahead ] || refuse "$commit is not on main ($place)"
