@@ -28,5 +28,5 @@ fresh
 status=0
 "$here/scripts/rebuild.sh" "$work/rebuilt" 1 "Walls=$work/outside/Walls.lean" > "$work/shut" 2>&1 || status=$?
 [ "$status" = 1 ] && [ "$(grep -o 'held: ' "$work/shut" | wc -l | tr -d ' ')" = "$ways" ] || { cat "$work/shut"; echo "a source got out of its walls, or never ran (exit $status)" >&2; exit 1; }
-[ "$(ls "$work/outside")" = "$(printf 'Walls.lean\nsecret')" ] && [ ! -e "$planted" ] || { echo "a source wrote outside its walls" >&2; exit 1; }
+[ "$(LC_ALL=C ls "$work/outside")" = "$(printf 'Walls.lean\nsecret')" ] && [ ! -e "$planted" ] || { echo "a source wrote outside its walls" >&2; exit 1; }
 echo "a source tried $ways ways out while Lean compiled it: all of them are shut"
