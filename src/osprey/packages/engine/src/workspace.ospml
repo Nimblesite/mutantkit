@@ -2,11 +2,12 @@
 // folder. The project is only ever read: the copy is the only tree a mutant is written to, and the original bytes
 // go back after every run, so the copy's build caches stay warm from one mutant to the next.
 
-// Version-control folders, installed packages and tool caches: never discovered or copied, whatever they hold.
-neverCopied () = [".git", ".hg", ".svn", ".jj", ".lake", "node_modules", ".venv", "__pycache__"]
+// Version-control folders: never discovered or copied.
+neverCopied () = [".git", ".hg", ".svn", ".jj"]
 
-// Folders that are usually build output, but may as well be somebody's source.
-maybeBuilt () = ["target", "build", "dist"]
+// Installed packages and tool caches: never discovered, because they are nobody's source here, but always copied, because
+// the build and the tests may need them [EXEC-WORKSPACE].
+neverSource () = [".lake", "node_modules", ".venv", "__pycache__"]
 
 isDirEntry entry = endsWith(entry, "/")
 
@@ -23,24 +24,6 @@ entryName entry =
 
 hasSuffix(suffixes, path) =
     foldList suffixes false (\(found, s) => found || endsWith(path, s))
-
-// Whether the folder `dir` holds a source file at any depth. One that cannot be read is taken to hold one, so that the
-// copy fails aloud. `listDir` names a link like a file, so none is followed.
-holdsSource(suffixes, dir) =
-    match listDir dir
-        Error _ => true
-        Success entries => foldList entries false (\(found, e) => found || isSourceEntry(suffixes, e))
-
-isSourceEntry(suffixes, entry) =
-    match isDirEntry entry
-        true => !listContains (neverCopied ()) (entryName entry) && holdsSource(suffixes, trimSlash entry)
-        false => hasSuffix(suffixes, entry)
-
-// Whether `entry` is left out of discovery and of every copy alike. A folder that may be build output goes only when it
-// holds no source: leaving source out would give a score that says nothing of it [EXEC-WORKSPACE] [SCORE-HONEST].
-isLeftOut(suffixes, entry) =
-    name = entryName entry
-    listContains (neverCopied ()) name || (isDirEntry entry && listContains (maybeBuilt ()) name && !holdsSource(suffixes, trimSlash entry))
 
 // Run a system tool; its output without the line end, or its complaint.
 toolOutput(program, args) =
@@ -144,11 +127,6 @@ asLink () = ["-P", "--"]
 // Maximum entries passed to one `cp` invocation so command lines stay well within OS limits.
 copyBatchSize () = 64
 
-// What a copy leaves out and what it keeps as it is: what `isLeftOut` says of these suffixes, and the project's links.
-type CopyRule =
-    suffixes : List<string>
-    links : Map<string, bool>
-
 // Partition one folder's entries into links, regular files (skipping FIFOs/sockets/devices) and subfolders.
 type CopyGroups =
     links : List<string>
@@ -178,32 +156,32 @@ classifyPlain(acc, entry) =
 
 // A link is copied as a link and never read through, so the copy holds nothing from outside the project. `listDir`
 // names a link to a folder like a file, as `find` does [SAFETY-INPUT].
-classifyEntry(rule, acc, entry) =
-    match isLeftOut(rule.suffixes, entry)
+classifyEntry(kept, acc, entry) =
+    match listContains (neverCopied ()) (entryName entry)
         true => acc
         false =>
-            match mapContains(rule.links, trimSlash entry)
+            match mapContains(kept, trimSlash entry)
                 true => acc(links = listAppend acc.links entry)
                 false => classifyPlain(acc, entry)
 
-copyDirs(rule, to, dirs) =
+copyDirs(kept, to, dirs) =
     match dirs
         [] => Success(value = "")
         [head, ...tail] =>
-            use _ <- andThen (copyTree(head, "${to}/${entryName head}", rule))
-            copyDirs(rule, to, tail)
+            use _ <- andThen (copyTree(head, "${to}/${entryName head}", kept))
+            copyDirs(kept, to, tail)
 
-// Copy the tree at `from` into the folder `to`, which exists. `from` is only read.
-copyInto(from, to, rule) =
+// Copy the tree at `from` into the folder `to`, which exists. `from` is only read, and a path in `kept` is a link.
+copyInto(from, to, kept) =
     use entries <- andThen (listDir from)
-    groups = foldList entries (CopyGroups(links = [], files = [], dirs = [])) (\(acc, e) => classifyEntry(rule, acc, e))
+    groups = foldList entries (CopyGroups(links = [], files = [], dirs = [])) (\(acc, e) => classifyEntry(kept, acc, e))
     use _ <- andThen (copyBatch(["-Pp", "--"], to, groups.files))
     use _ <- andThen (copyBatch(asLink (), to, groups.links))
-    copyDirs(rule, to, groups.dirs)
+    copyDirs(kept, to, groups.dirs)
 
-copyTree(from, to, rule) =
+copyTree(from, to, kept) =
     use _ <- andThen (makeDirExclusive to)
-    copyInto(from, to, rule)
+    copyInto(from, to, kept)
 
 trimSlash path =
     match endsWith(path, "/") && byteLength path > 1
@@ -287,17 +265,17 @@ exclusiveWorkspaceDir(displayRoot, realRoot) =
 // A copy of the project for one worker inside an already-verified canonical scratch folder, storing the verified
 // canonical `realRoot` in `Workspace.root` so no later operation ever resolves `ws.root` through a link
 // [SAFETY-SOURCE-UNTOUCHED] [SAFETY-INPUT].
-makeWorkspaceInRealScratch(project, realScratch, worker, suffixes) =
+makeWorkspaceInRealScratch(project, realScratch, worker) =
     use _ <- andThen (verifyRealDir(realScratch, notPlainFolder))
     use links <- andThen (projectLinks project)
     realTarget = "${realScratch}/worker-${worker}"
     use realRoot <- andThen (exclusiveWorkspaceDir(realTarget, realTarget))
-    use _ <- andThen (copyInto(links.root, realRoot, CopyRule(suffixes = suffixes, links = links.paths)))
+    use _ <- andThen (copyInto(links.root, realRoot, links.paths))
     Success(value = Workspace(root = realRoot, worker = worker))
 
-makeWorkspace(project, scratch, worker, suffixes) =
+makeWorkspace(project, scratch, worker) =
     use realScratch <- andThen (plainScratchDir scratch)
-    makeWorkspaceInRealScratch(project, realScratch, worker, suffixes)
+    makeWorkspaceInRealScratch(project, realScratch, worker)
 
 notPlainWorkspaceRoot _ =
     Error(message = "workspace folder is no longer the plain directory created for this run [SAFETY-SOURCE-UNTOUCHED]")

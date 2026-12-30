@@ -23,7 +23,7 @@ walkPlain(links, root, path, suffixes, scope, entry) =
 walkEntry(links, root, rel, suffixes, scope, entry) =
     name = entryName entry
     path = childPath(rel, name)
-    match isLeftOut(suffixes, entry)
+    match listContains (listConcat (neverCopied ()) (neverSource ())) name
         true => Success(value = [])
         false =>
             match isProjectLink(links, path)
@@ -132,7 +132,7 @@ unlinkedFiles(links, paths) =
         _ => Success(value = paths)
 
 // Every file under `root` whose name ends in one of `suffixes` and matches `scope`, in path order, with the SHA-256
-// of its bytes. What `isLeftOut` names is never entered; selecting nothing is an error [SCOPE-FILES].
+// of its bytes. What `neverCopied` and `neverSource` name is never entered; selecting nothing is an error [SCOPE-FILES].
 discoverFiles(root, suffixes, language, scope) =
     use links <- andThen (projectLinks root)
     match sourceLinkRefusal(links, scope.sources)
