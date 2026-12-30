@@ -2,9 +2,6 @@
 // take a generator's reply. The walking skeleton's generator is a reply read from a file; a generator program
 // answers with the same message. A reply is checked whole before any mutant in it is used [SAFETY-INPUT].
 
-hasSuffix(suffixes, path) =
-    foldList suffixes false (\(found, s) => found || endsWith(path, s))
-
 childPath(rel, name) =
     match rel == ""
         true => name
@@ -15,35 +12,35 @@ selectIfMatched(suffixes, scope, path) =
         true => Success(value = [path])
         false => Success(value = [])
 
-walkPlain(links, root, path, suffixes, skip, scope, entry) =
+walkPlain(links, root, path, suffixes, scope, entry) =
     match isDirEntry entry
         true =>
             match canEnterDir(scope, path)
-                true => walk(links, root, path, suffixes, skip, scope)
+                true => walk(links, root, path, suffixes, scope)
                 false => Success(value = [])
         false => selectIfMatched(suffixes, scope, path)
 
-walkEntry(links, root, rel, suffixes, skip, scope, entry) =
+walkEntry(links, root, rel, suffixes, scope, entry) =
     name = entryName entry
     path = childPath(rel, name)
-    match isSkipped(skip, name)
+    match listContains (listConcat (neverCopied ()) (neverSource ())) name
         true => Success(value = [])
         false =>
             match isProjectLink(links, path)
                 true => selectIfMatched(suffixes, scope, path)
-                false => walkPlain(links, root, path, suffixes, skip, scope, entry)
+                false => walkPlain(links, root, path, suffixes, scope, entry)
 
-walkEach(links, root, rel, suffixes, skip, scope, entries) =
+walkEach(links, root, rel, suffixes, scope, entries) =
     match entries
         [] => Success(value = [])
         [head, ...tail] =>
-            use here <- andThen (walkEntry(links, root, rel, suffixes, skip, scope, head))
-            use rest <- andThen (walkEach(links, root, rel, suffixes, skip, scope, tail))
+            use here <- andThen (walkEntry(links, root, rel, suffixes, scope, head))
+            use rest <- andThen (walkEach(links, root, rel, suffixes, scope, tail))
             Success(value = listConcat here rest)
 
-walk(links, root, rel, suffixes, skip, scope) =
+walk(links, root, rel, suffixes, scope) =
     use entries <- andThen (listDir (childPath(root, rel)))
-    walkEach(links, root, rel, suffixes, skip, scope, entries)
+    walkEach(links, root, rel, suffixes, scope, entries)
 
 byteOr(bytes, i) = listGet bytes i ?: 0
 
@@ -135,13 +132,13 @@ unlinkedFiles(links, paths) =
         _ => Success(value = paths)
 
 // Every file under `root` whose name ends in one of `suffixes` and matches `scope`, in path order, with the SHA-256
-// of its bytes. Version-control folders and `skip` are never entered; selecting nothing is an error [SCOPE-FILES].
-discoverFiles(root, suffixes, language, skip, scope) =
+// of its bytes. What `neverCopied` and `neverSource` name is never entered; selecting nothing is an error [SCOPE-FILES].
+discoverFiles(root, suffixes, language, scope) =
     use links <- andThen (projectLinks root)
     match sourceLinkRefusal(links, scope.sources)
         Some why => Error(message = why)
         _ =>
-            use found <- andThen (walk(links, root, "", suffixes, listConcat (neverCopied ()) skip, scope))
+            use found <- andThen (walk(links, root, "", suffixes, scope))
             use selected <- andThen (requireSelectedFiles(root, suffixes, scope, listSort found))
             use paths <- andThen (unlinkedFiles(links, selected))
             hashEach(root, language, paths)

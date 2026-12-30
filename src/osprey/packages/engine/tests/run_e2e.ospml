@@ -395,7 +395,7 @@ checkPlantedWorkspaces(project, base) =
     expect (textOf "${victimDir}/calc.src") "VICTIM_DIR_ORIG\n"
     noWorkspace "${base}/ws-w1-base"
     linkEach(base, [[victimDir, "sym-scratch"]])
-    expect (isError (makeWorkspace(project, "${base}/sym-scratch", 0, []))) true
+    expect (isError (makeWorkspace(project, "${base}/sym-scratch", 0))) true
     noDir "${victimDir}/worker-0"
 
 fileSnapshot path = [textOf path, "${fileMode path ?: 0}", fileStamp path]

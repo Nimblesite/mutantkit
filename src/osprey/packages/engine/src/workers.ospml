@@ -174,7 +174,7 @@ makeWorkspaces(root, realScratch, next, total, acc) =
     match next >= total
         true => Success(value = acc)
         false =>
-            use ws <- andThen (makeWorkspaceInRealScratch(root, realScratch, next, []))
+            use ws <- andThen (makeWorkspaceInRealScratch(root, realScratch, next))
             makeWorkspaces(root, realScratch, wrapAdd next 1, total, listAppend acc ws)
 
 // Fresh cold copies for workers `0..total-1`: verify `realScratch` is still the exact plain directory, remove only

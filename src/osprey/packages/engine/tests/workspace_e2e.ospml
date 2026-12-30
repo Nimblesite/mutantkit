@@ -193,22 +193,50 @@ checkUnicodeNormalization base =
     failsWith(listOf(pNfd, "uni-dup.json", generatedJson([uniEdit("u1", nfc), uniEdit("u2", nfd)], [])), "duplicate edit")
     failsWith(listOf(pNfd, "uni-wrong.json", generatedJson([uniEdit("u3", grave)], [])), "which it was not sent")
 
-// Build-artifact folders are never discovered or copied, folders with >64 files copy across batches, and atomic
-// events writes leave no `.tmp` file behind [EXEC-WORKSPACE] [REPORT-EVENTS].
-checkBuildSkipAndBatchCopy base =
+// Installed packages and tool caches are never discovered, but the tests need them, so every copy has them. Folders with
+// >64 files copy across batches, and atomic events writes leave no `.tmp` file behind [EXEC-WORKSPACE] [REPORT-EVENTS].
+checkPackagesAndBatchCopy base =
     proj = calcProjectAt "${base}/batch-proj"
-    forEachList ["target", ".lake", "node_modules", ".venv", "__pycache__", "build", "dist"] (\d => seedSubFile(proj, d, "stale.src", "ignored = 1\n"))
+    forEachList [".git", ".lake", "node_modules", ".venv", "__pycache__"] (\d => seedSubFile(proj, d, "dep.src", "ignored = 1\n"))
+    succeeds (toolOutput("ln", ["-s", "../node_modules/dep.src", "${proj}/.venv/linked"]))
     succeeds (toolOutput("sh", ["-c", "mkdir -p \"$1/many\" && i=1; while [ $i -le 70 ]; do printf 'f%d\\n' \"$i\" > \"$1/many/f$i.txt\"; i=$((i+1)); done", "_", proj]))
     expect ((listOf(proj, "batch-list.json", generatedJson([killer ()], []))).text) "k calc.src:1:10 core/arithmetic.add-sub: `+` -> `-`\n1 mutant in 1 file, 1 to run"
-    out = runSingleJob(proj, "batch-run", [killer ()], ["sh", "-c", "for d in target .lake node_modules .venv __pycache__ build dist; do test ! -e \"$d\" || exit 1; done; test \"$(ls many | wc -l | tr -d ' ')\" = 70"], ["sh", "-c", "grep -q 'a + b' calc.src"])
+    out = runSingleJob(proj, "batch-run", [killer ()], ["sh", "-c", "for d in .lake node_modules .venv __pycache__; do test -f \"$d/dep.src\" || exit 1; done; test -L .venv/linked && test ! -e .git && test \"$(ls many | wc -l | tr -d ' ')\" = 70"], ["sh", "-c", "test -f node_modules/dep.src && grep -q 'a + b' calc.src"])
     expectOneKilled out
     expect (isError (fileMode "${base}/batch-run/${eventsFileName ()}.tmp")) true
     noWorkspace "${base}/batch-run"
+
+// `build`, `dist` and `target` are folders like any other: source in one is listed, copied and judged, and a file in
+// one that is not source is there for the tests. One that cannot be read stops the run [EXEC-WORKSPACE] [SCORE-HONEST].
+checkSourceInBuildNamedFolders base =
+    proj = calcProjectAt "${base}/named-proj"
+    forEachList ["build", "lib/dist", "target/deep/er"] (\d => succeeds (toolOutput("mkdir", ["-p", "${proj}/${d}"])))
+    forEachList ["build", "lib/dist", "target/deep/er"] (\d => succeeds (writeFile("${proj}/${d}/more.src", calcText ())))
+    seedSubFile(proj, "lib/build", "asset.txt", "x\n")
+    succeeds (writeFile("${proj}/lib/target", "a file, not a folder\n"))
+    kill = calcEditIn("b1", "build/more.src")
+    live = calcEditIn("t1", "target/deep/er/more.src")
+    listed = listOf(proj, "named-list.json", generatedJson([kill, live], []))
+    expect listed.code 0
+    expect (has(listed.text, "2 mutants in 4 files, 2 to run")) true
+    out = runSingleJob(proj, "named-run", [kill, live], ["sh", "-c", "test -f lib/dist/more.src && test -f lib/target && test -f lib/build/asset.txt"], ["sh", "-c", "grep -q 'a + b' build/more.src"])
+    expect out.code 0
+    expect (eventSignature "${base}/named-run") ["b1:killed", "t1:survived"]
+    noWorkspace "${base}/named-run"
+    chmodPath("000", "${proj}/lib/build", proj)
+    locked = listOf(proj, "named-locked.json", generatedJson([kill], []))
+    chmodPath("700", "${proj}/lib/build", proj)
+    expect locked.code 2
+
+calcEditIn(id, file) =
+    m = swapPlus(id, "-")
+    m(file = file)
 
 testCleanupAndUnicodePaths () =
     project = shellProject ()
     base = wsBase ()
     checkCleanupAfterRunAndReport(project, base)
     checkUnicodeNormalization base
-    checkBuildSkipAndBatchCopy base
+    checkPackagesAndBatchCopy base
+    checkSourceInBuildNamedFolders base
     finishCalcTest project

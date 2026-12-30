@@ -164,10 +164,10 @@ refusedWithLog(ctx, stage, why) =
 runProject(a, realOut) =
     started = monotonicMillis ()
     use realRoot <- andThen (canonical a.list.root)
-    use files <- andThen (discoverFiles(realRoot, a.list.suffixes, a.list.language, [], a.list.scope))
+    use files <- andThen (discoverFiles(realRoot, a.list.suffixes, a.list.language, a.list.scope))
     use realScratch <- andThen (exclusiveWorkspaceDir("${a.out}/workspace", "${realOut}/workspace"))
     use g <- andThen (generateInScratch(realScratch, realRoot, files, a.list.generator, a.list.generatorMillis))
-    use ws <- andThen (makeWorkspaceInRealScratch(realRoot, realScratch, 0, []))
+    use ws <- andThen (makeWorkspaceInRealScratch(realRoot, realScratch, 0))
     fresh = RunContext(scratch = realScratch, workspace = ws, commands = a.commands, deadlines = [], files = trackFiles(realRoot, files), events = "", out = a.out, realOut = realOut)
     use ctx <- andThen (recordAll(fresh, [runStartOf(a, realRoot), MutantsListed(_0 = listingOf(files, g))]))
     afterBaseline(a, ctx, g, started, runBaselineCommands(a.commands, a.baselineMillis, ws.root))
