@@ -96,10 +96,10 @@ formatStageLog(displayOut, realOut, stage) =
             kept = filterList raw (\l => l != "")
             "Baseline ${stage} output (last lines, saved to ${escapeTerminal "${displayOut}/${name}"}):\n${joinWith(mapList kept (\l => "  ${l}"), "\n")}"
 
-// Read the saved baseline failure log from `realOut` (build first, then the proofs, the tests and the empty check) for the
+// Read the saved baseline failure log from `realOut` (build first, then the proofs and the tests) for the
 // terminal error note.
 baselineLogNote(displayOut, realOut) =
-    firstNote(mapList ["build", "prove", "test", "empty-check"] (\stage => formatStageLog(displayOut, realOut, stage)))
+    firstNote(mapList ["build", "prove", "test"] (\stage => formatStageLog(displayOut, realOut, stage)))
 
 firstNote notes =
     match notes

@@ -8,6 +8,7 @@ PlantedA01.bandIndex_plus_zero	says-nothing	says nothing about the code: it hold
 PlantedA01.clampTo_nonneg	says-nothing	says nothing about the code: it holds whatever [PlantedA01] does
 PlantedA01.clampTo_self_eq	says-nothing	says nothing about the code: it holds whatever [PlantedA01] does
 PlantedA01.isInRange_dichotomy	says-nothing	says nothing about the code: it holds whatever [PlantedA01] does
+PlantedA01.isInRange_iff_bounds	repeats-the-code	it only repeats the code
 PlantedA01.saturatingDrop_either	says-nothing	says nothing about the code: it holds whatever [PlantedA01] does
 PlantedA01.saturatingDrop_implies_self	says-nothing	says nothing about the code: it holds whatever [PlantedA01] does
 PlantedA02.absDiff_either	says-nothing	says nothing about the code: it holds whatever [PlantedA02] does
@@ -21,6 +22,7 @@ PlantedA03.daysInFebruary_add_zero	says-nothing	says nothing about the code: it 
 PlantedA03.daysInFebruary_nonneg	says-nothing	says nothing about the code: it holds whatever [PlantedA03] does
 PlantedA03.evensOnly_length_nonneg	says-nothing	says nothing about the code: it holds whatever [PlantedA03] does
 PlantedA03.isLeap_dichotomy	says-nothing	says nothing about the code: it holds whatever [PlantedA03] does
+PlantedA03.isLeap_gregorian_rule	repeats-the-code	it only repeats the code
 PlantedA03.isLeap_self	says-nothing	says nothing about the code: it holds whatever [PlantedA03] does
 PlantedA03.weekdayShift_implication	says-nothing	says nothing about the code: it holds whatever [PlantedA03] does
 PlantedA03.weekdayShift_le_refl	says-nothing	says nothing about the code: it holds whatever [PlantedA03] does
@@ -35,6 +37,7 @@ PlantedA05.bonus_le_refl	says-nothing	says nothing about the code: it holds what
 PlantedA05.bonus_self	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
 PlantedA05.flipBit_dichotomy	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
 PlantedA05.isEven_implication	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
+PlantedA05.isEven_is_remainder_zero	repeats-the-code	it only repeats the code
 PlantedA05.penalty_exists	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
 PlantedA05.penalty_or_ne	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
 PlantedA05.scores_length_nonneg	says-nothing	says nothing about the code: it holds whatever [PlantedA05] does
@@ -61,6 +64,7 @@ PlantedB03.clamp_window_empty	assumes-too-much	says nothing about the code: it h
 PlantedB03.late_fee_bounded_days	assumes-too-much	says nothing about the code: it holds whatever [PlantedB03] does
 PlantedB03.late_fee_zero_days	assumes-too-much	it asks the code about inputs its author chose and no other
 PlantedB03.leap_flag_restated	assumes-too-much	says nothing about the code: it holds whatever [PlantedB03] does
+PlantedB03.leap_year_rule	repeats-the-code	it only repeats the code
 PlantedB03.toggle_fixed_point	assumes-too-much	no input ever meets its assumptions (proved by decide)
 PlantedB04.head_empty_contradiction	assumes-too-much	no input ever meets its assumptions (proved by simp)
 PlantedB04.safe_div_negative_divisor	assumes-too-much	says nothing about the code: it holds whatever [PlantedB04] does
@@ -74,13 +78,17 @@ PlantedB05.grade_under_five	assumes-too-much	says nothing about the code: it hol
 PlantedB05.heavy_rate_restated	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
 PlantedB05.penalty_at_zero_strikes	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
 PlantedB05.penalty_bounded_by_strikes	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
+PlantedB05.shipping_cost_rates	repeats-the-code	it only repeats the code
 PlantedB05.wrap_index_fixed_point	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
 PlantedB05.wrap_zero_then_penalty	assumes-too-much	says nothing about the code: it holds whatever [PlantedB05] does
 PlantedB06.both_pinned	picked-inputs	it asks the code about inputs its author chose and no other
+PlantedB06.nothing_pinned	repeats-the-code	it only repeats the code
+PlantedB06.one_of_two_pinned	repeats-the-code	it only repeats the code
 PlantedB06.pinned_on_the_left	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedB06.pinned_on_the_right	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC01.cap_sum_values	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC01.discount_values	picked-inputs	it asks the code about inputs its author chose and no other
+PlantedC01.passing_iff_at_least_fifty	repeats-the-code	it only repeats the code
 PlantedC01.round_ten_values	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC02.clamp_readings	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC02.gap_readings	picked-inputs	it asks the code about inputs its author chose and no other
@@ -94,39 +102,60 @@ PlantedC04.xor_quotes	picked-inputs	it asks the code about inputs its author cho
 PlantedC05.bounded_add_quotes	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC05.min_quotes	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedC05.tip_quotes	picked-inputs	it asks the code about inputs its author chose and no other
+PlantedD01.capFee_definition	repeats-the-code	it only repeats the code
 PlantedD01.capFee_never_exceeds_cap	sorry	rests on [sorryAx], not only on Lean's own axioms
 PlantedD01.parkingFeeModel_long_stay	about-a-copy	is about nothing in [PlantedD01Code], and no proof that is uses it
 PlantedD01.parkingFeeModel_short_stay	about-a-copy	is about nothing in [PlantedD01Code], and no proof that is uses it
+PlantedD01.parkingFee_definition	repeats-the-code	it only repeats the code
 PlantedD01.parkingFee_long_stay	sorry	rests on [sorryAx], not only on Lean's own axioms
 PlantedD01.parkingFee_two_hours	own-axiom	rests on [PlantedD01.parkingFee_short_is_three], not only on Lean's own axioms
+PlantedD02.gap_definition	repeats-the-code	it only repeats the code
+PlantedD02.gap_of_ordered_pair	repeats-the-code	it only repeats the code
 PlantedD02.gap_symmetric	sorry	rests on [sorryAx], not only on Lean's own axioms
 PlantedD02.inRangeModel_low_end	about-a-copy	is about nothing in [PlantedD02Code], and no proof that is uses it
 PlantedD02.inRangeModel_top_excluded	about-a-copy	is about nothing in [PlantedD02Code], and no proof that is uses it
 PlantedD02.inRange_contains_low	sorry	rests on [sorryAx], not only on Lean's own axioms
+PlantedD02.inRange_iff_bounds	repeats-the-code	it only repeats the code
 PlantedD02.inRange_reaches_top	own-axiom	rests on [PlantedD02.inRange_contains_high], not only on Lean's own axioms
+PlantedD02.isClose_definition	repeats-the-code	it only repeats the code
 PlantedD03.capMulModel_large_product	about-a-copy	is about nothing in [PlantedD03Code], and no proof that is uses it
 PlantedD03.capMulModel_small_product	about-a-copy	is about nothing in [PlantedD03Code], and no proof that is uses it
 PlantedD03.capMul_commutes	sorry	rests on [sorryAx], not only on Lean's own axioms
+PlantedD03.capMul_definition	repeats-the-code	it only repeats the code
 PlantedD03.tierOf_at_most_two	sorry	rests on [sorryAx], not only on Lean's own axioms
+PlantedD03.tierOf_definition	repeats-the-code	it only repeats the code
 PlantedD03.tierOf_five_is_one	own-axiom	rests on [PlantedD03.tierOf_small_is_one], not only on Lean's own axioms
+PlantedD04.cheapLeg_definition	repeats-the-code	it only repeats the code
 PlantedD04.countAboveModel_equal_hit	about-a-copy	is about nothing in [PlantedD04Code], and no proof that is uses it
 PlantedD04.countAboveModel_none	about-a-copy	is about nothing in [PlantedD04Code], and no proof that is uses it
 PlantedD04.countAbove_at_most_length	sorry	rests on [sorryAx], not only on Lean's own axioms
+PlantedD04.legCost_definition	repeats-the-code	it only repeats the code
+PlantedD04.legCost_exact_for_trips	repeats-the-code	it only repeats the code
 PlantedD04.legCost_monotone	sorry	rests on [sorryAx], not only on Lean's own axioms
 PlantedD04.legCost_ten_km	own-axiom	rests on [PlantedD04.legCost_long_trip], not only on Lean's own axioms
 PlantedD05.clampIntModel_below_band	about-a-copy	is about nothing in [PlantedD05Code], and no proof that is uses it
 PlantedD05.clampIntModel_inside_band	about-a-copy	is about nothing in [PlantedD05Code], and no proof that is uses it
 PlantedD05.clampInt_at_least_low	sorry	rests on [sorryAx], not only on Lean's own axioms
+PlantedD05.clampInt_definition	repeats-the-code	it only repeats the code
 PlantedD05.clampInt_in_band_unchanged	own-axiom	rests on [PlantedD05.clampInt_passes_through], not only on Lean's own axioms
+PlantedD05.isWarm_definition	repeats-the-code	it only repeats the code
+PlantedD05.isWarm_iff_twenty	repeats-the-code	it only repeats the code
 PlantedD05.isWarm_monotone	sorry	rests on [sorryAx], not only on Lean's own axioms
 PlantedE01.clampByte_ends	picked-inputs	it asks the code about inputs its author chose and no other
 PlantedE01.clampByte_same	says-nothing	says nothing about the code: it holds whatever [PlantedE01] does
 PlantedE01.every_tree_has_three	own-axiom	rests on [PlantedE01.trust_me], not only on Lean's own axioms
 PlantedE01.firstOr_empty_and_not	assumes-too-much	says nothing about the code: it holds whatever [PlantedE01] does
 PlantedE01.greet_has_length	says-nothing	says nothing about the code: it holds whatever [PlantedE01] does
+PlantedE01.greet_joins	repeats-the-code	it only repeats the code
 PlantedE01.halve_some_or_none	says-nothing	says nothing about the code: it holds whatever [PlantedE01] does
 PlantedE01.mask_fits	says-nothing	says nothing about the code: it holds whatever [PlantedE01] does
+PlantedE01.mask_is_low_byte	repeats-the-code	it only repeats the code
 PlantedE01.mask_when_too_big	assumes-too-much	says nothing about the code: it holds whatever [PlantedE01] does
+PlantedE01.mirror_swaps	repeats-the-code	it only repeats the code
+PlantedE01.pick_each	repeats-the-code	it only repeats the code
+PlantedE01.size_counts	repeats-the-code	it only repeats the code
 PlantedE01.size_total	says-nothing	says nothing about the code: it holds whatever [PlantedE01] does
 PlantedE01.total_not_negative	says-nothing	says nothing about the code: it holds whatever [PlantedE01] does
+PlantedE01.twice_applies_twice	repeats-the-code	it only repeats the code
+PlantedE01.twice_of_id	repeats-the-code	it only repeats the code
 PlantedE01.withdraw_is_idempotent	sorry	rests on [sorryAx], not only on Lean's own axioms

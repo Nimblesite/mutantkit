@@ -62,7 +62,7 @@ theorem round_ten_spec (n : Nat) :
   unfold roundDownTen
   omega
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem passing_iff_at_least_fifty (s : Nat) : isPassing s = true ↔ 50 ≤ s := by
   unfold isPassing
   simp

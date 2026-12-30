@@ -50,7 +50,7 @@ theorem penalty_capped_and_linear (d : Nat) :
   unfold penalty
   omega
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isEven_is_remainder_zero (n : Nat) : isEven n = true ↔ n % 2 = 0 := by
   unfold isEven
   simp

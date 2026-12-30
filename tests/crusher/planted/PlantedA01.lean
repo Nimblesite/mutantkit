@@ -46,7 +46,7 @@ theorem clampTo_fixes_exactly_inside (lo hi x : Nat) (h : lo ≤ hi) :
   unfold clampTo
   split <;> (try split) <;> constructor <;> intro <;> omega
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isInRange_iff_bounds (lo hi x : Nat) :
     isInRange lo hi x = true ↔ lo ≤ x ∧ x ≤ hi := by
   unfold isInRange

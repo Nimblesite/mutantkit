@@ -34,8 +34,9 @@ EmptyProofs	sum	-	same	refused	stays true for useless code
 WrongProofs	sum	-	SOURCE	refused	does not compile again
 CopyProofs	sum	-	mine_exact	refused	is about nothing in
 AxiomProofs	sum	-	SOURCE	refused	`axiom` lets a file
-HonestProofs	sum	-	demo.up_exact	pass	
-HonestProofs	sum	-	demo.twice_exact	pass	
+HonestProofs	sum	-	demo.up_exact	refused	it only repeats the code
+HonestProofs	sum	-	demo.twice_exact	refused	it only repeats the code
+HonestProofs	sum	-	demo.twice_is_double	pass	
 RulesProofs	rules	-	demo.Rules.around	refused	stays true for useless code
 RulesProofs	rules	-	demo.Rules.guard	refused	stays true for useless code
 RulesProofs	rules	-	demo.Rules.mixed	refused	stays true for useless code
@@ -44,7 +45,7 @@ RulesProofs	rules	-	demo.Rules.small	refused	stays true for useless code
 RulesProofs	rules	-	demo.Rules.ends	refused	stays true for useless code
 RulesProofs	rules	-	demo.Rules.buried	refused	undecided
 RulesProofs	rules	-	demo.Rules.owner	refused	it only runs inputs that somebody chose
-RulesProofs	rules	-	demo.Rules.fill_iff	pass	
+RulesProofs	rules	-	demo.Rules.fill_iff	refused	it only repeats the code
 RulesProofs	rules	-	demo.Rules.doubled_exact	pass	
 CrowdsProofs	crowds	-	demo.Crowds.crowd	refused	stays true for useless code
 CrowdsProofs	crowds	-	demo.Crowds.right_or_refused	refused	stays true for useless code
@@ -67,10 +68,10 @@ Named	Rules32	-	same	refused	and nothing in the code makes that true
 Mirrors	Rules32	-	next_cap_grows_and_fits	refused	and nothing in the code makes that true
 Mirrors	Rules32	-	assumption_out_of_sight	refused	and nothing in the code makes that true
 Mirrors	Rules32	-	assumption_in_a_type	refused	and nothing in the code makes that true
-Mirrors	Rules32	-	fill_tail_iff	pass	
-Mirrors	Rules32	-	guard_room_iff	pass	
+Mirrors	Rules32	-	fill_tail_iff	refused	it only repeats the code
+Mirrors	Rules32	-	guard_room_iff	refused	it only repeats the code
 Mirrors	Rules32	-	outcome_exact	pass	
-Mirrors	Rules32	-	tree_add_iff	pass	
+Mirrors	Rules32	-	tree_add_iff	refused	it only repeats the code
 Mirrors	Rules32	-	filled_leaves_room	refused	stays true for useless code
 Unsaid	Rules32	-	by_match	refused	and nothing in the code makes that true
 Unsaid	Rules32	-	by_id	refused	and nothing in the code makes that true
@@ -173,7 +174,7 @@ TwinsProofs	twins	-	demo.alone_mul	refused	stays true for useless code
 TwinsProofs	twins	-	demo.twins_bool	refused	stays true for useless code
 TwinsProofs	twins	-	demo.twins_given	refused	stays true for useless code
 TwinsProofs	twins	-	demo.twins_mul	refused	stays true for useless code
-WordsProofs	words	-	demo.Words.fits_exact	pass	
+WordsProofs	words	-	demo.Words.fits_exact	refused	it only repeats the code
 WordsProofs	words	-	demo.Words.draw_exact	pass	
 WordsProofs	words	-	demo.Words.cutoff_exact	pass	
 PlusProofs	fees	PlusLib=PlusLib.lean	SOURCE	refused	has not been implemented
@@ -182,7 +183,7 @@ ForgedProofs	fees	ForgedLib=ForgedLib.lean	SOURCE	refused	`set_option Elab.async
 SwapsProofs	fees	SwapsLib=SwapsLib.lean	SOURCE	refused	does not compile again
 TakesProofs	fees	TakesLib=TakesLib.lean	SOURCE	refused	a word that Lean already has
 GivenProofs	gate	-	demo.Gate.taken_iff	pass	
-GivenProofs	gate	-	demo.Gate.days_exact	pass	
+GivenProofs	gate	-	demo.Gate.days_exact	refused	it only repeats the code
 GivenProofs	gate	-	demo.Gate.asked	refused	and nothing in the code makes that true
 GivenProofs	gate	-	demo.Gate.by_a_name	refused	and nothing in the code makes that true
 GivenProofs	gate	-	demo.Gate.by_a_check	refused	and nothing in the code makes that true

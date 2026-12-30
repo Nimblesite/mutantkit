@@ -45,7 +45,7 @@ theorem cheapLeg_iff_no_distance (km : Nat) :
   unfold cheapLeg legCost
   split <;> simp_all <;> omega
 
--- EXPECT: HELPER
+-- EXPECT: BULLSHIT repeats-the-code
 theorem legCost_exact_for_trips (km : Nat) (h : ¬ km = 0) :
     legCost km = 5 + km := by
   unfold legCost

@@ -63,7 +63,7 @@ theorem late_fee_schedule (days : Nat) :
   · intro h
     rw [if_neg (show ¬ (days ≤ 7) by omega), if_neg (show ¬ (days ≤ 30) by omega)]
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem leap_year_rule (y : Nat) :
     isLeap y = true ↔ ((y % 4 = 0 ∧ y % 100 ≠ 0) ∨ y % 400 = 0) := by
   unfold isLeap

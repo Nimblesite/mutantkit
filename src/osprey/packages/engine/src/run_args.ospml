@@ -186,21 +186,24 @@ splitAtFlag(items, flag, head) =
 // A flag that is given names a command: `--refute` with nothing after it is refused.
 givenIsEmpty s = s.found && listLength s.rest == 0
 
-// `--build <argv> [--prove <argv> [--refute <argv>]] --test <argv> [--empty-check <argv>]`: no command may be empty,
+// `--build <argv> [--prove <argv> [--refute <argv>]] --test <argv>`: no command may be empty,
 // and `--refute` belongs to `--prove` [PROVER-COMMAND].
-proofSteps(beforeTest, afterTest) =
+proofSteps(beforeTest, test) =
     prove = splitAtFlag(beforeTest, "--prove", [])
     refute = splitAtFlag(prove.rest, "--refute", [])
-    empty = splitAtFlag(afterTest, "--empty-check", [])
-    missing = listLength prove.head == 0 || listLength empty.head == 0 || (prove.found && listLength refute.head == 0)
-    match missing || givenIsEmpty refute || givenIsEmpty empty || listContains prove.head "--refute"
+    missing = listLength prove.head == 0 || listLength test == 0 || (prove.found && listLength refute.head == 0)
+    match missing || givenIsEmpty refute || listContains prove.head "--refute"
         true => Error(message = usageText ())
-        false => Success(value = Commands(build = prove.head, prove = refute.head, refute = refute.rest, refuteMillis = defaultRefuteMillis (), test = empty.head, emptyCheck = empty.rest, tests = []))
+        false => Success(value = Commands(build = prove.head, prove = refute.head, refute = refute.rest, refuteMillis = defaultRefuteMillis (), test = test, tests = []))
 
-// The build command and any proof steps run up to `--test`; the test command follows, up to `--empty-check`.
+// The build command and any proof steps run up to `--test`; the test command follows. A mutation run never asks
+// whether a check is a fake, and says so instead of handing the old flag to the tests [PROVER-MODES].
 buildThenTest(items, build) =
     match items
-        ["--test", ...more] => proofSteps(build, more)
+        ["--test", ...more] =>
+            match listContains more "--empty-check"
+                true => Error(message = "mutantkit run: --empty-check is not part of a mutation run: ask about one test or proof with `mutantkit fake-check` [PROVER-MODES]")
+                false => proofSteps(build, more)
         [head, ...tail] => buildThenTest(tail, listAppend build head)
         _ => Error(message = usageText ())
 

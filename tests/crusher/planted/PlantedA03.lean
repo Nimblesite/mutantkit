@@ -44,7 +44,7 @@ theorem daysInFebruary_is_29_iff_leap (y : Nat) :
   unfold daysInFebruary
   split <;> simp_all
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isLeap_gregorian_rule (y : Nat) :
     isLeap y = true ↔ (y % 4 = 0 ∧ y % 100 ≠ 0) ∨ y % 400 = 0 := by
   unfold isLeap

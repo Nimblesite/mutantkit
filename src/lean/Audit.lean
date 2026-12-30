@@ -293,10 +293,12 @@ partial def everyFlag (close : MVarId → MetaM Bool) (left : Nat) (goal : MVarI
 closes by `rfl`, or by nothing but the assumptions and the lemmas that turn a `Bool` into a statement and a machine integer into
 the number it holds. A theorem that spells out one function gets more: every case of its flags and of its `if`s, and all that
 `simp` knows. For any other, such as a law of two functions together, that would catch real claims. No arithmetic is tried, so a
-mirror that needs some is not caught here. -/
-def restates (env : Environment) (code : Name → Bool) (type : Expr) : IO Bool := do
+mirror that needs some is not caught here.
+`some true`: it says nothing but the code, and is refused. `some false`: only trying every case showed it, as it does for `a ≠ b` over
+`(a && !b) || (!a && b)`, which is another way to say what is meant. That is a note for whoever signs. -/
+def restates (env : Environment) (code : Name → Bool) (type : Expr) : IO (Option Bool) := do
   let by' := fun (tactic : MetaM (TSyntax `tactic)) (goal : MVarId) => return (← runTactic goal (← tactic)).1.isEmpty
-  let attempt : MetaM Bool := do
+  let attempt : MetaM (Option Bool) := do
     let expanded ← deltaExpand type code
     let check (close : MVarId → MetaM Bool) : MetaM Bool := do
       let saved ← saveState
@@ -317,12 +319,13 @@ def restates (env : Environment) (code : Name → Bool) (type : Expr) : IO Bool 
             or_assoc, decide_eq_true_eq, decide_eq_false_iff_not, beq_iff_eq, bne_iff_ne, ne_eq, not_false_eq_true, not_true_eq_false,
             ite_true, ite_false, if_true, if_false, reduceIte, apply_ite, and_self, or_self, and_true, true_and, implies_true,
             Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, ← Int64.toInt_inj, Int64.reduceToInt, UInt64.lt_iff_toNat_lt,
-            UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, BitVec.lt_def, BitVec.le_def]; done))) then return true
-    unless ← (try spellsOut code type catch _ => return false) do return false
-    check <| everyFlag (left := 6) <| by' `(tactic| first
+            UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, BitVec.lt_def, BitVec.le_def]; done))) then return some true
+    unless ← (try spellsOut code type catch _ => return false) do return none
+    let everyCase ← check <| everyFlag (left := 6) <| by' `(tactic| first
       | decide
       | ((repeat' split) <;> simp_all [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, and_assoc]; done))
-  try core env attempt.run' catch _ => return false
+    return if everyCase then some false else none
+  try core env attempt.run' catch _ => return none
 
 /-- What the comment above theorem `name` says on a line that starts with one of `words`. -/
 def told (env : Environment) (name : Name) (words : List String) : IO (Option String) := do
@@ -599,14 +602,14 @@ def report (env : Environment) (module : Name) (library : List Name) (used : Nam
 /-- [PROVER-REAL] Writes down what each theorem of `module` turned out to be about: the answer the scores count, whatever
 the manifest says. A theorem that only helps another, or that says nothing about the code, is not in it. `needs` lists the
 theorems of this file and of the library that each one stands on: they are part of its proof and claim nothing themselves.
-`private` lists the steps, which nobody outside the file can use, `general` the theorems about any input, `again` those that look like their definition written again, `unexplained` those that
+`private` lists the steps, which nobody outside the file can use, `general` the theorems about any input, `again` those that look like their definition written again, `repeated` those of them that say nothing else, `unexplained` those that
 do not say what goes wrong for a user, `assumed` what each theorem takes for granted. -/
-def answer (module : Name) (compiled : Bool) (shipped general again unexplained : List Name) (about needs : List (Name × List Name)) (assumed : List String) : IO Unit := do
+def answer (module : Name) (compiled : Bool) (shipped general again repeated unexplained : List Name) (about needs : List (Name × List Name)) (assumed : List String) : IO Unit := do
   let some folder ← IO.getEnv "PROOF_GUARD_LEMMAS" | return
   let listed := fun (names : List Name) => "\t".intercalate (names.map fun name => (shown name).toString (escape := false))
   let line := fun (what : String) (name : Name) (names : List Name) => s!"{what}\t{(shown name).toString (escape := false)}\t{listed names}"
   let lines := (if compiled then ["compiled"] else []) ++ s!"shipped\t{listed shipped}" :: about.map (fun (name, code) => line "about" name code) ++ general.map (fun name => line "general" name []) ++
-    about.filterMap (fun (name, _) => if isPrivateName name then some (line "private" name []) else none) ++ again.map (fun name => line "restates" name []) ++ unexplained.map (fun name => line "unexplained" name []) ++ needs.map (fun (name, used) => line "needs" name used) ++ assumed
+    about.filterMap (fun (name, _) => if isPrivateName name then some (line "private" name []) else none) ++ again.map (fun name => line "restates" name []) ++ repeated.map (fun name => line "repeats" name []) ++ unexplained.map (fun name => line "unexplained" name []) ++ needs.map (fun (name, used) => line "needs" name used) ++ assumed
   IO.FS.createDirAll folder
   IO.FS.writeFile (System.FilePath.mk folder / s!"{module}.answer") (String.join (lines.map (· ++ "\n")))
 
@@ -739,15 +742,15 @@ def proves (module : Name) (known : Known) (replays : Bool) : IO Answer := do
     name != info.name && (env.find? name).any fun held => held matches .thmInfo _ && written env held
   let anyInput ← real.filterM fun info => general env isGone info.type
   -- One run of emitted code is no definition written again, and Lean takes long to work it out here.
-  let alike ← if replays then pure [] else do
+  let alike : List (ConstantInfo × Bool) ← if replays then pure [] else do
     let checkAlike := if env.contains `LlvmSubset.Module then anyInput else real
     let flags ← parMap checkAlike fun info => restates env isGone info.type
-    pure ((checkAlike.zip flags).filterMap fun (info, ok) => if ok then some info else none)
+    pure ((checkAlike.zip flags).filterMap fun (info, found) => found.map (info, ·))
   let silent ← real.filterM fun info => return (← told env info.name ["If false:", "If this is false:", "If this is false,"]).isNone
   let assumed ← (← parMap real fun info => do
     return (← assumes env isGone (fun name => theirs name && !isGone name) info).map fun one => "\t".intercalate ("assumes" :: (shown info.name).toString (escape := false) :: one)).flatten |> pure
   let claimed := if (← IO.getEnv "PROOF_GUARD_CLAIMS").isSome then allClaims env ownNames.contains codeNames.contains real else []
-  if !replays then answer module (env.contains `LlvmSubset.Module) shipped (anyInput.map (·.name)) (alike.map (·.name)) (silent.map (·.name)) (real.map fun info => (info.name, codeOf info)) (real.map fun info => (info.name, needsOf info)) (assumed ++ claimed)
+  if !replays then answer module (env.contains `LlvmSubset.Module) shipped (anyInput.map (·.name)) (alike.map (·.1.name)) (alike.filterMap fun (info, nothingElse) => if nothingElse then some info.name else none) (silent.map (·.name)) (real.map fun info => (info.name, codeOf info)) (real.map fun info => (info.name, needsOf info)) (assumed ++ claimed)
   report env module library (reach env (fun name => ownNames.contains name || libraryNames.contains name) true {} {} (real.map (·.name)))
   return {
     faults

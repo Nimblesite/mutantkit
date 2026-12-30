@@ -55,7 +55,7 @@ theorem clampInt_low_stop (lo hi x : Int) (h : x < lo) :
   unfold clampInt
   rw [if_pos h]
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem isWarm_iff_twenty (t : Int) :
     isWarm t = true ↔ 20 ≤ t := by
   unfold isWarm

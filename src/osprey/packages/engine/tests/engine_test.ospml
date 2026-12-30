@@ -38,8 +38,11 @@ test "run: workspace drift in any discovered source file or mutated file stops t
 test "run: leftover workspace cleanup errors surface and Unicode NFC/NFD paths match discovery" testCleanupAndUnicodePaths
 test "proofs: each mutant meets the proofs first; only a counterexample kills; an undecided mutant fails the run by name" testProofsFirstAndOnlyACounterexampleKills
 test "proofs: verdicts hold side by side; a refute step that cannot start is a tooling failure; a proof that fails on the unmutated project stops the run" testProofVerdictsHoldUnderLoadAndFailure
-test "proofs: a check that cannot fail stops the run before the first mutant, by name, with no score" testCheckThatCannotFailStopsTheRun
-test "proofs: an empty check out of time or unable to start refuses the run; a proof step with no command is refused" testEmptyCheckFailsClosed
+test "proofs: a proof step with no command is refused before anything runs" testProofStepNeedsACommand
+test "fake-check: one test is real or fake by name, whatever its suite does, with no score and nothing left behind" testFakeCheckOfOneTest
+test "fake-check: a run that shows neither is undecided, with the reason and what was printed" testFakeCheckSaysWhenItCannotTell
+test "fake-check: one proof is what its judge says about it; one that only repeats the code is a fake" testFakeCheckOfOneProof
+test "fake-check: a mutation run refuses the fake check, and the fake check takes no command of a run" testModesNeverMeet
 test "generator: list and run invoke --generator via spawnArgv with GeneratorRequest on stdin" testGeneratorProgram
 test "generator: non-zero exit, timeout, signal death, missing program or bad reply stops list and run with exit 2" testGeneratorFailures
 test "run: signal deaths in tests, build and baseline stay RuntimeError until CommandEnd carries a fault field" testSignalFaultVerdicts

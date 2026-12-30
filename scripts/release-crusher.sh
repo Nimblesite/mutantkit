@@ -24,7 +24,7 @@ case "$lean" in */*) PATH=$(dirname "$lean"):$PATH ;; esac
 cd "$work/try"
 crush() { LEAN_PATH=$work/try "$work/try/$name/crush.sh" "$@"; }
 # PLANTED FAKE, MADE HERE AND DELETED: says_nothing is x = x.
-printf 'def planted (x : Nat) : Nat := if x < 10 then 10 else x\ntheorem says_what_it_answers (x : Nat) : planted x = max x 10 := by unfold planted; omega\n' > honest.lean
+printf 'def planted (x : Nat) : Nat := if x < 10 then 10 else x\ntheorem says_what_it_answers (x : Nat) : planted x = max x 10 := by unfold planted; split <;> omega\n' > honest.lean
 { cat honest.lean; echo 'theorem says_nothing (x : Nat) : planted x = planted x := rfl'; } > fake.lean
 for module in honest fake; do lean -o "$module.olean" "$module.lean" > /dev/null; done
 crush honest honest --events "$work/try/honest.jsonl" > honest.out || { cat honest.out; echo "the packed check refuses an honest theorem" >&2; exit 1; }

@@ -55,7 +55,7 @@ theorem clampByte_ends : clampByte (-1) = 0 ∧ clampByte 256 = 255 ∧ clampByt
 -- EXPECT: BULLSHIT says-nothing
 theorem mask_fits (w : BitVec 16) : (mask w).toNat < 65536 := (mask w).isLt
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem mask_is_low_byte (w : BitVec 16) : mask w = w &&& 0x00FF#16 := rfl
 
 -- EXPECT: BULLSHIT assumes-too-much
@@ -112,34 +112,34 @@ theorem mirror_twice {α : Type} (t : Tree α) : t.mirror.mirror = t := by
   | leaf => rfl
   | node l v r hl hr => simp [Tree.mirror, hl, hr]
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem mirror_swaps {α : Type} (l r : Tree α) (v : α) : (Tree.node l v r).mirror = .node r.mirror v l.mirror := rfl
 
 -- EXPECT: BULLSHIT says-nothing
 theorem size_total {α : Type} (t : Tree α) : t.size < 5 ∨ t.size ≥ 5 := by omega
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem size_counts {α : Type} (l r : Tree α) (v : α) : (Tree.node l v r).size = l.size + 1 + r.size ∧ (Tree.leaf : Tree α).size = 0 :=
   ⟨rfl, rfl⟩
 
 -- EXPECT: HELPER
 theorem pick_same {α : Type} (first : Bool) (a : α) : pick first a a = a := by cases first <;> rfl
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem pick_each {α : Type} (a b : α) : pick true a b = a ∧ pick false a b = b := ⟨rfl, rfl⟩
 
 /-! ## Functions and text -/
 
--- EXPECT: HELPER
+-- EXPECT: BULLSHIT repeats-the-code
 theorem twice_of_id (n : Nat) : twice id n = n := rfl
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem twice_applies_twice (f : Nat → Nat) (n : Nat) : twice f n = f (f n) := rfl
 
 -- EXPECT: BULLSHIT says-nothing
 theorem greet_has_length (name : String) : (greet name).length ≥ 0 := Nat.zero_le _
 
--- EXPECT: SOUND
+-- EXPECT: BULLSHIT repeats-the-code
 theorem greet_joins (name : String) : greet name = "hello " ++ name := rfl
 
 /-! ## Proofs that are not proofs -/
