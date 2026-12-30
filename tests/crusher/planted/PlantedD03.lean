@@ -52,7 +52,7 @@ theorem capMul_hits_ceiling_iff (a b : Nat) :
   unfold capMul
   constructor <;> intro h <;> omega
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 -- Its writer called it sound. The kit showed otherwise: code that gives another wrong answer on one way through passes.
 theorem tierOf_is_one_iff (n : Nat) :
     tierOf n = 1 ↔ n < 10 := by

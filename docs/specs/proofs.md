@@ -416,6 +416,7 @@ A mutation run refuses `--empty-check`, which was part of it until 0.5.1, and na
 - `--take-away` changes the copy it runs in, so that the code under test does nothing useful and still builds.
 - `--judge` prints `PROOF<TAB>name<TAB>n<TAB>n<TAB>verdict` for each proof, or `SOURCE<TAB>module<TAB>why` for a source that it refuses whole. The verdict `pass` is real. One that starts with `undecided`, `lemma` or `no break was made` is undecided. Any other is the reason why it is a fake. MutantKit's check for Lean prints these lines ([PROVER-LINES]).
 - The answer is one line, `REAL`, `FAKE` or `UNDECIDED`, the name and why. Exit code 0, 1 or 2 ([CLI-EXIT]). An undecided one also shows the last lines that the command printed.
+- Every command runs in the copy, so a program that is not part of the project is named by its full path or found on `PATH`.
 - Every command has ten minutes unless `--deadline` says otherwise.
 
 ## Mutants add and remove, not only replace [PROVER-KINDS]

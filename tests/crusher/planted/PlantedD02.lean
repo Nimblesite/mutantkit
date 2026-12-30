@@ -52,7 +52,7 @@ theorem gap_of_ordered_pair (x y : Int) (h : x ≤ y) :
   unfold gap
   rw [if_pos h]
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem gap_of_reversed_pair (x y : Int) (h : y < x) :
     gap x y = x - y := by
   unfold gap

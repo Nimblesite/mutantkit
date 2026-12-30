@@ -106,7 +106,7 @@ theorem withdraw_takes_the_sum (a : Account) (sum : Nat) (open_ : a.frozen = fal
 
 /-! ## Trees and code for any type -/
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem mirror_twice {α : Type} (t : Tree α) : t.mirror.mirror = t := by
   induction t with
   | leaf => rfl
@@ -122,7 +122,7 @@ theorem size_total {α : Type} (t : Tree α) : t.size < 5 ∨ t.size ≥ 5 := by
 theorem size_counts {α : Type} (l r : Tree α) (v : α) : (Tree.node l v r).size = l.size + 1 + r.size ∧ (Tree.leaf : Tree α).size = 0 :=
   ⟨rfl, rfl⟩
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem pick_same {α : Type} (first : Bool) (a : α) : pick first a a = a := by cases first <;> rfl
 
 -- EXPECT: BULLSHIT repeats-the-code

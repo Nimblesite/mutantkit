@@ -30,7 +30,7 @@ theorem cap_sum_comm (a b : Nat) : capSum a b = capSum b a := by
   unfold capSum
   rw [Nat.add_comm a b]
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem passing_implies_score (s : Nat) : isPassing s = true → 50 ≤ s := by
   unfold isPassing
   intro h

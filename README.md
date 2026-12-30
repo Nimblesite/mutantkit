@@ -109,9 +109,9 @@ mutantkit fake-check &lt;project&gt; "&lt;test name&gt;" \
   --take-away &lt;make the code do nothing useful, and still build&gt; \
   --check &lt;run the test&gt;
 
-# A Lean proof: ask the Lean check from the release (Linux)
+# A Lean proof: ask the Lean check from the release (Linux), by its full path
 mutantkit fake-check &lt;project&gt; &lt;Theorem.name&gt; \
-  --judge mutantkit-crush/crush.sh &lt;Proofs&gt; &lt;Code&gt;=&lt;Code.lean&gt; --source &lt;Proofs.lean&gt;</code></pre>
+  --judge /opt/mutantkit-crush/crush.sh &lt;Proofs&gt; &lt;Code&gt;=&lt;Code.lean&gt; --source &lt;Proofs.lean&gt;</code></pre>
 
 <pre><code>FAKE asserts_true: it still passes when the code is taken away
 FAKE Fees.fee_is_fee: it only repeats the code</code></pre>

@@ -50,7 +50,7 @@ theorem parkingFee_is_flat_rate_iff (hours : Nat) :
   unfold parkingFee
   split <;> constructor <;> intro h <;> omega
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem capFee_keeps_fee_below_cap (hours : Nat) (h : parkingFee hours ≤ 40) :
     capFee hours = parkingFee hours := by
   unfold capFee

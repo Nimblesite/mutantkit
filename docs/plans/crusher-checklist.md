@@ -86,7 +86,7 @@ All in Nimblesite/osprey under `src/toolchain/benchmarks/proof/tools/`, read at 
 | About a hand-made copy | 10 of 10, when the real code is a module of its own |
 | Rests on `sorry` or an axiom of its own | 17 of 17 |
 | Just repeats the code | 29 of 29: the 10 written as such, and 19 that were labelled sound or helpers until they were read beside their code |
-| Misses a break, and is needed | 38, never stamped: 23 lean on a neighbour, 11 are weak and 4 undecided, and each of those fails the run |
+| Misses a break, and is needed | 38, never stamped: 15 lean on a neighbour, 19 are weak and 4 undecided, and each of those fails the run |
 | Sound | 42, none stamped |
 
 ## 5. The first real piece: Osprey's `short_circuit.osp`

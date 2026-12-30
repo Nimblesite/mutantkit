@@ -43,13 +43,13 @@ theorem clampInt_in_band_unchanged (lo hi x : Int) (h1 : lo ≤ x) (h2 : x ≤ h
     clampInt lo hi x = x :=
   clampInt_passes_through lo hi x h1 h2
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem clampInt_result_in_band (lo hi x : Int) (h : lo ≤ hi) :
     lo ≤ clampInt lo hi x ∧ clampInt lo hi x ≤ hi := by
   unfold clampInt
   constructor <;> split <;> (try split) <;> omega
 
--- EXPECT: HELPER
+-- EXPECT: WEAK
 theorem clampInt_low_stop (lo hi x : Int) (h : x < lo) :
     clampInt lo hi x = lo := by
   unfold clampInt
