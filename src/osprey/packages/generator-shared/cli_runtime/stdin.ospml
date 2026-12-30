@@ -12,6 +12,13 @@ serveStdinLoop(pluginName, describeFn, generateFn) =
                     serveStdinLoop(pluginName, describeFn, generateFn)
 
 runPluginMain(pluginName, parseFn, describeFn, generateFn) =
+    match versionReply(pluginName, (describeFn ()).version, args ())
+        Some text =>
+            print text
+            0
+        None => servePlugin(pluginName, parseFn, describeFn, generateFn)
+
+servePlugin(pluginName, parseFn, describeFn, generateFn) =
     match parseFn (args ())
         Error msg =>
             print "${pluginName}: ${msg}"
