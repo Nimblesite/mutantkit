@@ -8,9 +8,11 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 cd "$here"
+exe=
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) platform=darwin-arm64 ;;
   Linux-x86_64) platform=linux-x64 ;;
+  MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) platform=win32-x64 exe=.exe ;;
   *) echo "no package for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' src/osprey/packages/engine/osprey.toml)
@@ -21,7 +23,7 @@ osprey=$(scripts/osprey-compiler.sh)
 programs="engine:mutantkit generator-python:mutantkit-python generator-osprey:mutantkit-ospreyast generator-antt:mutantkit-antt"
 mkdir -p "$work/pack/$name" "$work/try"
 for program in $programs; do
-  "$osprey" build "src/osprey/packages/${program%%:*}/cli" --memory=arc --warnings-as-errors -o "$work/pack/$name/${program##*:}"
+  "$osprey" build "src/osprey/packages/${program%%:*}/cli" --memory=arc --warnings-as-errors -o "$work/pack/$name/${program##*:}$exe"
 done
 cp LICENSE NOTICE.md "$work/pack/$name/"
 tar -czf "$out/$name.tar.gz" -C "$work/pack" "$name"
@@ -29,12 +31,12 @@ tar -czf "$out/$name.tar.gz" -C "$work/pack" "$name"
 tar -xzf "$out/$name.tar.gz" -C "$work/try"
 bin=$work/try/$name
 for program in $programs; do
-  says=$("$bin/${program##*:}" --version)
+  says=$("$bin/${program##*:}$exe" --version | tr -d '\r')
   [ "$says" = "${program##*:} $version" ] || { echo "${program##*:} --version says '$says', not $version [CLI-VERSION]" >&2; exit 1; }
 done
 fixture=$here/tests/fixtures/conform/python
-"$bin/mutantkit" run "$fixture/project" "$work/run" python .py --exclude 'test_*.py' --generator "$bin/mutantkit-python" \
+"$bin/mutantkit$exe" run "$fixture/project" "$work/run" python .py --exclude 'test_*.py' --generator "$bin/mutantkit-python$exe" \
   --build python3 -I -m py_compile calc.py test_calc.py --test sh test.sh > "$work/run.out" || { cat "$work/run.out" >&2; exit 1; }
-sed -n 's/^  SURVIVED \(.*\)$/\1/p' "$work/run.out" | LC_ALL=C sort | diff "$fixture/survivors.txt" - ||
+tr -d '\r' < "$work/run.out" | sed -n 's/^  SURVIVED \(.*\)$/\1/p' | LC_ALL=C sort | diff "$fixture/survivors.txt" - ||
   { echo "the packed programs find other survivors than the fixture lists" >&2; exit 1; }
 echo "$out/$name.tar.gz"
