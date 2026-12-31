@@ -80,9 +80,24 @@ plainWritableInFolder(dir, name) =
     use realDir <- andThen (canonical dir)
     plainWritableAtReal(realDir, name, notPlainInFolder)
 
+// The bytes of `text` before `i`, in front of `acc`.
+bytesBefore(text, i, acc) =
+    match i <= 0
+        true => acc
+        false =>
+            j = wrapSub i 1
+            bytesBefore(text, j, listPrepend acc (byteAt text j ?: 0))
+
+// The bytes of `text`, in order.
+textBytes text = bytesBefore(text, byteLength text, [])
+
+// Write exactly the bytes of `text`: `writeFile` turns each `\n` into `\r\n` on Windows (osprey#1019), which would
+// change every file the engine writes from what it hashed [EXEC-WORKSPACE] [DEPEND-OSPREY].
+writeExact(path, text) = writeFileBytes(path, textBytes text)
+
 writeAt(pathRes, text) =
     use path <- andThen pathRes
-    writeFile(path, text)
+    writeExact(path, text)
 
 writePlainInFolder(dir, name, text) = writeAt(plainWritableInFolder(dir, name), text)
 
@@ -117,7 +132,7 @@ writePlainAtomicInVerified(realDir, name, text) =
     use target <- andThen (verifiedWritable(realDir, name))
     use _ <- andThen (writableTargetMode target)
     use tmp <- andThen (plainWritableAtReal(realDir, "${name}.tmp", notPlainInFolder))
-    use _ <- andThen (writeFile(tmp, text))
+    use _ <- andThen (writeExact(tmp, text))
     renamePath(tmp, target)
 
 readPlainInVerified(realDir, name) = readAt (plainExistingInVerified(realDir, name))

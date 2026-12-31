@@ -243,10 +243,14 @@ testCleanupAndUnicodePaths () =
 
 // A system tool is found along PATH in order on Windows, where System32 would otherwise shadow it, and left to the
 // system elsewhere [DEPEND-OSPREY].
-checkToolResolution base =
-    dirs = ["${base}/tools-a", "${base}/tools-b", "${base}/tools-c"]
+// An empty folder `base` inside a fresh test project.
+freshBase base =
     _ = resetProjectDir ()
     forEachList [wsBase (), base] (\d => succeeds (makeDir d))
+
+checkToolResolution base =
+    dirs = ["${base}/tools-a", "${base}/tools-b", "${base}/tools-c"]
+    freshBase base
     forEachList dirs (\d => succeeds (makeDir d))
     succeeds (writeFile("${base}/tools-b/find.exe", ""))
     succeeds (writeFile("${base}/tools-c/find.exe", ""))
@@ -265,3 +269,30 @@ checkToolResolution base =
     succeeds (removeTree base)
 
 testToolResolution () = checkToolResolution "${wsBase ()}/tools"
+
+doubled(s, times) =
+    match times <= 0
+        true => s
+        false => doubled("${s}${s}", wrapSub times 1)
+
+writesExactly(path, text) =
+    succeeds (writeExact(path, text))
+    expect (fileSize path ?: -1) (byteLength text)
+    expect (readFile path ?: "unreadable") text
+    expect (fileHash path) (sha256Bytes (textBytes text))
+
+// Every byte the engine writes is the byte it meant, line ends included, on every platform (osprey#1019).
+checkExactWrites base =
+    freshBase base
+    line = "a\r\nb\né\n"
+    expect (byteLength line) 8
+    expect (textBytes line) [97, 13, 10, 98, 10, 195, 169, 10]
+    expect (bytesBefore("", 0, [7])) [7]
+    forEachList ["", "\n", line, "no line end", doubled(line, 12)] (\t => writesExactly("${base}/out.txt", t))
+    expect (fileSize "${base}/out.txt" ?: -1) 32768
+    real = canonical base ?: base
+    succeeds (writePlainInVerified(real, "events.jsonl", "{}\n{}\n"))
+    expect (fileSize "${real}/events.jsonl" ?: -1) 6
+    succeeds (removeTree base)
+
+testExactWrites () = checkExactWrites "${wsBase ()}/exact"

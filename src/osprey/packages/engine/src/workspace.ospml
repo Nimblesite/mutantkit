@@ -121,7 +121,7 @@ nextFileSecond(prevSec, nowSec) = wrapAdd (max prevSec nowSec) 1
 writeWithFreshMtime(ws, rel, text, minPrevSec) =
     use path <- andThen (plainWorkspacePath(ws.root, rel))
     prev = max minPrevSec (fileMtimeSec path)
-    use _ <- andThen (writeFile(path, text))
+    use _ <- andThen (writeExact(path, text))
     now = max (fileMtimeSec path) (intDiv (nowUnixMillis ()) 1000)
     next = nextFileSecond(prev, now)
     use touchPath <- andThen (plainWorkspacePath(ws.root, rel))
