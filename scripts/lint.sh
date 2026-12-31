@@ -46,6 +46,9 @@ scripts/stamp-version.py v9.8.7 "$stamp"
 [ "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["product"]["version"])' "$stamp/shipwright.json")" = 9.8.7 ] || { echo "shipwright.json was not stamped"; exit 1; }
 ! scripts/stamp-version.py v9.8.8 "$stamp" > /dev/null 2>&1 || { echo "stamp-version.py stamped a stamped tree"; exit 1; }
 
+echo "==> A share of the fakes is i/n with i below n, or nothing runs [PROVER-SOURCE]"
+for share in 2/2 1/0 x 1 -1/2 '0/2 '; do SHARE=$share scripts/check-fakes.sh > /dev/null 2>&1 && { echo "check-fakes.sh took SHARE=$share"; exit 1; } || [ $? = 2 ] || { echo "check-fakes.sh failed on SHARE=$share for another reason"; exit 1; }; done
+
 echo "==> The Homebrew formula and the Scoop manifest name each archive of SHA256SUMS with its own checksum, or fail [RELEASE-HOMEBREW] [RELEASE-SCOOP]"
 mac=$(printf 'a%.0s' {1..64}) linux=$(printf 'b%.0s' {1..64}) windows=$(printf 'c%.0s' {1..64})
 printf '%s  mutantkit-9.8.7-darwin-arm64.tar.gz\n%s  mutantkit-9.8.7-linux-x64.tar.gz\n%s  mutantkit-9.8.7-win32-x64.tar.gz\n' "$mac" "$linux" "$windows" > "$cases/sums"

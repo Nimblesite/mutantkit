@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [theorems, planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, Fakes, ChecksOff, release]
+        part: [theorems, planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, FakesA, FakesB, ChecksOff, release]
     env:
       MUTANTKIT_LEAN_CACHE: .cache/lean
     steps:
@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, Fakes, release]
+        part: [planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, FakesA, FakesB, release]
     env:
       MUTANTKIT_LEAN_CACHE: .cache/lean
     steps:

@@ -6,7 +6,10 @@
 #   scripts/check-fakes.sh [proof module ...]
 # MUTANTKIT_CRUSH names the crush.sh of a built kit to try in place of this repository's, and KEEP a folder for what it said.
 # tests/crusher/fakes.tsv says what must happen to each. With FIRST=yes one reason to refuse a fake is enough, whichever it is (crush.sh --first).
+# SHARE=i/n keeps the i-th of every n proof modules in the table, counting from 0, so n machines share the work: together they judge all.
 set -euo pipefail
+[ -z "${SHARE:-}" ] || { [[ $SHARE =~ ^([0-9]+)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -lt "${BASH_REMATCH[2]}" ]; } ||
+  { echo "SHARE=$SHARE is not i/n with i below n" >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 lean=$("$here/scripts/pinned-lean.sh")
 work=$(mktemp -d)
@@ -23,6 +26,10 @@ sysroot=$("$lean" --print-prefix)
 export LEAN_PATH=$work HONEST=$work LEAN_SYSROOT=$sysroot LD_LIBRARY_PATH=$sysroot/lib/lean DYLD_LIBRARY_PATH=$sysroot/lib/lean lean crush kit work table
 [ $# = 0 ] || printf '%s\n' "$@" | awk -F'\t' 'NR == FNR { wanted[$1] = 1; next } wanted[$1]' - "$table" > "$table.some"
 [ $# = 0 ] || mv "$table.some" "$table"
+if [ -n "${SHARE:-}" ]; then
+  awk -F'\t' -v i="${SHARE%/*}" -v n="${SHARE#*/}" '!($1 in at) { at[$1] = k++ % n } at[$1] == i' "$table" > "$table.some"
+  mv "$table.some" "$table"
+fi
 
 # compiled MODULE...: compiles a file and before it those that it imports. Lean takes no word of `wrong`, and that is no fault here.
 compiled() {
