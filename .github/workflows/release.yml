@@ -102,7 +102,7 @@ jobs:
           $env:PATH = "C:\Windows\System32;C:\Windows"
           $want = $env:GITHUB_REF_NAME.Substring(1)
           tar -xzf (Get-ChildItem release\*.tar.gz).FullName -C $env:RUNNER_TEMP
-          $dir = (Get-ChildItem "$env:RUNNER_TEMP\mutantkit-$want-win32-x64").FullName
+          $dir = "$env:RUNNER_TEMP\mutantkit-$want-win32-x64"
           foreach ($p in 'mutantkit', 'mutantkit-python', 'mutantkit-ospreyast', 'mutantkit-antt') {
             $says = & "$dir\$p.exe" --version
             if ($LASTEXITCODE -ne 0 -or $says -ne "$p $want") { Write-Error "$p.exe says '$says' ($LASTEXITCODE)"; exit 1 }
