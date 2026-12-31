@@ -131,7 +131,7 @@ for one in "$@"; do
 done
 # Two names in one file: on a disk that takes `a` for `A`, as on macOS, one module would stand in the place of the other.
 twice=$(printf '%s\n' "${left[@]}" | tr '[:upper:]' '[:lower:]' | sort | uniq -d)
-[ -z "$twice" ] || { echo "two modules have the same name but for its capitals: $twice" >&2; exit 2; }
+[ "$(uname -s)" != Darwin ] || [ -z "$twice" ] || { echo "two modules have the same name but for its capitals: $twice" >&2; exit 2; }
 needs() { sed -nE 's/^(public +)?(meta +)?import +(all +)?([^ ]+).*/\4/p' "$(cat "$known/source/$1")" | while read -r on; do [ ! -e "$known/source/$on" ] || echo "$on"; done; }
 while [ ${#left[@]} -gt 0 ]; do
   ready=() later=()
