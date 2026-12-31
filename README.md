@@ -63,7 +63,12 @@
 
 <pre><code>brew install nimblesite/tap/mutantkit</code></pre>
 
-<p>This installs <code>mutantkit</code>, <code>mutantkit-python</code>, <code>mutantkit-ospreyast</code> and <code>mutantkit-antt</code> on macOS arm64 and Linux x64. Linux needs glibc 2.38 or newer, such as Ubuntu 24.04. The same programs are in each <a href="https://github.com/Nimblesite/mutantkit/releases">release</a>, with a signed <code>SHA256SUMS</code>. There is no Windows package yet, and <code>mutantkit-c</code> is built from source because it needs <code>libclang</code>.</p>
+<p>On Windows x64:</p>
+
+<pre><code>scoop bucket add nimblesite https://github.com/Nimblesite/scoop-bucket
+scoop install nimblesite/mutantkit</code></pre>
+
+<p>Either one installs <code>mutantkit</code>, <code>mutantkit-python</code>, <code>mutantkit-ospreyast</code> and <code>mutantkit-antt</code>, on macOS arm64, Linux x64 or Windows x64. Linux needs glibc 2.38 or newer, such as Ubuntu 24.04. On Windows, run MutantKit from Git Bash or MSYS2: it uses their <code>find</code>, <code>cp</code>, <code>stat</code>, <code>realpath</code>, <code>touch</code>, <code>cksum</code> and <code>perl</code>. Each <a href="https://github.com/Nimblesite/mutantkit/releases">release</a> has the same programs and a signed <code>SHA256SUMS</code>. <code>mutantkit-c</code> needs <code>libclang</code>, so you build it from source.</p>
 
 <h2>Use it</h2>
 

@@ -73,7 +73,10 @@
     <section class="wrap" id="install">
       <h2 class="mk-heading">Install it</h2>
       <pre><code>brew install nimblesite/tap/mutantkit</code></pre>
-      <p class="mk-prose">For macOS on Apple silicon and Linux x64 with glibc 2.38 or newer, such as Ubuntu 24.04. The same programs are in each <a href="https://github.com/Nimblesite/mutantkit/releases/latest">release</a>, with signed checksums. There is no Windows package yet.</p>
+      <p class="mk-prose">For macOS on Apple silicon, and for Linux x64 with glibc 2.38 or newer, such as Ubuntu 24.04. On Windows x64, use Scoop, then run MutantKit from Git Bash or MSYS2, which supply the POSIX tools it uses:</p>
+      <pre><code>scoop bucket add nimblesite https://github.com/Nimblesite/scoop-bucket
+scoop install nimblesite/mutantkit</code></pre>
+      <p class="mk-prose">Each <a href="https://github.com/Nimblesite/mutantkit/releases/latest">release</a> has the same programs, with signed checksums.</p>
     </section>
     <section class="wrap" id="languages">
       <h2 class="mk-heading">Languages</h2>
