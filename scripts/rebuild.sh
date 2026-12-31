@@ -47,10 +47,10 @@ mac_rules() {
 (allow process-exec (literal (string-append (param "LEAN") "/bin/lean")))
 (allow signal (target self))
 (allow sysctl-read)
-(allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/urandom") (subpath "/usr/lib") (subpath "/System/Library")
+(allow file-read* (literal "/") (literal "/dev/urandom") (subpath "/usr/lib") (subpath "/System/Library")
   (subpath "/System/Cryptexes") (subpath "/System/Volumes/Preboot/Cryptexes")
   (subpath (param "LEAN")) (subpath (param "SOURCE")) (subpath (param "ON")))
-(allow file-read* file-write* (subpath (param "OUT")))
+(allow file-read* file-write* (literal "/dev/null") (subpath (param "OUT")))
 RULES
   local one
   for ((one = 0; one < $1; one++)); do echo "(allow file-read-metadata (literal (param \"UP$one\")))"; done

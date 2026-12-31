@@ -80,20 +80,32 @@ plainWritableInFolder(dir, name) =
     use realDir <- andThen (canonical dir)
     plainWritableAtReal(realDir, name, notPlainInFolder)
 
-// The bytes of `text` before `i`, in front of `acc`.
-bytesBefore(text, i, acc) =
-    match i <= 0
+// Append the bytes of `chunk` in `[i, n)` to `acc`.
+chunkBytes(chunk, i, n, acc) =
+    match i >= n
         true => acc
+        false => chunkBytes(chunk, wrapAdd i 1, n, listAppend acc (byteAt chunk i ?: 0))
+
+// The bytes of `text`, in order: split recursively so `byteAt` (osprey#800) only scans tiny slices.
+textBytesSlice(text, n) =
+    match n <= 64
+        true => chunkBytes(text, 0, n, [])
         false =>
-            j = wrapSub i 1
-            bytesBefore(text, j, listPrepend acc (byteAt text j ?: 0))
+            mid = intDiv n 2
+            left = substring(text, 0, mid) ?: ""
+            right = substring(text, mid, n) ?: ""
+            listConcat (textBytesSlice(left, mid)) (textBytesSlice(right, wrapSub n mid))
 
-// The bytes of `text`, in order.
-textBytes text = bytesBefore(text, byteLength text, [])
+textBytes text = textBytesSlice(text, byteLength text)
 
-// Write exactly the bytes of `text`: `writeFile` turns each `\n` into `\r\n` on Windows (osprey#1019), which would
-// change every file the engine writes from what it hashed [EXEC-WORKSPACE] [DEPEND-OSPREY].
-writeExact(path, text) = writeFileBytes(path, textBytes text)
+// Write exactly the bytes of `text`: `writeFile` turns each `\n` into `\r\n` on Windows (osprey#1019), while POSIX
+// writes exact bytes directly [EXEC-WORKSPACE] [DEPEND-OSPREY].
+writeExactWith(windows, path, text) =
+    match windows
+        true => writeFileBytes(path, textBytes text)
+        false => writeFile(path, text)
+
+writeExact(path, text) = writeExactWith(onWindows (), path, text)
 
 writeAt(pathRes, text) =
     use path <- andThen pathRes

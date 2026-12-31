@@ -275,8 +275,8 @@ doubled(s, times) =
         true => s
         false => doubled("${s}${s}", wrapSub times 1)
 
-writesExactly(path, text) =
-    succeeds (writeExact(path, text))
+writesExactly(windows, path, text) =
+    succeeds (writeExactWith(windows, path, text))
     expect (fileSize path ?: -1) (byteLength text)
     expect (readFile path ?: "unreadable") text
     expect (fileHash path) (sha256Bytes (textBytes text))
@@ -287,8 +287,9 @@ checkExactWrites base =
     line = "a\r\nb\né\n"
     expect (byteLength line) 8
     expect (textBytes line) [97, 13, 10, 98, 10, 195, 169, 10]
-    expect (bytesBefore("", 0, [7])) [7]
-    forEachList ["", "\n", line, "no line end", doubled(line, 12)] (\t => writesExactly("${base}/out.txt", t))
+    expect (chunkBytes("", 0, 0, [7])) [7]
+    forEachList ["", "\n", line, "no line end", "a${doubled("é", 6)}", doubled(line, 12)] (\t => writesExactly(true, "${base}/out.txt", t))
+    writesExactly(false, "${base}/out.txt", doubled(line, 12))
     expect (fileSize "${base}/out.txt" ?: -1) 32768
     real = canonical base ?: base
     succeeds (writePlainInVerified(real, "events.jsonl", "{}\n{}\n"))
