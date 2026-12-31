@@ -46,17 +46,30 @@ scripts/stamp-version.py v9.8.7 "$stamp"
 [ "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["product"]["version"])' "$stamp/shipwright.json")" = 9.8.7 ] || { echo "shipwright.json was not stamped"; exit 1; }
 ! scripts/stamp-version.py v9.8.8 "$stamp" > /dev/null 2>&1 || { echo "stamp-version.py stamped a stamped tree"; exit 1; }
 
-echo "==> The Homebrew formula names each archive of SHA256SUMS with its own checksum, or fails [RELEASE-HOMEBREW]"
-mac=$(printf 'a%.0s' {1..64}) linux=$(printf 'b%.0s' {1..64})
-printf '%s  mutantkit-9.8.7-darwin-arm64.tar.gz\n%s  mutantkit-9.8.7-linux-x64.tar.gz\n' "$mac" "$linux" > "$cases/sums"
-formula=$(scripts/homebrew-formula.sh v9.8.7 "$cases/sums")
+echo "==> The Homebrew formula and the Scoop manifest name each archive of SHA256SUMS with its own checksum, or fail [RELEASE-HOMEBREW] [RELEASE-SCOOP]"
+mac=$(printf 'a%.0s' {1..64}) linux=$(printf 'b%.0s' {1..64}) windows=$(printf 'c%.0s' {1..64})
+printf '%s  mutantkit-9.8.7-darwin-arm64.tar.gz\n%s  mutantkit-9.8.7-linux-x64.tar.gz\n%s  mutantkit-9.8.7-win32-x64.tar.gz\n' "$mac" "$linux" "$windows" > "$cases/sums"
+formula=$(scripts/package-manifest.sh homebrew v9.8.7 "$cases/sums")
 for pair in "darwin-arm64 $mac" "linux-x64 $linux"; do
   grep -qF "sha256 \"${pair#* }\"" <<< "$(grep -A1 "download/v9.8.7/mutantkit-9.8.7-${pair% *}.tar.gz\"" <<< "$formula")" || { echo "the formula has the wrong checksum for ${pair% *}"; exit 1; }
 done
+grep -qF '%w[mutantkit mutantkit-python mutantkit-ospreyast mutantkit-antt]' <<< "$formula" || { echo "the formula does not test every program"; exit 1; }
+scoop=$(scripts/package-manifest.sh scoop v9.8.7 "$cases/sums")
+python3 -c '
+import json, sys
+m = json.loads(sys.argv[1]); a = m["architecture"]["64bit"]
+assert m["version"] == "9.8.7", m
+assert a["url"] == "https://github.com/Nimblesite/mutantkit/releases/download/v9.8.7/mutantkit-9.8.7-win32-x64.tar.gz", a
+assert a["hash"] == sys.argv[2] and a["extract_dir"] == "mutantkit-9.8.7-win32-x64", a
+assert m["bin"] == ["mutantkit.exe", "mutantkit-python.exe", "mutantkit-ospreyast.exe", "mutantkit-antt.exe"], m
+' "$scoop" "$windows" || { echo "the Scoop manifest is wrong"; exit 1; }
 head -1 "$cases/sums" > "$cases/sums-one"
 cat "$cases/sums" "$cases/sums" > "$cases/sums-twice"
-for sums in sums-one sums-twice; do ! scripts/homebrew-formula.sh v9.8.7 "$cases/$sums" > /dev/null 2>&1 || { echo "homebrew-formula.sh accepted $sums"; exit 1; }; done
-! scripts/homebrew-formula.sh 9.8.7 "$cases/sums" > /dev/null 2>&1 || { echo "homebrew-formula.sh accepted a tag without v"; exit 1; }
+for kind in homebrew scoop; do
+  for sums in sums-one sums-twice; do ! scripts/package-manifest.sh $kind v9.8.7 "$cases/$sums" > /dev/null 2>&1 || { echo "package-manifest.sh $kind accepted $sums"; exit 1; }; done
+  ! scripts/package-manifest.sh $kind 9.8.7 "$cases/sums" > /dev/null 2>&1 || { echo "package-manifest.sh $kind accepted a tag without v"; exit 1; }
+done
+! scripts/package-manifest.sh winget v9.8.7 "$cases/sums" > /dev/null 2>&1 || { echo "package-manifest.sh accepted an unknown package manager"; exit 1; }
 fails() { printf '%s\n' "$2" > "$cases/$1"; ! python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral passed $1: $2"; exit 1; }; }
 passes() { printf '%s\n' "$2" > "$cases/$1"; python3 scripts/check-neutral.py "$cases/$1" > /dev/null || { echo "check-neutral failed $1: $2"; exit 1; }; }
 fails type.td 'type DartMutant { x: Int }'

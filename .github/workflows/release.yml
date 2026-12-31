@@ -1,5 +1,6 @@
 # A tag vX.Y.Z, pushed or made by a manual start of this workflow on main [RELEASE-DISPATCH], on a commit CI passed becomes a GitHub release: the
-# programs for macOS and Linux [RELEASE-PACKAGE], the Lean check [PROVER-BINARY] and a signed SHA256SUMS over them. Nothing that is built is kept in git [REPO-NO-ARTIFACTS].
+# programs for macOS and Linux [RELEASE-PACKAGE], the Lean check [PROVER-BINARY] and a signed SHA256SUMS over them, then the Homebrew formula
+# of that release [RELEASE-HOMEBREW]. Nothing that is built is kept in git [REPO-NO-ARTIFACTS].
 name: Release
 
 on:
@@ -120,3 +121,52 @@ jobs:
       - run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # [RELEASE-HOMEBREW] The formula is written from the signed SHA256SUMS of the
+  # release just made, and pushed to the tap with the org's BREW_SCOOP_PAT; a missing token fails.
+  publish:
+    name: Publish to ${{ matrix.manager }}
+    needs: release
+    strategy:
+      matrix:
+        include:
+          - { manager: homebrew, repository: Nimblesite/homebrew-tap, file: Formula/mutantkit.rb }
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Check the signed SHA256SUMS of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir sums --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
+          cosign verify-blob --bundle sums/SHA256SUMS.sigstore.json --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" sums/SHA256SUMS
+      - name: Check the token
+        env:
+          TOKEN: ${{ secrets.BREW_SCOOP_PAT }}
+        run: '[ -n "$TOKEN" ] || { echo "::error::BREW_SCOOP_PAT is not shared with this repository, so ${{ matrix.repository }} cannot be updated"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.repository }}
+          token: ${{ secrets.BREW_SCOOP_PAT }}
+          path: target
+      - name: Write and push ${{ matrix.file }}
+        env:
+          MANAGER: ${{ matrix.manager }}
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir -p "target/$(dirname "$FILE")"
+          scripts/package-manifest.sh "$MANAGER" "$GITHUB_REF_NAME" sums/SHA256SUMS > "target/$FILE"
+          cd target
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$FILE"
+          if git diff --cached --quiet; then echo "$FILE already describes $GITHUB_REF_NAME"; exit 0; fi
+          git commit -m "mutantkit ${GITHUB_REF_NAME#v}"
+          git push
