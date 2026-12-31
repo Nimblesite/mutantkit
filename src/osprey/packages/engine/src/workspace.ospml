@@ -25,9 +25,37 @@ entryName entry =
 hasSuffix(suffixes, path) =
     foldList suffixes false (\(found, s) => found || endsWith(path, s))
 
+// The folders of a PATH value, in order: `;` between them on Windows, `:` elsewhere.
+pathDirs(windows, value) =
+    sep = match windows
+        true => ";"
+        false => ":"
+    filterList (split(value, sep) ?: []) (\d => d != "")
+
+// The first `<dir>/<name>` that is a file, along `dirs` in order, or `name` itself when none is.
+keepFirstFile(hit, candidate) =
+    match hit == "" && (pathKind candidate ?: "") == "file"
+        true => candidate
+        false => hit
+
+firstOnPath(dirs, name) =
+    found = foldList dirs "" (\(hit, d) => keepFirstFile(hit, "${d}/${name}"))
+    match found == ""
+        true => name
+        false => found
+
+// Windows starts a bare program name from System32 before PATH, where `find.exe` is another tool, so the engine walks
+// PATH itself there and finds the tool the user's shell would [DEPEND-OSPREY].
+toolOn(windows, pathValue, program) =
+    match windows
+        true => firstOnPath(pathDirs(true, pathValue), "${program}.exe")
+        false => program
+
+onWindows () = (env "OS" ?: "") == "Windows_NT"
+
 // Run a system tool; its output without the line end, or its complaint.
 toolOutput(program, args) =
-    use run <- andThen (runArgv(program, args, ""))
+    use run <- andThen (runArgv(toolOn(onWindows (), env "PATH" ?: "", program), args, ""))
     code = runStatus run ?: -1
     out = runStdout run ?: ""
     why = runStderr run ?: ""
@@ -93,7 +121,7 @@ nextFileSecond(prevSec, nowSec) = wrapAdd (max prevSec nowSec) 1
 writeWithFreshMtime(ws, rel, text, minPrevSec) =
     use path <- andThen (plainWorkspacePath(ws.root, rel))
     prev = max minPrevSec (fileMtimeSec path)
-    use _ <- andThen (writeFile(path, text))
+    use _ <- andThen (writeExact(path, text))
     now = max (fileMtimeSec path) (intDiv (nowUnixMillis ()) 1000)
     next = nextFileSecond(prev, now)
     use touchPath <- andThen (plainWorkspacePath(ws.root, rel))

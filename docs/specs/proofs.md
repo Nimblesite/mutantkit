@@ -272,7 +272,7 @@ Every definition that the passing theorems reach is changed in one place at a ti
 
 ### Nothing that somebody else compiled is judged [PROVER-REBUILT]
 
-A lemma file can run code while Lean compiles it, and put other code in the place of what ships. So `scripts/rebuild.sh` compiles the code, the libraries and the proof again from their sources, each behind walls: it reaches the modules that it stands on, read-only, and its own output, and no other file, process or network. That needs Linux with `unshare`.
+A lemma file can run code while Lean compiles it, and put other code in the place of what ships. So `scripts/rebuild.sh` compiles the code, the libraries and the proof again from their sources, each behind walls: it reaches the modules that it stands on, read-only, and its own output, and no other file, process or network. On Linux that takes `unshare`. On macOS it takes the system's own sandbox, where Lean can start no program at all. `scripts/check-walls.sh` tries nine ways out: without the walls every one works, behind them none does.
 
 - **Refused:** a source that does not compile there.
 - **No verdict:** a module whose source nobody shows.
@@ -354,11 +354,13 @@ People read the source, and Lean checks what it compiled. A file can make the tw
 
 A module that the proofs stand on, and that is neither Lean's own nor the code, has to be named with its source. The refusal is one line, `SOURCE<TAB>module<TAB>why`, and nothing in the file is a proof.
 
-A check that crashes, takes over two minutes for one theorem or needs six gigabytes saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through. The other theorems go on.
+### A check that ran out saw nothing [PROVER-MEMORY]
+
+On Linux the system limits the memory of each program. macOS has no such limit, so there each program watches its own. A check that crashes, takes over two minutes for one theorem or needs six gigabytes saw nothing. Its theorem is refused with `no answer`: that is neither a break that was caught nor one that got through. The other theorems go on.
 
 ## The ready-built check [PROVER-BINARY]
 
-A release holds the check on Lean proofs ready to run, `mutantkit-crush-<version>-<platform>.tar.gz`, and its SHA-256 beside it. No release has it yet: Osprey's CI builds it from a pinned commit, and will pin the version and its checksum once there is one. It needs the pinned Lean on `PATH`, because the programs load the proofs with Lean's own libraries. `crush.sh` refuses any other version.
+A release holds the check on Lean proofs ready to run, `mutantkit-crush-<version>-<platform>.tar.gz`, and its SHA-256 beside it. The platforms are `linux-x86_64` and `darwin-arm64`, and CI judges the same planted, fake and withdrawn proofs on both. It needs the pinned Lean on `PATH`, because the programs load the proofs with Lean's own libraries. `crush.sh` refuses any other version.
 
 The programs are compiled from `src/lean`, which holds the whole judge. Interpreted, Lean spends most of a run on reading them. `scripts/release-crusher.sh` packs them, unpacks the archive again and tries it on `x = x` and on an honest theorem. CI does the same on every change, so a release cannot be the first time.
 

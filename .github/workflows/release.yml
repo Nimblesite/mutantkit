@@ -1,5 +1,6 @@
 # A tag vX.Y.Z, pushed or made by a manual start of this workflow on main [RELEASE-DISPATCH], on a commit CI passed becomes a GitHub release: the
-# programs for macOS and Linux [RELEASE-PACKAGE], the Lean check [PROVER-BINARY] and a signed SHA256SUMS over them. Nothing that is built is kept in git [REPO-NO-ARTIFACTS].
+# programs for macOS, Linux and Windows [RELEASE-PACKAGE], the Lean check [PROVER-BINARY] and a signed SHA256SUMS over them, then the
+# Homebrew formula [RELEASE-HOMEBREW] and the Scoop manifest [RELEASE-SCOOP] of that release. Nothing that is built is kept in git [REPO-NO-ARTIFACTS].
 name: Release
 
 on:
@@ -55,16 +56,23 @@ jobs:
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=completed" -q '[.workflow_runs[].conclusion] | index("success")')
           [ -n "$passed" ] && [ "$passed" != null ] || { echo "::error::CI has not passed on $GITHUB_SHA"; exit 1; }
 
-  # [RELEASE-PACKAGE] The programs of each platform, and on Linux the Lean check [PROVER-BINARY], each tried after it is
-  # packed and attested before it is uploaded.
+  # [RELEASE-PACKAGE] The programs of each platform and the Lean check [PROVER-BINARY], each tried after it is
+  # packed and attested before it is uploaded. Windows builds in MSYS2's UCRT64 with its clang, as Osprey's own CI
+  # does, is tried again outside MSYS2, and has no Lean check: the pinned Lean has no Windows build.
   build:
     name: Pack (${{ matrix.os }})
     needs: gate
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        include:
+          - { os: ubuntu-24.04, shell: bash }
+          - { os: macos-15, shell: bash }
+          - { os: windows-2025, shell: "msys2 {0}" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     permissions:
       contents: read
       id-token: write
@@ -73,9 +81,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: >-
+            diffutils
+            perl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-clang
+      - if: runner.os == 'Windows'
+        run: echo "OSPREY_CC=$(cygpath -m /ucrt64/bin/clang.exe)" >> "$GITHUB_ENV"
       - run: scripts/stamp-version.py "$GITHUB_REF_NAME"
       - run: scripts/package.sh release
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Windows'
+        name: Run the programs with no MSYS2 on PATH, as Scoop does
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          $want = $env:GITHUB_REF_NAME.Substring(1)
+          tar -xzf (Get-ChildItem release\*.tar.gz).FullName -C $env:RUNNER_TEMP
+          $dir = (Get-ChildItem "$env:RUNNER_TEMP\mutantkit-$want-win32-x64").FullName
+          foreach ($p in 'mutantkit', 'mutantkit-python', 'mutantkit-ospreyast', 'mutantkit-antt') {
+            $says = & "$dir\$p.exe" --version
+            if ($LASTEXITCODE -ne 0 -or $says -ne "$p $want") { Write-Error "$p.exe says '$says' ($LASTEXITCODE)"; exit 1 }
+          }
+      - if: runner.os != 'Windows'
         run: scripts/release-crusher.sh release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -105,7 +137,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd release && sha256sum -- *.tar.gz > SHA256SUMS && [ "$(wc -l < SHA256SUMS)" -eq 3 ])
+          (cd release && sha256sum -- *.tar.gz > SHA256SUMS && [ "$(wc -l < SHA256SUMS)" -eq 5 ])
           cosign sign-blob --yes --bundle release/SHA256SUMS.sigstore.json release/SHA256SUMS
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
 
@@ -121,3 +153,53 @@ jobs:
       - run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # [RELEASE-HOMEBREW] [RELEASE-SCOOP] The formula and the manifest are written from the signed SHA256SUMS of the
+  # release just made, and pushed to the tap and the bucket with the org's BREW_SCOOP_PAT; a missing token fails.
+  publish:
+    name: Publish to ${{ matrix.manager }}
+    needs: release
+    strategy:
+      matrix:
+        include:
+          - { manager: homebrew, repository: Nimblesite/homebrew-tap, file: Formula/mutantkit.rb }
+          - { manager: scoop, repository: Nimblesite/scoop-bucket, file: bucket/mutantkit.json }
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Check the signed SHA256SUMS of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir sums --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
+          cosign verify-blob --bundle sums/SHA256SUMS.sigstore.json --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" sums/SHA256SUMS
+      - name: Check the token
+        env:
+          TOKEN: ${{ secrets.BREW_SCOOP_PAT }}
+        run: '[ -n "$TOKEN" ] || { echo "::error::BREW_SCOOP_PAT is not shared with this repository, so ${{ matrix.repository }} cannot be updated"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.repository }}
+          token: ${{ secrets.BREW_SCOOP_PAT }}
+          path: target
+      - name: Write and push ${{ matrix.file }}
+        env:
+          MANAGER: ${{ matrix.manager }}
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir -p "target/$(dirname "$FILE")"
+          scripts/package-manifest.sh "$MANAGER" "$GITHUB_REF_NAME" sums/SHA256SUMS > "target/$FILE"
+          cd target
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$FILE"
+          if git diff --cached --quiet; then echo "$FILE already describes $GITHUB_REF_NAME"; exit 0; fi
+          git commit -m "mutantkit ${GITHUB_REF_NAME#v}"
+          git push

@@ -80,9 +80,36 @@ plainWritableInFolder(dir, name) =
     use realDir <- andThen (canonical dir)
     plainWritableAtReal(realDir, name, notPlainInFolder)
 
+// Append the bytes of `chunk` in `[i, n)` to `acc`.
+chunkBytes(chunk, i, n, acc) =
+    match i >= n
+        true => acc
+        false => chunkBytes(chunk, wrapAdd i 1, n, listAppend acc (byteAt chunk i ?: 0))
+
+// The bytes of `text`, in order: split recursively so `byteAt` (osprey#800) only scans tiny slices.
+textBytesSlice(text, n) =
+    match n <= 64
+        true => chunkBytes(text, 0, n, [])
+        false =>
+            mid = intDiv n 2
+            left = substring(text, 0, mid) ?: ""
+            right = substring(text, mid, n) ?: ""
+            listConcat (textBytesSlice(left, mid)) (textBytesSlice(right, wrapSub n mid))
+
+textBytes text = textBytesSlice(text, byteLength text)
+
+// Write exactly the bytes of `text`: `writeFile` turns each `\n` into `\r\n` on Windows (osprey#1019), while POSIX
+// writes exact bytes directly [EXEC-WORKSPACE] [DEPEND-OSPREY].
+writeExactWith(windows, path, text) =
+    match windows
+        true => writeFileBytes(path, textBytes text)
+        false => writeFile(path, text)
+
+writeExact(path, text) = writeExactWith(onWindows (), path, text)
+
 writeAt(pathRes, text) =
     use path <- andThen pathRes
-    writeFile(path, text)
+    writeExact(path, text)
 
 writePlainInFolder(dir, name, text) = writeAt(plainWritableInFolder(dir, name), text)
 
@@ -111,14 +138,24 @@ writableTargetMode path =
                 true => Error(message = "run folder file `${lastSegment path}` is read-only")
                 false => Success(value = path)
 
+// Windows refuses a rename for a moment while a scanner holds the file just written (osprey#1020), so a refused
+// rename is tried `tries` times, 100 ms apart [REPORT-EVENTS] [DEPEND-OSPREY].
+renameSettled(from, to, tries) =
+    res = renamePath(from, to)
+    match isResultOk res || tries <= 1
+        true => res
+        false =>
+            _ = sleep 100
+            renameSettled(from, to, wrapSub tries 1)
+
 // Write `text` to a sibling `.tmp` file in verified `realDir` and rename over `name` so a kill mid-write never leaves
 // a truncated file, while preserving symlink and read-only refusals [SAFETY-SOURCE-UNTOUCHED] [REPORT-EVENTS].
 writePlainAtomicInVerified(realDir, name, text) =
     use target <- andThen (verifiedWritable(realDir, name))
     use _ <- andThen (writableTargetMode target)
     use tmp <- andThen (plainWritableAtReal(realDir, "${name}.tmp", notPlainInFolder))
-    use _ <- andThen (writeFile(tmp, text))
-    renamePath(tmp, target)
+    use _ <- andThen (writeExact(tmp, text))
+    renameSettled(tmp, target, 10)
 
 readPlainInVerified(realDir, name) = readAt (plainExistingInVerified(realDir, name))
 

@@ -469,7 +469,7 @@ def pages : Nat := 2000000
 
 /-- Lean's kernel can take for ever over one 64-bit number, and nothing inside this program can stop it. So a theorem that takes
 twice its time, or all the memory, ends the program, and whoever started it goes on with the theorems that are left. `since` holds
-when the check of the present one began. Only Linux says how much memory a program holds. -/
+when the check of the present one began. On macOS `scripts/build-crusher.sh` puts the watch over memory into each program. -/
 partial def watch (since : IO.Ref Nat) : IO Unit := do
   IO.sleep 250
   let held := (← (IO.FS.readFile "/proc/self/statm").toBaseIO).toOption.bind fun line => (line.splitOn " ")[1]?.bind (·.toNat?)

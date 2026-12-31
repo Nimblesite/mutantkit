@@ -63,7 +63,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [theorems, planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, Fakes, ChecksOff, release]
+        part: [theorems, planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, FakesA, FakesB, ChecksOff, release]
+    env:
+      MUTANTKIT_LEAN_CACHE: .cache/lean
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/lean
+          key: lean-${{ runner.os }}-${{ hashFiles('scripts/pins') }}
+      - run: make _proofs PART=${{ matrix.part }}
+
+  # The Lean check has to say the same on a Mac, where its walls and its watch over memory are others [PROVER-REBUILT] [PROVER-MEMORY].
+  proofs-mac:
+    name: "Cross-OS: macOS proofs (${{ matrix.part }})"
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [planted, ArcCountProofs, DeadlineRulesProofs, GpuFaultRulesProofs, PositivityProofs, TypeRulesProofs, PlantedA, PlantedB, PlantedC, PlantedD, PlantedE, FakesA, FakesB, release]
     env:
       MUTANTKIT_LEAN_CACHE: .cache/lean
     steps:
@@ -167,7 +188,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [scope, analyze, proofs, build, test-osprey, test-roundtrip, coverage, macos]
+    needs: [scope, analyze, proofs, proofs-mac, build, test-osprey, test-roundtrip, coverage, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

@@ -116,7 +116,7 @@ FAKE asserts_true: it still passes when the code is taken away</code></pre>
         <p class="mk-prose">If the test command reports in the TAP format, MutantKit looks up the test by its name. Otherwise it goes by the exit code of the command, so give it a command that runs that one test.</p>
 
         <h2 class="mk-heading" id="fake-proof">Fake check: a proof</h2>
-        <p class="mk-prose">For Lean 4.25.0 proofs on Linux, unpack <code>mutantkit-crush</code> from the <a href="https://github.com/Nimblesite/mutantkit/releases/latest">latest release</a> and pass its <code>crush.sh</code> as the judge, by its full path:</p>
+        <p class="mk-prose">For Lean 4.25.0 proofs on macOS arm64 or Linux x64, unpack <code>mutantkit-crush</code> from the <a href="https://github.com/Nimblesite/mutantkit/releases/latest">latest release</a> and pass its <code>crush.sh</code> as the judge, by its full path:</p>
         <pre><code>mutantkit fake-check &lt;project&gt; &lt;Theorem.name&gt; \
   --judge /opt/mutantkit-crush/crush.sh &lt;Proofs&gt; &lt;Code&gt;=&lt;Code.lean&gt; --source &lt;Proofs.lean&gt;
 

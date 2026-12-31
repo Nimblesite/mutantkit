@@ -63,6 +63,8 @@ trap 'rm -rf "$work"' EXIT
 export LEAN_PATH=$kit/lib:${LEAN_PATH:-}
 # A statement about compiled code nests deeper than the stack that a thread starts with.
 ulimit -s 512000 2> /dev/null || ulimit -s "$(ulimit -Hs)" 2> /dev/null || true
+# macOS takes DYLD_LIBRARY_PATH away from whatever its own programs start, xargs among them, unless `env` says it again.
+libraries=(env "DYLD_LIBRARY_PATH=$DYLD_LIBRARY_PATH")
 crush() { "$kit/bin/crush" "$proofs" "$code" "$@"; }
 
 write_events() {
@@ -191,7 +193,7 @@ mixes() {
   while [ -s "$at/left" ]; do
     ended=0
     # One statement can count so far that it fills the machine, and then the other files get no verdict either.
-    tr '\n' '\0' < "$at/left" | (ulimit -v "$most" 2> /dev/null || true; exec xargs -0 "$kit/bin/breaks" --mixes "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}") > "$at/one" 2> "$at/one.err" || ended=$?
+    tr '\n' '\0' < "$at/left" | (ulimit -v "$most" 2> /dev/null || true; export MUTANTKIT_MEMORY=$most; exec xargs -0 "${libraries[@]}" "$kit/bin/breaks" --mixes "$([ -n "$family" ] && echo full || echo brief)" "$proofs" "${code//,/;}") > "$at/one" 2> "$at/one.err" || ended=$?
     cat "$at/one" >> "$at/mixes"
     cat "$at/one.err" >> "$at/mixes.err"
     [ "$ended" != 0 ] || break
@@ -432,8 +434,8 @@ if [ -s "$work/standing" ]; then
   running=()
   for ((share = 0; share < jobs; share++)); do
     # shellcheck disable=SC2016 # the words of the inner shell
-    { tr '\n' '\0' < "$work/standing" | xargs -0 bash -c 'status=0; "$0" "$@" || status=$?; [ "$status" -ne 3 ] && [ "$status" -lt 128 ] || { echo; echo STOPPED; status=0; }; exit "$status"' \
-      "$kit/bin/small" "full:$share/$jobs" "$proofs" "${code//,/;}"; } > "$work/small.$share" 2> "$work/small.err.$share" & running+=($!)
+    { tr '\n' '\0' < "$work/standing" | xargs -0 bash -c 'status=0; "$@" || status=$?; [ "$status" -ne 3 ] && [ "$status" -lt 128 ] || { echo; echo STOPPED; status=0; }; exit "$status"' \
+      bash "${libraries[@]}" "$kit/bin/small" "full:$share/$jobs" "$proofs" "${code//,/;}"; } > "$work/small.$share" 2> "$work/small.err.$share" & running+=($!)
   done
   for ((share = 0; share < jobs; share++)); do
     wait "${running[share]}" || { tail -3 "$work/small.err.$share" >&2; echo "the check of small changes did not run" >&2; exit 2; }

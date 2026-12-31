@@ -19,7 +19,7 @@ Process builtins (`#786`, `#787`, `#788`) and C FFI (`#795`, `#796`, `#798`) shi
 
 Core pipeline, safety, command runner, `list`/`run`/`report`, `elements-json` and `terminal` reporters, and conformance fixtures shipped in `v0.3.0`. Remaining:
 
-- [ ] Windows: an agent running on Windows makes `make _ci` pass there, then CI gains a Windows job ([CI-PHASES])
+- [ ] Windows: the released programs pack, find the fixture's survivors and run outside MSYS2 (`release.yml`); `make _ci` passing on Windows, then a Windows CI job, is left ([CI-PHASES])
 - [ ] The same path check on every configuration path, with [CONFIG-FILE]
 - [ ] `mutantkit.toml` replaces the arguments once a TOML decoder ships ([osprey#774](https://github.com/Nimblesite/osprey/issues/774), [CONFIG-FILE])
 - [ ] Proofs of splice, score and lifecycle in Osprey's proof kernel, with a floor file that only goes up ([PROOF-ENGINE]). Waits for [osprey#775](https://github.com/Nimblesite/osprey/issues/775): no theorem can name a package's functions yet

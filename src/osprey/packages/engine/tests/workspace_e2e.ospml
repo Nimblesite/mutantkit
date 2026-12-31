@@ -240,3 +240,67 @@ testCleanupAndUnicodePaths () =
     checkPackagesAndBatchCopy base
     checkSourceInBuildNamedFolders base
     finishCalcTest project
+
+// A system tool is found along PATH in order on Windows, where System32 would otherwise shadow it, and left to the
+// system elsewhere [DEPEND-OSPREY].
+// An empty folder `base` inside a fresh test project.
+freshBase base =
+    _ = resetProjectDir ()
+    forEachList [wsBase (), base] (\d => succeeds (makeDir d))
+
+checkToolResolution base =
+    dirs = ["${base}/tools-a", "${base}/tools-b", "${base}/tools-c"]
+    freshBase base
+    forEachList dirs (\d => succeeds (makeDir d))
+    succeeds (writeFile("${base}/tools-b/find.exe", ""))
+    succeeds (writeFile("${base}/tools-c/find.exe", ""))
+    succeeds (makeDir "${base}/tools-a/cp.exe")
+    expect (pathDirs(true, "C:\\Git\\usr\\bin;;C:\\Windows\\System32;")) ["C:\\Git\\usr\\bin", "C:\\Windows\\System32"]
+    expect (pathDirs(false, "/usr/local/bin::/usr/bin:")) ["/usr/local/bin", "/usr/bin"]
+    expect (pathDirs(true, "")) []
+    windowsPath = joinWith(dirs, ";")
+    expect (toolOn(true, windowsPath, "find")) "${base}/tools-b/find.exe"
+    expect (toolOn(true, windowsPath, "cp")) "cp.exe"
+    expect (toolOn(true, windowsPath, "stat")) "stat.exe"
+    expect (toolOn(true, "", "find")) "find.exe"
+    expect (toolOn(false, joinWith(dirs, ":"), "find")) "find"
+    expect (firstOnPath([], "find.exe")) "find.exe"
+    expect (onWindows ()) false
+    succeeds (removeTree base)
+
+testToolResolution () = checkToolResolution "${wsBase ()}/tools"
+
+doubled(s, times) =
+    match times <= 0
+        true => s
+        false => doubled("${s}${s}", wrapSub times 1)
+
+writesExactly(windows, path, text) =
+    succeeds (writeExactWith(windows, path, text))
+    expect (fileSize path ?: -1) (byteLength text)
+    expect (readFile path ?: "unreadable") text
+    expect (fileHash path) (sha256Bytes (textBytes text))
+
+// Every byte the engine writes is the byte it meant, line ends included, on every platform (osprey#1019).
+checkExactWrites base =
+    freshBase base
+    line = "a\r\nb\né\n"
+    expect (byteLength line) 8
+    expect (textBytes line) [97, 13, 10, 98, 10, 195, 169, 10]
+    expect (chunkBytes("", 0, 0, [7])) [7]
+    forEachList ["", "\n", line, "no line end", "a${doubled("é", 6)}", doubled(line, 12)] (\t => writesExactly(true, "${base}/out.txt", t))
+    writesExactly(false, "${base}/out.txt", doubled(line, 12))
+    expect (fileSize "${base}/out.txt" ?: -1) 32768
+    real = canonical base ?: base
+    succeeds (writePlainInVerified(real, "events.jsonl", "{}\n{}\n"))
+    expect (fileSize "${real}/events.jsonl" ?: -1) 6
+    succeeds (writePlainAtomicInVerified(real, "events.jsonl", "{}\n"))
+    expect (readFile "${real}/events.jsonl" ?: "") "{}\n"
+    expect (pathKind "${real}/events.jsonl.tmp" ?: "") "missing"
+    started = monotonicMillis ()
+    expect (isResultOk (renameSettled("${real}/absent", "${real}/events.jsonl", 3))) false
+    expect (wrapSub (monotonicMillis ()) started >= 200) true
+    expect (readFile "${real}/events.jsonl" ?: "") "{}\n"
+    succeeds (removeTree base)
+
+testExactWrites () = checkExactWrites "${wsBase ()}/exact"

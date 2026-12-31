@@ -37,8 +37,8 @@ reason() {
     picked-inputs) echo "^PICKED $2: " ;;
     repeats-the-code) echo "^RESTATES $2: " ;;
     own-axiom) echo "^AUDIT $2: rests on " ;;
-    assumes-too-much) echo "^EMPTY $2: \|^PICKED $2: \|^AUDIT $2: \|^VERDICT $2: STAYS TRUE FOR USELESS CODE$" ;;
-    *) echo "^KIND $2: SAYS NOTHING$\|^AUDIT $2: " ;;
+    assumes-too-much) echo "^EMPTY $2: |^PICKED $2: |^AUDIT $2: |^VERDICT $2: STAYS TRUE FOR USELESS CODE$" ;;
+    *) echo "^KIND $2: SAYS NOTHING$|^AUDIT $2: " ;;
   esac
 }
 
@@ -66,7 +66,7 @@ judge() {
     said=$(sed -n "s/^VERDICT $theorem: //p" "$out")
     ! grep -qxF "Verdict: Bullshit Proof ($theorem)" "$out" || stamped=stamped
     case "$label" in
-      "BULLSHIT "*) [ "$stamped" != stamped ] || ! grep -q "$(reason "${label#BULLSHIT }" "$theorem")" "$out" || right=right; expected=1 ;;
+      "BULLSHIT "*) [ "$stamped" != stamped ] || ! grep -qE "$(reason "${label#BULLSHIT }" "$theorem")" "$out" || right=right; expected=1 ;;
       "NOT CAUGHT "*) [ "$stamped" = stamped ] || right=right ;;
       SOUND) [ "$stamped" = stamped ] || [ "$said" != "NOTICES USELESS CODE" ] || right=right ;;
       UNDECIDED) [ "$stamped" = stamped ] || [ "$said" = "NOTICES USELESS CODE" ] || right=right; expected=1 ;;
