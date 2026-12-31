@@ -26,6 +26,9 @@ for program in $programs; do
   "$osprey" build "src/osprey/packages/${program%%:*}/cli" --memory=arc --warnings-as-errors -o "$work/pack/$name/${program##*:}$exe"
 done
 cp LICENSE NOTICE.md "$work/pack/$name/"
+# Windows loads a program's DLLs from its own folder first, so the MinGW runtime the programs link goes beside them.
+[ -z "$exe" ] || for f in "$work/pack/$name"/*.exe; do ldd "$f"; done | awk '$3 ~ /\/ucrt64\// { print $3 }' | LC_ALL=C sort -u |
+  while read -r dll; do cp -- "$dll" "$work/pack/$name/"; done
 tar -czf "$out/$name.tar.gz" -C "$work/pack" "$name"
 
 tar -xzf "$out/$name.tar.gz" -C "$work/try"
