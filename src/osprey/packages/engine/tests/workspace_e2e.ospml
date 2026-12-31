@@ -240,3 +240,28 @@ testCleanupAndUnicodePaths () =
     checkPackagesAndBatchCopy base
     checkSourceInBuildNamedFolders base
     finishCalcTest project
+
+// A system tool is found along PATH in order on Windows, where System32 would otherwise shadow it, and left to the
+// system elsewhere [DEPEND-OSPREY].
+checkToolResolution base =
+    dirs = ["${base}/tools-a", "${base}/tools-b", "${base}/tools-c"]
+    _ = resetProjectDir ()
+    forEachList [wsBase (), base] (\d => succeeds (makeDir d))
+    forEachList dirs (\d => succeeds (makeDir d))
+    succeeds (writeFile("${base}/tools-b/find.exe", ""))
+    succeeds (writeFile("${base}/tools-c/find.exe", ""))
+    succeeds (makeDir "${base}/tools-a/cp.exe")
+    expect (pathDirs(true, "C:\\Git\\usr\\bin;;C:\\Windows\\System32;")) ["C:\\Git\\usr\\bin", "C:\\Windows\\System32"]
+    expect (pathDirs(false, "/usr/local/bin::/usr/bin:")) ["/usr/local/bin", "/usr/bin"]
+    expect (pathDirs(true, "")) []
+    windowsPath = joinWith(dirs, ";")
+    expect (toolOn(true, windowsPath, "find")) "${base}/tools-b/find.exe"
+    expect (toolOn(true, windowsPath, "cp")) "cp.exe"
+    expect (toolOn(true, windowsPath, "stat")) "stat.exe"
+    expect (toolOn(true, "", "find")) "find.exe"
+    expect (toolOn(false, joinWith(dirs, ":"), "find")) "find"
+    expect (firstOnPath([], "find.exe")) "find.exe"
+    expect (onWindows ()) false
+    succeeds (removeTree base)
+
+testToolResolution () = checkToolResolution "${wsBase ()}/tools"
