@@ -293,6 +293,13 @@ checkExactWrites base =
     real = canonical base ?: base
     succeeds (writePlainInVerified(real, "events.jsonl", "{}\n{}\n"))
     expect (fileSize "${real}/events.jsonl" ?: -1) 6
+    succeeds (writePlainAtomicInVerified(real, "events.jsonl", "{}\n"))
+    expect (readFile "${real}/events.jsonl" ?: "") "{}\n"
+    expect (pathKind "${real}/events.jsonl.tmp" ?: "") "missing"
+    started = monotonicMillis ()
+    expect (isResultOk (renameSettled("${real}/absent", "${real}/events.jsonl", 3))) false
+    expect (wrapSub (monotonicMillis ()) started >= 200) true
+    expect (readFile "${real}/events.jsonl" ?: "") "{}\n"
     succeeds (removeTree base)
 
 testExactWrites () = checkExactWrites "${wsBase ()}/exact"

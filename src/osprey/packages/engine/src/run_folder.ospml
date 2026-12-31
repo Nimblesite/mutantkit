@@ -126,6 +126,16 @@ writableTargetMode path =
                 true => Error(message = "run folder file `${lastSegment path}` is read-only")
                 false => Success(value = path)
 
+// Windows refuses a rename for a moment while a scanner holds the file just written (osprey#1020), so a refused
+// rename is tried `tries` times, 100 ms apart [REPORT-EVENTS] [DEPEND-OSPREY].
+renameSettled(from, to, tries) =
+    res = renamePath(from, to)
+    match isResultOk res || tries <= 1
+        true => res
+        false =>
+            _ = sleep 100
+            renameSettled(from, to, wrapSub tries 1)
+
 // Write `text` to a sibling `.tmp` file in verified `realDir` and rename over `name` so a kill mid-write never leaves
 // a truncated file, while preserving symlink and read-only refusals [SAFETY-SOURCE-UNTOUCHED] [REPORT-EVENTS].
 writePlainAtomicInVerified(realDir, name, text) =
@@ -133,7 +143,7 @@ writePlainAtomicInVerified(realDir, name, text) =
     use _ <- andThen (writableTargetMode target)
     use tmp <- andThen (plainWritableAtReal(realDir, "${name}.tmp", notPlainInFolder))
     use _ <- andThen (writeExact(tmp, text))
-    renamePath(tmp, target)
+    renameSettled(tmp, target, 10)
 
 readPlainInVerified(realDir, name) = readAt (plainExistingInVerified(realDir, name))
 
