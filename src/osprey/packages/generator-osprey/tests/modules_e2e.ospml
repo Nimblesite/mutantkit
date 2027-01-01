@@ -23,12 +23,20 @@ namesFixture () =
 namesExpected () =
     rowsOf ["core/arithmetic.swap|*->/|+->-|-->+", "core/literal.integer|0->1|1->0|1->2|2->0|2->1|2->3|3->0|3->1|3->2|3->4|6->0|6->1|6->5|6->7|8->0|8->1|8->7|8->9|9->0|9->1|9->10|9->8", "core/arithmetic.remove|Kinds::bump n * 2->2|Kinds::bump n * 2->Kinds::bump n|n + 6->6|n + 6->n|perform Clock.now 9 + 1->(perform Clock.now 9)|perform Clock.now 9 + 1->1|step - 8->8|step - 8->step"]
 
+// The default flavor's record inside a hole: its `}` is not the hole's. A scan that stops
+// there takes the escaped quote for a string that opens, and loses the code after it.
+holeFixture () =
+    "type Cell = { size: int }\nfn pick(cell: Cell, text: string) -> string = text\nfn cost(n: string) -> bool = \"${dollar ()}{pick(cell: Cell { size: 1 }, text: \"y\\\"3\")} - 1\" == n\nfn big(n: int) -> bool = n > 6\n"
+
+holeExpected () = rowsOf ["core/arithmetic.swap", "core/literal.integer|6->0|6->1|6->5|6->7"]
+
 testCodeInModules () =
     compiler = pinnedCompiler ()
     dir = freshDir "modules"
     inModules = rowsHold(compiler, dir, "ml", "price.ospml", "osprey-ml", moduleFixture (), moduleExpected ())
     _ = rowsHold(compiler, dir, "ml", "words.ospml", "osprey-ml", wordsFixture (), wordsExpected ())
     _ = rowsHold(compiler, dir, "ml", "names.ospml", "osprey-ml", namesFixture (), namesExpected ())
+    _ = rowsHold(compiler, dir, "default", "hole.osp", "osprey", holeFixture (), holeExpected ())
     // Both operands of one swap: `price` and `cut` are used once each, and nothing in a comment, a text or a type is touched.
     expect (listLength inModules) 12
     expect (listLength (filterList inModules (\m => m.original == "9"))) 0
