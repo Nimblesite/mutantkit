@@ -11,7 +11,7 @@ moduleExpected () =
 // the rest of a list, `try`, a negative number, a record update and a field of one, and a word that only the other
 // flavor keeps for itself.
 wordsFixture () =
-    "type Cell =\n    fn : int\n\nheld r = match r\n    Success found => found - 1\n    Error _ => -5\n\ntail xs = match xs\n    [_first, ...rest] => rest\n    _ => []\n\npart b = try (7 % b) ?: 0\n\nmoved cell = cell(fn = cell.fn - 3)\n\neach (cells, fn) = mapList cells (\\_ => fn - 4)\n\ncost n = \"${dollar ()}5 ${dollar ()}{Cell { fn: 1 }}\" == n && n > 6\n"
+    "type Cell =\n    fn : int\n\nheld r = match r\n    Success found => found - 1\n    Error _ => -5\n\ntail xs = match xs\n    [_first, ...rest] => rest\n    _ => []\n\npart b = try (7 % b) ?: 0\n\nmoved cell = cell(fn = cell.fn - 3)\n\neach (cells, fn) = mapList cells (\\_ => fn - 4)\n\ncost n = \"${dollar ()}5 ${dollar ()}{Cell(fn = 1)}\" == n && n > 6\n"
 
 wordsExpected () =
     rowsOf ["core/arithmetic.swap|%->*|-->+", "core/literal.integer|0->1|1->0|1->2|3->0|3->1|3->2|3->4|4->0|4->1|4->3|4->5|5->0|5->1|5->4|5->6|6->0|6->1|6->5|6->7|7->0|7->1|7->6|7->8", "core/arithmetic.remove|7 % b->7|7 % b->b|cell.fn - 3->3|cell.fn - 3->cell.fn|fn - 4->4|fn - 4->fn|found - 1->1|found - 1->found"]

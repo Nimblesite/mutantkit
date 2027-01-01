@@ -1,6 +1,6 @@
 # Osprey gaps and temporary workarounds
 
-Live tracker of compiler and runtime gaps in the pinned Osprey release (`0.51.2`, [DEPEND-OSPREY-PIN]) and the temporary workarounds keeping MutantKit working until each issue ships ([DEPEND-OSPREY], [ARCH-OSPREY-ONLY]).
+Live tracker of compiler and runtime gaps in the pinned Osprey release (`0.52.1`, [DEPEND-OSPREY-PIN]) and the temporary workarounds keeping MutantKit working until each issue ships ([DEPEND-OSPREY], [ARCH-OSPREY-ONLY]).
 
 The specification ([framework.md](../specs/framework.md)) states best practice only and assumes every issue below is fixed. Once an upstream issue ships, replace the workaround, remove its row here, and tick the matching item in [framework.md](framework.md).
 
@@ -8,9 +8,9 @@ The specification ([framework.md](../specs/framework.md)) states best practice o
 
 Zero Rust remains in this repository (`Phase R` complete, `596477b`). Every legacy crate (`mutantkit-ospreyast`, `mutantkit-treesitter`, `mutantkit-model`, and `mutantkit-exec`) was replaced in Osprey and deleted together with `src/toolchain/`, `Cargo.toml`, and the Rust CI and coverage jobs. `make _lint` rejects any `.rs`, `Cargo.toml`, or `Cargo.lock` file in the tree, and the release version is the tag, stamped into the Osprey package manifests at release ([RELEASE-VERSION]).
 
-## Current Osprey 0.51.2 and typeDiagram gaps
+## Current Osprey 0.52.1 and typeDiagram gaps
 
-| Required capability | Status on 0.51.2 & temporary workaround | Upstream issue |
+| Required capability | Status (on 0.52.1 unless a row names the release it was measured on) & temporary workaround | Upstream issue |
 | --- | --- | --- |
 | `spawnArgv` edge cases: `O_NOFOLLOW` on `"<path"` stdin, partial `">stdout"` cleanup on `">stderr"` failure, and orphaned `setsid()` grandchild on normal exit 0 | Partial: `spawnArgv`, whole-tree `killProcess`, parent-death cleanup, and `-N` signal returns shipped in `0.48.0`/`0.49.0` ([osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787), [#788](https://github.com/Nimblesite/osprey/issues/788)), replacing `mutantkit-exec`. Engine guards `"<path"` with `plainExistingInVerified` and removes partial `">stdout"` via `removeFile` on spawn failure; an orphaned `setsid()` grandchild whose direct parent exited 0 cleanly before `cleanupProcess` still awaits upstream tracking ([RUNNER-COMMAND-EXEC], [SAFETY-CLEANUP], [SAFETY-INPUT]) | [osprey#818](https://github.com/Nimblesite/osprey/issues/818) |
 | FFI `@linkdir` rpath, runtime `dlopen`/`dlsym` indirect calls, and struct-by-value C callbacks | Partial: `extern` structs-by-value and checked cells shipped in `0.49.0` ([osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798)), enabling `generator-c` over `libclang` via `clang_tokenize` + `clang_annotateTokens` + `clang_getCursorType`. `@linkdir(macos)` omits `-Wl,-rpath` (worked around by `DYLD_FALLBACK_LIBRARY_PATH` in `scripts/ci-step.sh`), runtime `dlopen`/`dlsym` calls for `--libclang <path>` await indirect FFI calls, and `clang_visitChildren` awaits struct-by-value callback support ([GENERATOR-PARSER], [GENERATOR-EXAMPLES]) | [osprey#820](https://github.com/Nimblesite/osprey/issues/820) |
@@ -34,7 +34,7 @@ Zero Rust remains in this repository (`Phase R` complete, `596477b`). Every lega
 | Exact AST spans across all nodes and flavors in `--ast-json` | Missing: `Unary`, literals, `Match`, `Call` and member nodes have no `position`; statement/declaration nodes have start-only `position`; `--flavor python`/`typescript` report `Binary.position` at the left operand instead of the operator; `--flavor dart` lowers integer `+`/`-`/`*`/`~/` to position-less `Call` nodes and injects `dart_core`. `mutantkit-ospreyast` (`src/osprey/packages/generator-osprey`) uses first-party `osprey --ast-json` (rank 2b) for both default (`.osp`) and ML (`.ospml`) flavors, advertising only `osprey` and `osprey-ml` until fixed ([GENERATOR-OSPREY], [GENERATOR-PARSER]) | [osprey#790](https://github.com/Nimblesite/osprey/issues/790) |
 | Osprey types and tdbin codecs from the `typediagram` CLI | `typediagram-core` emits Osprey ML (`generateOspreyModule`), not yet exposed via the CLI; Osprey tdbin codec is missing. Program plugins use `--protocol json` until it lands ([MODEL-SOURCE], [PROTOCOL-FRAMING]) | [typeDiagram#96](https://github.com/Nimblesite/typeDiagram/issues/96) |
 
-## Verified capabilities (already present on 0.51.2)
+## Verified capabilities (already present on 0.52.1)
 
 - **Killable non-shell `argv`+`cwd` process execution with file/`null` stdio, tree termination, parent-death cleanup, and distinct signal returns:** shipped in `0.48.0`/`0.49.0` (`spawnArgv`, `killProcess`, `awaitProcess` returning `-N` on POSIX signals, `cleanupProcess`, `runStatus`/`runSignal`; [osprey#786](https://github.com/Nimblesite/osprey/issues/786), [#787](https://github.com/Nimblesite/osprey/issues/787), [#788](https://github.com/Nimblesite/osprey/issues/788)), proved by `process_exec_e2e.ospml` and round-trip Step 8.
 - **In-process C FFI (multi-parameter ML externs, structs by value, `Ptr` reads):** shipped in `0.48.0`/`0.49.0` ([osprey#795](https://github.com/Nimblesite/osprey/issues/795), [#796](https://github.com/Nimblesite/osprey/issues/796), [#798](https://github.com/Nimblesite/osprey/issues/798)), unblocking Rank 1 C-interface example generators ([GENERATOR-PARSER]).
