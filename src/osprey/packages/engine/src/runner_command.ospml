@@ -50,17 +50,23 @@ checkedWorkspace(cwd, run) =
 
 onProcessEvent (_pid, _kind, _data) = sleep 0
 
-waitAndSend(proc, ch) =
-    rc = awaitProcess proc
-    send ch rc
-    0
-
 // Normal exit codes are `0..255`; POSIX signals are reported as `-N` by `awaitProcess` (never colliding with
 // `128 + N` exit codes) [RUNNER-COMMAND-EXEC] [RUNNER-OUTCOME].
 commandEndFromCode rc =
     match rc >= 0
         true => Exited(_0 = ExitCode(code = rc))
         false => Died(_0 = "killed by signal ${wrapSub 0 rc}")
+
+// A process whose end cannot be read died, with the reason the runtime gives.
+commandEndOf awaited =
+    match awaited
+        Success rc => commandEndFromCode rc
+        Error why => Died(_0 = why)
+
+waitAndSend(proc, ch) =
+    end = commandEndOf (awaitProcess proc)
+    send ch end
+    0
 
 finishProcess(proc, waiter, end) =
     match await waiter
@@ -73,7 +79,7 @@ awaitWithDeadline(proc, deadline) =
     waiter = spawn(deadline: satAdd deadline 15000) waitAndSend(proc, ch)
     watch = spawn(deadline: deadline) recv ch
     match await watch
-        Success rc => Success(value = finishProcess(proc, waiter, commandEndFromCode rc))
+        Success end => Success(value = finishProcess(proc, waiter, end))
         Error _ =>
             match killProcess proc
                 _ => Success(value = finishProcess(proc, waiter, TimedOut(_0 = Deadline(millis = deadline))))

@@ -24,6 +24,15 @@ checkWsShell(ws, row) =
 checkWsSpawnFail(ws, tag, prog) =
     expect (has(endText (runInWorkspace(false, tag, [prog], 5000, ws)), "could not start ${prog}:")) true
 
+// A released process has no end to read: that is a death with the runtime's reason, never an exit code.
+checkReleasedProcess ws =
+    match spawnArgv("true", [], ws, ["null", "null", "null"], onProcessEvent)
+        Error why => expect why "Success"
+        Success proc =>
+            expect (endText (commandEndOf (awaitProcess proc))) "{\"Exited\":{\"code\":0}}"
+            cleanupProcess proc
+            expect (startsWith(endText (commandEndOf (awaitProcess proc)), "{\"Died\":")) true
+
 // Normal exit codes (including 139 and 254), POSIX signals (-9, -11, -6 without colliding with exit 137/139/134),
 // missing programs and non-executable scripts [RUNNER-COMMAND-EXEC] [RUNNER-OUTCOME].
 testProcessExitSignalAndMissing () =
@@ -33,6 +42,7 @@ testProcessExitSignalAndMissing () =
     succeeds (writeFile("${ws}/noexec.sh", "#!/bin/sh\nexit 0\n"))
     chmodPath("644", "${ws}/noexec.sh", ws)
     forEachList [["miss", "/nonexistent/mk-prog-xyz"], ["noex", "./noexec.sh"]] (\p => checkWsSpawnFail(ws, at(p, 0), at(p, 1)))
+    checkReleasedProcess ws
     cleanBase ()
 
 setsidTimeoutScript () = "use POSIX qw(setsid); my $p = fork(); if ($p == 0) { setsid(); my $t = \"$ARGV[0].tmp\"; open(my $f, '>', $t) or die; print $f $$; close($f); rename($t, $ARGV[0]); sleep 30; exit 0; } sleep 30;"

@@ -1,9 +1,9 @@
 # Every pinned tool, in one place (.agents/rules/ci.md, [DEPEND-OSPREY-PIN]). Shell scripts source this file.
 # Archives are refused unless their SHA-256 matches (scripts/fetch-pinned.sh).
-OSPREY_VERSION=0.51.2
-OSPREY_SHA256_DARWIN_ARM64=69e529ab67d9ca5b4fc82b521c6f39a09906194dd7dbb3e654e261a547721907
-OSPREY_SHA256_LINUX_X64=f3219d8115cd94eda5b01cd39731a626d0b4f7060ad6ce4d460d9277ae059bc0
-OSPREY_SHA256_WIN32_X64=5bbbe7aac5f01a29cde6af8a02c62d111883d5ab473582b9d4944b156608da33
+OSPREY_VERSION=0.52.1
+OSPREY_SHA256_DARWIN_ARM64=a8bf2c5c9089dc8b4f06dfbdf7a6962e55a7736506799a7831751545cf1fe51c
+OSPREY_SHA256_LINUX_X64=6d76af0faa5be461a740aa1c9e871e4e26e3a0ddba20e43c461e08f9a9cae057
+OSPREY_SHA256_WIN32_X64=cb61daa5c3952af9b8056d5ad2ace88b91d91f6b36ccbce8add7066609031245
 # The Lean that checks proofs/ (scripts/check-proofs.sh, [PROOF-ENGINE]); the SHA-256s are those GitHub publishes for the release.
 LEAN_VERSION=4.25.0
 LEAN_SHA256_DARWIN_ARM64=b83e095def96b4cf814c8e4e2222bbf3d64f55f448455e131e067f1fed491e30
